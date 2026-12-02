@@ -2,12 +2,32 @@ import { type TableColumn, type TableAction } from '../types'
 import { type Downloader } from '@/client/types.gen'
 import { PrimeIcons } from '@/icons'
 
-export const downloaderColumns: TableColumn<Downloader>[] = [
+/**
+ * A downloader row in the settings table. pathWarning, when set, is why
+ * Arrflix can't see the downloader's downloads.
+ */
+export type DownloaderRow = Downloader & { initialized?: boolean; pathWarning?: string }
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+export const downloaderColumns: TableColumn<DownloaderRow>[] = [
   {
     key: 'name',
     label: 'Name',
     sortable: true,
     filterable: true,
+    render: (value: string, row: DownloaderRow) => {
+      const name = escapeHtml(value)
+      if (!row.pathWarning) return name
+      const title = escapeHtml(row.pathWarning)
+      return `${name} <span class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200" title="${title}" aria-label="${title}" data-testid="downloader-path-warning">⚠ Can't see downloads</span>`
+    },
   },
   {
     key: 'type',
@@ -45,7 +65,7 @@ export const downloaderColumns: TableColumn<Downloader>[] = [
     sortable: true,
     width: '120px',
     align: 'center',
-    render: (value: boolean, row: Downloader & { initialized?: boolean }) => {
+    render: (value: boolean, row: DownloaderRow) => {
       const initialized = row.initialized ?? false
       if (!value) {
         return '<span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">Disabled</span>'
@@ -71,10 +91,10 @@ export const downloaderColumns: TableColumn<Downloader>[] = [
 ]
 
 export const createDownloaderActions = (
-  onTest: (downloader: Downloader) => void,
-  onEdit: (downloader: Downloader) => void,
-  onDelete: (downloader: Downloader) => void,
-): TableAction<Downloader>[] => [
+  onTest: (downloader: DownloaderRow) => void,
+  onEdit: (downloader: DownloaderRow) => void,
+  onDelete: (downloader: DownloaderRow) => void,
+): TableAction<DownloaderRow>[] => [
   {
     key: 'test',
     label: 'Test',

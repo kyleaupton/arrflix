@@ -2,7 +2,7 @@
 
 import { type DefaultBodyType, http, type HttpHandler, HttpResponse, type HttpResponseResolver, type RequestHandlerOptions as RequestHandlerOptions2 } from 'msw';
 
-import type { AuthAcceptInviteData, AuthAcceptInviteResponses, AuthLoginData, AuthLoginResponses, AuthLogoutResponses, AuthMeResponses, AuthPlexExchangeData, AuthPlexExchangeResponses, AuthRefreshResponses, AuthSignupData, AuthSignupResponses, BootstrapGetResponses, ClientOptions, DownloadCandidatesDownloadMovieData, DownloadCandidatesDownloadMovieResponses, DownloadCandidatesDownloadSeriesData, DownloadCandidatesDownloadSeriesResponses, DownloadCandidatesListMovieResponses, DownloadCandidatesListSeriesResponses, DownloadCandidatesPreviewMovieData, DownloadCandidatesPreviewMovieResponses, DownloadCandidatesPreviewSeriesData, DownloadCandidatesPreviewSeriesResponses, DownloadersCreateData, DownloadersCreateResponses, DownloadersDeleteResponses, DownloadersGetDefaultResponses, DownloadersGetResponses, DownloadersListResponses, DownloadersTestConfigData, DownloadersTestConfigResponses, DownloadersTestResponses, DownloadersUpdateData, DownloadersUpdateResponses, DownloadJobsCancelResponses, DownloadJobsGetResponses, DownloadJobsHistoryResponses, DownloadJobsListForMovieResponses, DownloadJobsListForSeriesResponses, DownloadJobsListImportTasksResponses, DownloadJobsListResponses, DownloadJobsReimportResponses, DownloadJobsRetryResponses, DownloadJobsTimelineResponses, EmailProviderGetResponses, EmailProviderSaveData, EmailProviderSaveResponses, EmailProviderTestConfigData, EmailProviderTestConfigResponses, EmailProviderTestData, EmailProviderTestResponses, EventsStreamResponses, EventsSubscriptionsAddData, EventsSubscriptionsAddResponses, EventsSubscriptionsListResponses, EventsSubscriptionsRemoveResponses, FeedGetResponses, FilesDetachData, FilesDetachResponses, FilesMatchData, FilesMatchDecisionResponses, FilesMatchResponses, FilesUnmatchResponses, FilesystemBrowseResponses, HealthCheckResponses, ImportTasksCancelResponses, ImportTasksCountsResponses, ImportTasksGetResponses, ImportTasksHistoryResponses, ImportTasksListResponses, ImportTasksReimportResponses, ImportTasksTimelineResponses, IndexersActionResponses, IndexersDeleteResponses, IndexersGetResponses, IndexersGetSchemaResponses, IndexersListConfiguredResponses, IndexersSaveData, IndexersSaveResponses, IndexersTestAllResponses, IndexersTestSavedResponses, IndexersTestUnsavedData, IndexersTestUnsavedResponses, IndexersToggleResponses, InvitesCreateData, InvitesCreateResponses, InvitesDeleteResponses, InvitesListResponses, LibrariesCreateData, LibrariesCreateResponses, LibrariesDeleteResponses, LibrariesGetResponses, LibrariesListResponses, LibrariesScanResponses, LibrariesUpdateData, LibrariesUpdateResponses, LibraryListResponses, MediaGetMovieResponses, MediaGetPersonResponses, MediaGetSeriesResponses, MediaSearchResponses, NameTemplatesCreateData, NameTemplatesCreateResponses, NameTemplatesDeleteResponses, NameTemplatesGetDefaultResponses, NameTemplatesGetResponses, NameTemplatesListResponses, NameTemplatesUpdateData, NameTemplatesUpdateResponses, NotificationPreferencesGetResponses, NotificationPreferencesSetData, NotificationPreferencesSetResponses, NotificationsListResponses, NotificationsMarkAllReadResponses, NotificationsMarkReadResponses, NotificationsUnreadCountResponses, PathMappingChecksResponses, PathMappingPreviewData, PathMappingPreviewResponses, PathMappingTestData, PathMappingTestResponses, ProposalsApproveResponses, ProposalsDeclineResponses, PushPublicKeyResponses, PushRemoveResponses, PushSubscribeData, PushSubscribeResponses, PushTestResponses, QualityBindTierData, QualityBindTierResponses, QualityCreateCustomFormatData, QualityCreateCustomFormatResponses, QualityCreateProfileData, QualityCreateProfileResponses, QualityDeleteCustomFormatResponses, QualityDeleteProfileResponses, QualityGetCustomFormatResponses, QualityGetProfileResponses, QualityListBinsResponses, QualityListCustomFormatsResponses, QualityListProfilesResponses, QualityListSizeDefaultsResponses, QualityListTiersResponses, QualityTestProfileData, QualityTestProfileResponses, QualityUpdateCustomFormatData, QualityUpdateCustomFormatResponses, QualityUpdateProfileData, QualityUpdateProfileResponses, RequestsApproveResponses, RequestsCancelResponses, RequestsCreateData, RequestsCreateResponses, RequestsDenyData, RequestsDenyResponses, RequestsGetResponses, RequestsListResponses, RolesListResponses, RoutingCreateRuleData, RoutingCreateRuleResponses, RoutingDeleteRuleResponses, RoutingEvaluateData, RoutingEvaluateResponses, RoutingGetFieldsResponses, RoutingGetRuleResponses, RoutingListRulesResponses, RoutingReorderRulesData, RoutingReorderRulesResponses, RoutingUpdateRuleData, RoutingUpdateRuleResponses, SessionsListResponses, SessionsRevokeAllResponses, SessionsRevokeResponses, SettingsListResponses, SettingsPatchData, SettingsPatchResponses, SetupInitializeData, SetupInitializeResponses, SetupStatusResponses, SetupTmdbData, SetupTmdbResponses, TitleStatusGetResponses, TrackingByTmdbResponses, TrackingCancelResponses, TrackingGetResponses, TrackingListResponses, TrackingProposalsResponses, TrackingRequestersResponses, TrackingRetryResponses, TrackingSetAutonomyData, TrackingSetAutonomyResponses, TrackingWantsResponses, UnmatchedFilesGetResponses, UnmatchedFilesListResponses, UsersAssignRoleData, UsersAssignRoleResponses, UsersDeleteResponses, UsersGetProfileResponses, UsersGetResponses, UsersListResponses, UsersUpdateData, UsersUpdatePasswordData, UsersUpdatePasswordResponses, UsersUpdateProfileData, UsersUpdateProfilePasswordData, UsersUpdateProfilePasswordResponses, UsersUpdateProfileResponses, UsersUpdateRequestSettingsData, UsersUpdateRequestSettingsResponses, UsersUpdateResponses, VersionGetResponses, VolumesCreateData, VolumesCreateResponses, VolumesDeleteResponses, VolumesGetResponses, VolumesListResponses, VolumesUpdateData, VolumesUpdateResponses, WantsCancelResponses } from './types.gen';
+import type { AuthAcceptInviteData, AuthAcceptInviteResponses, AuthLoginData, AuthLoginResponses, AuthLogoutResponses, AuthMeResponses, AuthPlexExchangeData, AuthPlexExchangeResponses, AuthRefreshResponses, AuthSignupData, AuthSignupResponses, BootstrapGetResponses, ClientOptions, DownloadCandidatesDownloadMovieData, DownloadCandidatesDownloadMovieResponses, DownloadCandidatesDownloadSeriesData, DownloadCandidatesDownloadSeriesResponses, DownloadCandidatesListMovieResponses, DownloadCandidatesListSeriesResponses, DownloadCandidatesPreviewMovieData, DownloadCandidatesPreviewMovieResponses, DownloadCandidatesPreviewSeriesData, DownloadCandidatesPreviewSeriesResponses, DownloadersCreateData, DownloadersCreateResponses, DownloadersDeleteResponses, DownloadersGetDefaultResponses, DownloadersGetResponses, DownloadersListResponses, DownloadersPathCheckData, DownloadersPathCheckResponses, DownloadersPathChecksResponses, DownloadersTestConfigData, DownloadersTestConfigResponses, DownloadersTestResponses, DownloadersUpdateData, DownloadersUpdateResponses, DownloadJobsCancelResponses, DownloadJobsGetResponses, DownloadJobsHistoryResponses, DownloadJobsListForMovieResponses, DownloadJobsListForSeriesResponses, DownloadJobsListImportTasksResponses, DownloadJobsListResponses, DownloadJobsReimportResponses, DownloadJobsRetryResponses, DownloadJobsTimelineResponses, EmailProviderGetResponses, EmailProviderSaveData, EmailProviderSaveResponses, EmailProviderTestConfigData, EmailProviderTestConfigResponses, EmailProviderTestData, EmailProviderTestResponses, EventsStreamResponses, EventsSubscriptionsAddData, EventsSubscriptionsAddResponses, EventsSubscriptionsListResponses, EventsSubscriptionsRemoveResponses, FeedGetResponses, FilesDetachData, FilesDetachResponses, FilesMatchData, FilesMatchDecisionResponses, FilesMatchResponses, FilesUnmatchResponses, FilesystemBrowseResponses, HealthCheckResponses, ImportTasksCancelResponses, ImportTasksCountsResponses, ImportTasksGetResponses, ImportTasksHistoryResponses, ImportTasksListResponses, ImportTasksReimportResponses, ImportTasksTimelineResponses, IndexersActionResponses, IndexersDeleteResponses, IndexersGetResponses, IndexersGetSchemaResponses, IndexersListConfiguredResponses, IndexersSaveData, IndexersSaveResponses, IndexersTestAllResponses, IndexersTestSavedResponses, IndexersTestUnsavedData, IndexersTestUnsavedResponses, IndexersToggleResponses, InvitesCreateData, InvitesCreateResponses, InvitesDeleteResponses, InvitesListResponses, LibrariesCreateData, LibrariesCreateResponses, LibrariesDeleteResponses, LibrariesGetResponses, LibrariesListResponses, LibrariesScanResponses, LibrariesUpdateData, LibrariesUpdateResponses, LibraryListResponses, MediaGetMovieResponses, MediaGetPersonResponses, MediaGetSeriesResponses, MediaSearchResponses, NameTemplatesCreateData, NameTemplatesCreateResponses, NameTemplatesDeleteResponses, NameTemplatesGetDefaultResponses, NameTemplatesGetResponses, NameTemplatesListResponses, NameTemplatesUpdateData, NameTemplatesUpdateResponses, NotificationPreferencesGetResponses, NotificationPreferencesSetData, NotificationPreferencesSetResponses, NotificationsListResponses, NotificationsMarkAllReadResponses, NotificationsMarkReadResponses, NotificationsUnreadCountResponses, ProposalsApproveResponses, ProposalsDeclineResponses, PushPublicKeyResponses, PushRemoveResponses, PushSubscribeData, PushSubscribeResponses, PushTestResponses, QualityBindTierData, QualityBindTierResponses, QualityCreateCustomFormatData, QualityCreateCustomFormatResponses, QualityCreateProfileData, QualityCreateProfileResponses, QualityDeleteCustomFormatResponses, QualityDeleteProfileResponses, QualityGetCustomFormatResponses, QualityGetProfileResponses, QualityListBinsResponses, QualityListCustomFormatsResponses, QualityListProfilesResponses, QualityListSizeDefaultsResponses, QualityListTiersResponses, QualityTestProfileData, QualityTestProfileResponses, QualityUpdateCustomFormatData, QualityUpdateCustomFormatResponses, QualityUpdateProfileData, QualityUpdateProfileResponses, RequestsApproveResponses, RequestsCancelResponses, RequestsCreateData, RequestsCreateResponses, RequestsDenyData, RequestsDenyResponses, RequestsGetResponses, RequestsListResponses, RolesListResponses, RoutingCreateRuleData, RoutingCreateRuleResponses, RoutingDeleteRuleResponses, RoutingEvaluateData, RoutingEvaluateResponses, RoutingGetFieldsResponses, RoutingGetRuleResponses, RoutingListRulesResponses, RoutingReorderRulesData, RoutingReorderRulesResponses, RoutingUpdateRuleData, RoutingUpdateRuleResponses, SessionsListResponses, SessionsRevokeAllResponses, SessionsRevokeResponses, SettingsListResponses, SettingsPatchData, SettingsPatchResponses, SetupInitializeData, SetupInitializeResponses, SetupStatusResponses, SetupTmdbData, SetupTmdbResponses, TitleStatusGetResponses, TrackingByTmdbResponses, TrackingCancelResponses, TrackingGetResponses, TrackingListResponses, TrackingProposalsResponses, TrackingRequestersResponses, TrackingRetryResponses, TrackingSetAutonomyData, TrackingSetAutonomyResponses, TrackingWantsResponses, UnmatchedFilesGetResponses, UnmatchedFilesListResponses, UsersAssignRoleData, UsersAssignRoleResponses, UsersDeleteResponses, UsersGetProfileResponses, UsersGetResponses, UsersListResponses, UsersUpdateData, UsersUpdatePasswordData, UsersUpdatePasswordResponses, UsersUpdateProfileData, UsersUpdateProfilePasswordData, UsersUpdateProfilePasswordResponses, UsersUpdateProfileResponses, UsersUpdateRequestSettingsData, UsersUpdateRequestSettingsResponses, UsersUpdateResponses, VersionGetResponses, WantsCancelResponses } from './types.gen';
 
 export type RequestHandlerOptions = RequestHandlerOptions2 & {
     baseUrl?: ClientOptions['baseUrl'];
@@ -850,6 +850,60 @@ export function handleDownloadersGetDefault(response?: HandleDownloadersGetDefau
     return http.get<{
         protocol: string;
     }, never>(`${options?.baseUrl ?? '*'}/api/v1/downloaders/default/:protocol`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleDownloadersPathCheckResponse = {
+    body: DownloadersPathCheckResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `POST /api/v1/downloaders/path-check` operation.
+ */
+export function handleDownloadersPathCheck(response?: HandleDownloadersPathCheckResponse | HttpResponseResolver<never, DownloadersPathCheckData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<never, DownloadersPathCheckData['body']>(`${options?.baseUrl ?? '*'}/api/v1/downloaders/path-check`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleDownloadersPathChecksResponse = {
+    body: DownloadersPathChecksResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `GET /api/v1/downloaders/path-checks` operation.
+ */
+export function handleDownloadersPathChecks(response?: HandleDownloadersPathChecksResponse | HttpResponseResolver<never, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.get<never, never>(`${options?.baseUrl ?? '*'}/api/v1/downloaders/path-checks`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -2712,87 +2766,6 @@ export function handleNotificationsMarkRead(response?: HandleNotificationsMarkRe
     }, options);
 }
 
-export type HandlePathMappingChecksResponse = {
-    body: PathMappingChecksResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/v1/path-mapping/checks` operation.
- */
-export function handlePathMappingChecks(response?: HandlePathMappingChecksResponse | HttpResponseResolver<never, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<never, never>(`${options?.baseUrl ?? '*'}/api/v1/path-mapping/checks`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandlePathMappingPreviewResponse = {
-    body: PathMappingPreviewResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `POST /api/v1/path-mapping/preview` operation.
- */
-export function handlePathMappingPreview(response?: HandlePathMappingPreviewResponse | HttpResponseResolver<never, PathMappingPreviewData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<never, PathMappingPreviewData['body']>(`${options?.baseUrl ?? '*'}/api/v1/path-mapping/preview`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandlePathMappingTestResponse = {
-    body: PathMappingTestResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `POST /api/v1/path-mapping/test` operation.
- */
-export function handlePathMappingTest(response?: HandlePathMappingTestResponse | HttpResponseResolver<never, PathMappingTestData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<never, PathMappingTestData['body']>(`${options?.baseUrl ?? '*'}/api/v1/path-mapping/test`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
 export type HandleMediaGetPersonResponse = {
     body: MediaGetPersonResponses[200];
     status?: 200;
@@ -4636,153 +4609,6 @@ export function handleVersionGet(response?: HandleVersionGetResponse | HttpRespo
     }, options);
 }
 
-export type HandleVolumesListResponse = {
-    body: VolumesListResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/v1/volumes` operation.
- */
-export function handleVolumesList(response?: HandleVolumesListResponse | HttpResponseResolver<never, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<never, never>(`${options?.baseUrl ?? '*'}/api/v1/volumes`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleVolumesCreateResponse = {
-    body: VolumesCreateResponses[201];
-    status?: 201;
-};
-
-/**
- * Handler for the `POST /api/v1/volumes` operation.
- */
-export function handleVolumesCreate(response?: HandleVolumesCreateResponse | HttpResponseResolver<never, VolumesCreateData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<never, VolumesCreateData['body']>(`${options?.baseUrl ?? '*'}/api/v1/volumes`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 201 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleVolumesDeleteResponse = {
-    body: VolumesDeleteResponses[204];
-    status?: 204;
-};
-
-/**
- * Handler for the `DELETE /api/v1/volumes/{id}` operation.
- */
-export function handleVolumesDelete(response?: HandleVolumesDeleteResponse | HttpResponseResolver<{
-    id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.delete<{
-        id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/v1/volumes/:id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return new HttpResponse(body, { status: response?.status ?? 204 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleVolumesGetResponse = {
-    body: VolumesGetResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/v1/volumes/{id}` operation.
- */
-export function handleVolumesGet(response?: HandleVolumesGetResponse | HttpResponseResolver<{
-    id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<{
-        id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/v1/volumes/:id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleVolumesUpdateResponse = {
-    body: VolumesUpdateResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `PUT /api/v1/volumes/{id}` operation.
- */
-export function handleVolumesUpdate(response?: HandleVolumesUpdateResponse | HttpResponseResolver<{
-    id: string;
-}, VolumesUpdateData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.put<{
-        id: string;
-    }, VolumesUpdateData['body']>(`${options?.baseUrl ?? '*'}/api/v1/volumes/:id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
 export type HandleWantsCancelResponse = {
     body: WantsCancelResponses[200];
     status?: 200;
@@ -4962,6 +4788,14 @@ export type MswHandlerFactories = {
      * Handler for the `GET /api/v1/downloaders/default/{protocol}` operation.
      */
     downloadersGetDefault: typeof handleDownloadersGetDefault;
+    /**
+     * Handler for the `POST /api/v1/downloaders/path-check` operation.
+     */
+    downloadersPathCheck: typeof handleDownloadersPathCheck;
+    /**
+     * Handler for the `GET /api/v1/downloaders/path-checks` operation.
+     */
+    downloadersPathChecks: typeof handleDownloadersPathChecks;
     /**
      * Handler for the `POST /api/v1/downloaders/test` operation.
      */
@@ -5215,18 +5049,6 @@ export type MswHandlerFactories = {
      */
     notificationsMarkRead: typeof handleNotificationsMarkRead;
     /**
-     * Handler for the `GET /api/v1/path-mapping/checks` operation.
-     */
-    pathMappingChecks: typeof handlePathMappingChecks;
-    /**
-     * Handler for the `POST /api/v1/path-mapping/preview` operation.
-     */
-    pathMappingPreview: typeof handlePathMappingPreview;
-    /**
-     * Handler for the `POST /api/v1/path-mapping/test` operation.
-     */
-    pathMappingTest: typeof handlePathMappingTest;
-    /**
      * Handler for the `GET /api/v1/person/{id}` operation.
      */
     mediaGetPerson: typeof handleMediaGetPerson;
@@ -5479,26 +5301,6 @@ export type MswHandlerFactories = {
      */
     versionGet: typeof handleVersionGet;
     /**
-     * Handler for the `GET /api/v1/volumes` operation.
-     */
-    volumesList: typeof handleVolumesList;
-    /**
-     * Handler for the `POST /api/v1/volumes` operation.
-     */
-    volumesCreate: typeof handleVolumesCreate;
-    /**
-     * Handler for the `DELETE /api/v1/volumes/{id}` operation.
-     */
-    volumesDelete: typeof handleVolumesDelete;
-    /**
-     * Handler for the `GET /api/v1/volumes/{id}` operation.
-     */
-    volumesGet: typeof handleVolumesGet;
-    /**
-     * Handler for the `PUT /api/v1/volumes/{id}` operation.
-     */
-    volumesUpdate: typeof handleVolumesUpdate;
-    /**
      * Handler for the `POST /api/v1/wants/{id}/cancel` operation.
      */
     wantsCancel: typeof handleWantsCancel;
@@ -5553,6 +5355,8 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         downloadersList: wrap(handleDownloadersList),
         downloadersCreate: wrap(handleDownloadersCreate),
         downloadersGetDefault: wrap(handleDownloadersGetDefault),
+        downloadersPathCheck: wrap(handleDownloadersPathCheck),
+        downloadersPathChecks: wrap(handleDownloadersPathChecks),
         downloadersTestConfig: wrap(handleDownloadersTestConfig),
         downloadersDelete: wrap(handleDownloadersDelete),
         downloadersGet: wrap(handleDownloadersGet),
@@ -5616,9 +5420,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         notificationsMarkAllRead: wrap(handleNotificationsMarkAllRead),
         notificationsUnreadCount: wrap(handleNotificationsUnreadCount),
         notificationsMarkRead: wrap(handleNotificationsMarkRead),
-        pathMappingChecks: wrap(handlePathMappingChecks),
-        pathMappingPreview: wrap(handlePathMappingPreview),
-        pathMappingTest: wrap(handlePathMappingTest),
         mediaGetPerson: wrap(handleMediaGetPerson),
         proposalsApprove: wrap(handleProposalsApprove),
         proposalsDecline: wrap(handleProposalsDecline),
@@ -5682,11 +5483,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         usersUpdateRequestSettings: wrap(handleUsersUpdateRequestSettings),
         usersAssignRole: wrap(handleUsersAssignRole),
         versionGet: wrap(handleVersionGet),
-        volumesList: wrap(handleVolumesList),
-        volumesCreate: wrap(handleVolumesCreate),
-        volumesDelete: wrap(handleVolumesDelete),
-        volumesGet: wrap(handleVolumesGet),
-        volumesUpdate: wrap(handleVolumesUpdate),
         wantsCancel: wrap(handleWantsCancel),
         healthCheck: wrap(handleHealthCheck)
     };
@@ -5771,6 +5567,8 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.sessionsRevokeAll, overrides.sessionsRevokeAll),
             invoke(pick.sessionsList, overrides.sessionsList),
             invoke(pick.authSignup, overrides.authSignup),
+            invoke(pick.downloadersPathCheck, overrides.downloadersPathCheck),
+            invoke(pick.downloadersPathChecks, overrides.downloadersPathChecks),
             invoke(pick.downloadersTestConfig, overrides.downloadersTestConfig),
             invoke(pick.eventsSubscriptionsList, overrides.eventsSubscriptionsList),
             invoke(pick.eventsSubscriptionsAdd, overrides.eventsSubscriptionsAdd),
@@ -5784,9 +5582,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.notificationPreferencesSet, overrides.notificationPreferencesSet),
             invoke(pick.notificationsMarkAllRead, overrides.notificationsMarkAllRead),
             invoke(pick.notificationsUnreadCount, overrides.notificationsUnreadCount),
-            invoke(pick.pathMappingChecks, overrides.pathMappingChecks),
-            invoke(pick.pathMappingPreview, overrides.pathMappingPreview),
-            invoke(pick.pathMappingTest, overrides.pathMappingTest),
             invoke(pick.routingEvaluate, overrides.routingEvaluate),
             invoke(pick.routingGetFields, overrides.routingGetFields),
             invoke(pick.routingListRules, overrides.routingListRules),
@@ -5826,9 +5621,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.usersDelete, overrides.usersDelete),
             invoke(pick.usersGet, overrides.usersGet),
             invoke(pick.usersUpdate, overrides.usersUpdate),
-            invoke(pick.volumesDelete, overrides.volumesDelete),
-            invoke(pick.volumesGet, overrides.volumesGet),
-            invoke(pick.volumesUpdate, overrides.volumesUpdate),
             invoke(pick.bootstrapGet, overrides.bootstrapGet),
             invoke(pick.qualityListCustomFormats, overrides.qualityListCustomFormats),
             invoke(pick.qualityCreateCustomFormat, overrides.qualityCreateCustomFormat),
@@ -5863,8 +5655,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.unmatchedFilesList, overrides.unmatchedFilesList),
             invoke(pick.usersList, overrides.usersList),
             invoke(pick.versionGet, overrides.versionGet),
-            invoke(pick.volumesList, overrides.volumesList),
-            invoke(pick.volumesCreate, overrides.volumesCreate),
             invoke(pick.healthCheck, overrides.healthCheck)
         ];
     };

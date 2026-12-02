@@ -32,9 +32,10 @@ func (s *DownloadersService) GetDefault(ctx context.Context, protocol string) (m
 }
 
 // validateDownloaderInput collects every field-level problem with the supplied
-// downloader payload before returning. Returns nil when the input is valid.
-func validateDownloaderInput(name, downloaderType, protocol, downloaderURL string) *apperrors.Error {
-	var fields []apperrors.FieldError
+// downloader payload, its path mappings included, before returning. It returns
+// the cleaned mappings, or the error when the input is invalid.
+func validateDownloaderInput(name, downloaderType, protocol, downloaderURL string, mappings []model.PathMapping) ([]model.PathMapping, *apperrors.Error) {
+	cleaned, fields := validatePathMappings(mappings)
 	if name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
 	}
@@ -50,9 +51,9 @@ func validateDownloaderInput(name, downloaderType, protocol, downloaderURL strin
 		fields = append(fields, apperrors.Field("body.url", "invalid url format"))
 	}
 	if len(fields) > 0 {
-		return apperrors.Validation("invalid downloader", fields...)
+		return nil, apperrors.Validation("invalid downloader", fields...)
 	}
-	return nil
+	return cleaned, nil
 }
 
 // marshalConfig serializes the loose config map to a json.RawMessage. Returns
@@ -70,9 +71,10 @@ func marshalConfig(configJSON map[string]any, op string) (json.RawMessage, error
 	return json.RawMessage(b), nil
 }
 
-func (s *DownloadersService) Create(ctx context.Context, name, downloaderType, protocol, downloaderURL string, username, password *string, configJSON map[string]any, enabled, isDefault bool) (model.Downloader, error) {
-	if err := validateDownloaderInput(name, downloaderType, protocol, downloaderURL); err != nil {
-		return model.Downloader{}, err.Op("DownloadersService.Create")
+func (s *DownloadersService) Create(ctx context.Context, name, downloaderType, protocol, downloaderURL string, username, password *string, configJSON map[string]any, enabled, isDefault bool, mappings []model.PathMapping) (model.Downloader, error) {
+	mappings, verr := validateDownloaderInput(name, downloaderType, protocol, downloaderURL, mappings)
+	if verr != nil {
+		return model.Downloader{}, verr.Op("DownloadersService.Create")
 	}
 
 	// If setting as default, unset other defaults of same protocol
@@ -104,22 +106,36 @@ func (s *DownloadersService) Create(ctx context.Context, name, downloaderType, p
 		return model.Downloader{}, err
 	}
 
-	return s.repo.CreateDownloader(ctx, repo.CreateDownloaderParams{
-		Name:           name,
-		DownloaderType: downloaderType,
-		Protocol:       protocol,
-		URL:            downloaderURL,
-		Username:       username,
-		Password:       password,
-		ConfigJSON:     cfg,
-		Enabled:        enabled,
-		IsDefault:      isDefault,
+	var out model.Downloader
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		dl, err := r.CreateDownloader(ctx, repo.CreateDownloaderParams{
+			Name:           name,
+			DownloaderType: downloaderType,
+			Protocol:       protocol,
+			URL:            downloaderURL,
+			Username:       username,
+			Password:       password,
+			ConfigJSON:     cfg,
+			Enabled:        enabled,
+			IsDefault:      isDefault,
+		})
+		if err != nil {
+			return err
+		}
+		if err := r.ReplacePathMappings(ctx, dl.ID, mappings); err != nil {
+			return err
+		}
+		dl.PathMappings = mappings
+		out = dl
+		return nil
 	})
+	return out, err
 }
 
-func (s *DownloadersService) Update(ctx context.Context, id uuid.UUID, name, downloaderType, protocol, downloaderURL string, username, password *string, configJSON map[string]any, enabled, isDefault bool) (model.Downloader, error) {
-	if err := validateDownloaderInput(name, downloaderType, protocol, downloaderURL); err != nil {
-		return model.Downloader{}, err.Op("DownloadersService.Update")
+func (s *DownloadersService) Update(ctx context.Context, id uuid.UUID, name, downloaderType, protocol, downloaderURL string, username, password *string, configJSON map[string]any, enabled, isDefault bool, mappings []model.PathMapping) (model.Downloader, error) {
+	mappings, verr := validateDownloaderInput(name, downloaderType, protocol, downloaderURL, mappings)
+	if verr != nil {
+		return model.Downloader{}, verr.Op("DownloadersService.Update")
 	}
 
 	// If setting as default, unset other defaults of same protocol
@@ -161,18 +177,31 @@ func (s *DownloadersService) Update(ctx context.Context, id uuid.UUID, name, dow
 		passwordToUse = existing.Password
 	}
 
-	return s.repo.UpdateDownloader(ctx, repo.UpdateDownloaderParams{
-		ID:             id,
-		Name:           name,
-		DownloaderType: downloaderType,
-		Protocol:       protocol,
-		URL:            downloaderURL,
-		Username:       username,
-		Password:       passwordToUse,
-		ConfigJSON:     cfg,
-		Enabled:        enabled,
-		IsDefault:      isDefault,
+	var out model.Downloader
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		dl, err := r.UpdateDownloader(ctx, repo.UpdateDownloaderParams{
+			ID:             id,
+			Name:           name,
+			DownloaderType: downloaderType,
+			Protocol:       protocol,
+			URL:            downloaderURL,
+			Username:       username,
+			Password:       passwordToUse,
+			ConfigJSON:     cfg,
+			Enabled:        enabled,
+			IsDefault:      isDefault,
+		})
+		if err != nil {
+			return err
+		}
+		if err := r.ReplacePathMappings(ctx, id, mappings); err != nil {
+			return err
+		}
+		dl.PathMappings = mappings
+		out = dl
+		return nil
 	})
+	return out, err
 }
 
 func (s *DownloadersService) Delete(ctx context.Context, id uuid.UUID) error {

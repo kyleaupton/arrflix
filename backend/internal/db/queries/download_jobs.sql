@@ -417,3 +417,11 @@ WHERE NOT EXISTS (
 )
 GROUP BY dj.id, mi.tmdb_id, mi.poster_path, mi.title, mi.year, mi.certification, ms.season_number, me.episode_number
 ORDER BY dj.updated_at DESC;
+
+-- name: ListRecentDownloaderExternalIDs :many
+select downloader_external_id::text as external_id
+from download_job
+where downloader_id = sqlc.arg(downloader_id)
+  and downloader_external_id is not null
+order by created_at desc
+limit sqlc.arg(max_rows);

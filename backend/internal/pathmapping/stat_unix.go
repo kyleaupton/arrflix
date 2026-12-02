@@ -22,3 +22,13 @@ func Device(path string) (uint64, error) {
 	}
 	return uint64(st.Dev), nil //nolint:gosec,unconvert // width/sign varies by platform
 }
+
+// FreeBytes returns the space available to unprivileged users on the disk
+// holding path, the figure downloaders report as free space.
+func FreeBytes(path string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:gosec,unconvert // width/sign varies by platform
+}

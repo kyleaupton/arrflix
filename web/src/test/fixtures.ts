@@ -3,14 +3,13 @@
 
 import { HttpResponse } from 'msw'
 import type {
-  DownloaderPathCheck,
-  PathTestResult,
+  DownloaderWithStatus,
+  PathCheck,
   ProblemDetails,
   Request,
   Role,
   TitleStatus,
   User,
-  Volume,
 } from '@/client/types.gen'
 import { requester } from './render'
 
@@ -74,35 +73,38 @@ export function titleStatus(overrides: Partial<TitleStatus> = {}): TitleStatus {
   }
 }
 
-export function pathCheck(overrides: Partial<DownloaderPathCheck> = {}): DownloaderPathCheck {
+export function downloader(overrides: Partial<DownloaderWithStatus> = {}): DownloaderWithStatus {
   return {
-    downloaderId: '40000000-0000-0000-0000-000000000001',
-    downloaderName: 'qBittorrent',
-    status: 'no_mapping_needed',
-    savePath: '/data/torrents',
-    resolvedPath: '/data/torrents',
-    ...overrides,
-  }
-}
-
-export function volume(overrides: Partial<Volume> = {}): Volume {
-  return {
-    id: '50000000-0000-0000-0000-000000000001',
-    name: 'media',
-    arrflixBase: '/data',
-    aliases: [],
+    id: '40000000-0000-0000-0000-000000000001',
+    name: 'qBittorrent',
+    type: 'qbittorrent',
+    protocol: 'torrent',
+    url: 'http://qbittorrent:8080',
+    username: null,
+    password: null,
+    configJson: {},
+    enabled: true,
+    default: true,
+    initialized: true,
+    pathMappings: [],
     createdAt: '2026-11-01T12:00:00Z',
     updatedAt: '2026-11-01T12:00:00Z',
     ...overrides,
   }
 }
 
-export function pathTestResult(overrides: Partial<PathTestResult> = {}): PathTestResult {
+export function pathCheck(overrides: Partial<PathCheck> = {}): PathCheck {
   return {
-    downloaderId: '40000000-0000-0000-0000-000000000001',
-    path: '/downloads',
-    resolvedPath: '/data/torrents',
-    exists: true,
+    status: 'confirmed',
+    found: [
+      {
+        name: 'Some.Movie.2024.mkv',
+        downloaderPath: '/data/torrents/Some.Movie.2024.mkv',
+        arrflixPath: '/data/torrents/Some.Movie.2024.mkv',
+        size: 4_500_000_000,
+      },
+    ],
+    mappings: [],
     libraries: [],
     ...overrides,
   }

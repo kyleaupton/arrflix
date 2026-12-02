@@ -59,18 +59,19 @@ func toModelDownloader(row dbgen.Downloader) model.Downloader {
 		cfg = json.RawMessage(`{}`)
 	}
 	return model.Downloader{
-		ID:         uuidFromPgtype(row.ID),
-		Name:       row.Name,
-		Type:       row.Type,
-		Protocol:   row.Protocol,
-		URL:        row.Url,
-		Username:   row.Username,
-		Password:   row.Password,
-		ConfigJSON: cfg,
-		Enabled:    row.Enabled,
-		Default:    row.Default,
-		CreatedAt:  row.CreatedAt,
-		UpdatedAt:  row.UpdatedAt,
+		ID:           uuidFromPgtype(row.ID),
+		Name:         row.Name,
+		Type:         row.Type,
+		Protocol:     row.Protocol,
+		URL:          row.Url,
+		Username:     row.Username,
+		Password:     row.Password,
+		ConfigJSON:   cfg,
+		Enabled:      row.Enabled,
+		Default:      row.Default,
+		PathMappings: []model.PathMapping{},
+		CreatedAt:    row.CreatedAt,
+		UpdatedAt:    row.UpdatedAt,
 	}
 }
 
@@ -79,9 +80,17 @@ func (r *Repository) ListDownloaders(ctx context.Context) ([]model.Downloader, e
 	if err != nil {
 		return nil, apperrors.FromPg(err, "list downloaders")
 	}
+	mappings, err := r.pathMappingsByDownloader(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]model.Downloader, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toModelDownloader(row))
+		dl := toModelDownloader(row)
+		if m, ok := mappings[dl.ID]; ok {
+			dl.PathMappings = m
+		}
+		out = append(out, dl)
 	}
 	return out, nil
 }
@@ -91,7 +100,7 @@ func (r *Repository) GetDownloader(ctx context.Context, id uuid.UUID) (model.Dow
 	if err != nil {
 		return model.Downloader{}, apperrors.FromPg(err, "downloader %s not found", id)
 	}
-	return toModelDownloader(row), nil
+	return r.withPathMappings(ctx, toModelDownloader(row))
 }
 
 func (r *Repository) GetDefaultDownloader(ctx context.Context, protocol string) (model.Downloader, error) {
@@ -99,7 +108,7 @@ func (r *Repository) GetDefaultDownloader(ctx context.Context, protocol string) 
 	if err != nil {
 		return model.Downloader{}, apperrors.FromPg(err, "default %s downloader not found", protocol)
 	}
-	return toModelDownloader(row), nil
+	return r.withPathMappings(ctx, toModelDownloader(row))
 }
 
 func (r *Repository) CreateDownloader(ctx context.Context, params CreateDownloaderParams) (model.Downloader, error) {
@@ -136,7 +145,17 @@ func (r *Repository) UpdateDownloader(ctx context.Context, params UpdateDownload
 	if err != nil {
 		return model.Downloader{}, apperrors.FromPg(err, "update downloader %s", params.ID)
 	}
-	return toModelDownloader(row), nil
+	return r.withPathMappings(ctx, toModelDownloader(row))
+}
+
+// withPathMappings attaches the downloader's stored path mappings.
+func (r *Repository) withPathMappings(ctx context.Context, dl model.Downloader) (model.Downloader, error) {
+	mappings, err := r.ListPathMappings(ctx, dl.ID)
+	if err != nil {
+		return model.Downloader{}, err
+	}
+	dl.PathMappings = mappings
+	return dl, nil
 }
 
 func (r *Repository) DeleteDownloader(ctx context.Context, id uuid.UUID) error {

@@ -80,6 +80,16 @@ func (c *qBittorrentClient) DefaultSavePath(ctx context.Context) (string, error)
 	return p, nil
 }
 
+// FreeSpace returns the free space on the disk of qBittorrent's default save
+// path.
+func (c *qBittorrentClient) FreeSpace(ctx context.Context) (int64, error) {
+	n, err := c.client.GetFreeSpace(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("get free space: %w", err)
+	}
+	return n, nil
+}
+
 // Add adds a download (magnet URL or torrent file URL).
 func (c *qBittorrentClient) Add(ctx context.Context, req downloader.AddRequest) (downloader.AddResult, error) {
 	var result downloader.AddResult

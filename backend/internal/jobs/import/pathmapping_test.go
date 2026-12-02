@@ -29,17 +29,17 @@ func jobDownloaderID(t *testing.T, ctx context.Context, r *repo.Repository, task
 	return job.DownloaderID
 }
 
-func createVolume(t *testing.T, ctx context.Context, r *repo.Repository, name, arrflixBase string, dl uuid.UUID, downloaderBase string) model.Volume {
+// setMappings replaces the downloader's path mappings, given as pairs of
+// downloader path and Arrflix path.
+func setMappings(t *testing.T, ctx context.Context, r *repo.Repository, dl uuid.UUID, pairs ...string) {
 	t.Helper()
-	v, err := r.CreateVolume(ctx, repo.SaveVolumeParams{
-		Name:        name,
-		ArrflixBase: arrflixBase,
-		Aliases:     []repo.VolumeAliasParams{{DownloaderID: dl, Base: downloaderBase}},
-	})
-	if err != nil {
-		t.Fatalf("create volume %q: %v", name, err)
+	var mappings []model.PathMapping
+	for i := 0; i+1 < len(pairs); i += 2 {
+		mappings = append(mappings, model.PathMapping{DownloaderPath: pairs[i], ArrflixPath: pairs[i+1]})
 	}
-	return v
+	if err := r.ReplacePathMappings(ctx, dl, mappings); err != nil {
+		t.Fatalf("set path mappings: %v", err)
+	}
 }
 
 func writeFile(t *testing.T, path string, content []byte) {
@@ -86,15 +86,15 @@ func pathEvents(t *testing.T, ctx context.Context, r *repo.Repository, taskID uu
 // imported from the correct Arrflix path.
 //
 // The downloader reports /downloads/X/X.mkv, a path that exists only in its
-// own frame. A volume aliases the downloader's /downloads to Arrflix's
+// own frame. A mapping sends the downloader's /downloads to Arrflix's
 // <tmp>/torrents, so the import must read <tmp>/torrents/X/X.mkv, record that
 // translation on the task, and place exactly those bytes in the library. With
-// a nested volume on /downloads/tv, a file under it resolves to the nested
-// volume, not the outer one.
+// a nested mapping on /downloads/tv, a file under it resolves through the
+// nested mapping, not the outer one.
 func TestReqPath001_ImportsDownloaderPathFromMappedArrflixPath(t *testing.T) {
 	t.Parallel()
 
-	t.Run("alias swaps the downloader's base for the volume's", func(t *testing.T) {
+	t.Run("mapping swaps the downloader's prefix for Arrflix's", func(t *testing.T) {
 		t.Parallel()
 		pool := dbtest.New(t)
 		r := repo.New(pool)
@@ -106,7 +106,7 @@ func TestReqPath001_ImportsDownloaderPathFromMappedArrflixPath(t *testing.T) {
 		arrflixBase := filepath.Join(root, "torrents")
 		content := []byte("mapped movie bytes")
 		writeFile(t, filepath.Join(arrflixBase, "X", "X.mkv"), content)
-		createVolume(t, ctx, r, "media", arrflixBase, dl, "/downloads")
+		setMappings(t, ctx, r, dl, "/downloads", arrflixBase)
 
 		if err := newTestWorker(t, r, "/downloads/X/X.mkv").processTask(ctx, fix.task); err != nil {
 			t.Fatalf("processTask: %v", err)
@@ -120,12 +120,12 @@ func TestReqPath001_ImportsDownloaderPathFromMappedArrflixPath(t *testing.T) {
 		}
 		events := pathEvents(t, ctx, r, fix.task.ID)
 		if len(events) != 1 || !strings.Contains(events[0], "/downloads/X/X.mkv") ||
-			!strings.Contains(events[0], filepath.Join(arrflixBase, "X", "X.mkv")) || !strings.Contains(events[0], `volume "media"`) {
-			t.Errorf("path_resolved events = %q, want one naming both paths and volume \"media\"", events)
+			!strings.Contains(events[0], filepath.Join(arrflixBase, "X", "X.mkv")) || !strings.Contains(events[0], "via mapping /downloads → "+arrflixBase) {
+			t.Errorf("path_resolved events = %q, want one naming both paths and the mapping", events)
 		}
 	})
 
-	t.Run("nested volume resolves by longest prefix", func(t *testing.T) {
+	t.Run("nested mapping resolves by longest prefix", func(t *testing.T) {
 		t.Parallel()
 		pool := dbtest.New(t)
 		r := repo.New(pool)
@@ -135,17 +135,16 @@ func TestReqPath001_ImportsDownloaderPathFromMappedArrflixPath(t *testing.T) {
 
 		outer := filepath.Join(t.TempDir(), "outer")
 		inner := filepath.Join(t.TempDir(), "inner")
-		writeFile(t, filepath.Join(outer, "tv", "X.mkv"), []byte("outer volume's bytes"))
-		content := []byte("inner volume's bytes")
+		writeFile(t, filepath.Join(outer, "tv", "X.mkv"), []byte("outer mapping's bytes"))
+		content := []byte("inner mapping's bytes")
 		writeFile(t, filepath.Join(inner, "X.mkv"), content)
-		createVolume(t, ctx, r, "outer", outer, dl, "/downloads")
-		createVolume(t, ctx, r, "inner", inner, dl, "/downloads/tv")
+		setMappings(t, ctx, r, dl, "/downloads", outer, "/downloads/tv", inner)
 
 		if err := newTestWorker(t, r, "/downloads/tv/X.mkv").processTask(ctx, fix.task); err != nil {
 			t.Fatalf("processTask: %v", err)
 		}
 		if got := importedContent(t, ctx, r, fix); !bytes.Equal(got, content) {
-			t.Errorf("imported content = %q, want the nested volume's %q", got, content)
+			t.Errorf("imported content = %q, want the nested mapping's %q", got, content)
 		}
 	})
 }
@@ -153,7 +152,7 @@ func TestReqPath001_ImportsDownloaderPathFromMappedArrflixPath(t *testing.T) {
 // REQ-PATH-003 — An install where every actor sees the same paths must need
 // no path configuration.
 //
-// With no volumes configured, the downloader reports a path that exists as-is
+// With no path mappings, the downloader reports a path that exists as-is
 // in Arrflix. The import must succeed from exactly that path and record that
 // no mapping applied.
 func TestReqPath003_SharedPathsNeedNoConfiguration(t *testing.T) {
@@ -222,7 +221,7 @@ func TestReqPath005_UnresolvablePathFailsVisibly(t *testing.T) {
 		dl := jobDownloaderID(t, ctx, r, fix.task)
 
 		wrongBase := t.TempDir()
-		vol := createVolume(t, ctx, r, "media", wrongBase, dl, "/downloads")
+		setMappings(t, ctx, r, dl, "/downloads", wrongBase)
 		w := newTestWorker(t, r, "/downloads/X/X.mkv")
 
 		err := w.processTask(ctx, fix.task)
@@ -230,8 +229,8 @@ func TestReqPath005_UnresolvablePathFailsVisibly(t *testing.T) {
 			t.Fatalf("processTask succeeded with an unresolvable path")
 		}
 		resolved := filepath.Join(wrongBase, "X", "X.mkv")
-		want := `qbit reports "/downloads/X/X.mkv", resolved to "` + resolved +
-			`", which doesn't exist in Arrflix. Add or fix a path mapping.`
+		want := `qbit has this file at "/downloads/X/X.mkv"; Arrflix looked at "` + resolved +
+			`" and found nothing. Fix the path mappings in qbit's settings.`
 		if err.Error() != want {
 			t.Errorf("error = %q\nwant    %q", err.Error(), want)
 		}
@@ -255,13 +254,7 @@ func TestReqPath005_UnresolvablePathFailsVisibly(t *testing.T) {
 		fixedBase := t.TempDir()
 		content := []byte("bytes behind the fixed mapping")
 		writeFile(t, filepath.Join(fixedBase, "X", "X.mkv"), content)
-		if _, err := r.UpdateVolume(ctx, vol.ID, repo.SaveVolumeParams{
-			Name:        "media",
-			ArrflixBase: fixedBase,
-			Aliases:     []repo.VolumeAliasParams{{DownloaderID: dl, Base: "/downloads"}},
-		}); err != nil {
-			t.Fatalf("fix volume: %v", err)
-		}
+		setMappings(t, ctx, r, dl, "/downloads", fixedBase)
 		if err := w.processTask(ctx, task); err != nil {
 			t.Fatalf("retry after fixing the mapping: %v", err)
 		}
@@ -279,7 +272,7 @@ func TestReqPath005_UnresolvablePathFailsVisibly(t *testing.T) {
 
 		missing := filepath.Join(t.TempDir(), "nowhere", "X.mkv")
 		err := newTestWorker(t, r, missing).processTask(ctx, fix.task)
-		if err == nil || !strings.Contains(err.Error(), "Add or fix a path mapping") {
+		if err == nil || !strings.Contains(err.Error(), "Fix the path mappings") {
 			t.Fatalf("processTask error = %v, want the visible path-mapping failure", err)
 		}
 		assertNothingImported(t, ctx, r, fix)

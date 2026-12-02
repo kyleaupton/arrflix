@@ -81,6 +81,9 @@ func (f *fakeClient) Test(context.Context) (downloader.TestResult, error) {
 func (f *fakeClient) DefaultSavePath(context.Context) (string, error) {
 	return "", downloader.ErrUnsupported
 }
+func (f *fakeClient) FreeSpace(context.Context) (int64, error) {
+	return 0, downloader.ErrUnsupported
+}
 func (f *fakeClient) Add(context.Context, downloader.AddRequest) (downloader.AddResult, error) {
 	return downloader.AddResult{}, downloader.ErrUnsupported
 }

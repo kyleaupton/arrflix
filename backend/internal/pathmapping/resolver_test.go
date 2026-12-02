@@ -5,81 +5,69 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/model"
 )
 
-func volume(name, arrflixBase string, aliases ...model.VolumeAlias) model.Volume {
-	return model.Volume{ID: uuid.New(), Name: name, ArrflixBase: arrflixBase, Aliases: aliases}
-}
-
-func alias(dl uuid.UUID, base string) model.VolumeAlias {
-	return model.VolumeAlias{DownloaderID: dl, Base: base, Flavor: "posix"}
+func mapping(downloaderPath, arrflixPath string) model.PathMapping {
+	return model.PathMapping{DownloaderPath: downloaderPath, ArrflixPath: arrflixPath}
 }
 
 func TestToCanonical(t *testing.T) {
 	t.Parallel()
-	qbit := uuid.New()
-	other := uuid.New()
-	r := New([]model.Volume{
-		volume("media", "/data/torrents", alias(qbit, "/downloads")),
-		volume("tv", "/mnt/tv", alias(qbit, "/downloads/tv")),
-		volume("root", "/srv", alias(qbit, "/")),
-		volume("other", "/elsewhere", alias(other, "/downloads")),
+	r := New([]model.PathMapping{
+		mapping("/downloads", "/data/torrents"),
+		mapping("/downloads/tv", "/mnt/tv"),
+		mapping("/", "/srv"),
 	})
 
 	cases := []struct {
-		name, in, want, volume string
+		name, in, want, via string
 	}{
-		{"swaps the alias base for the Arrflix base", "/downloads/X/X.mkv", "/data/torrents/X/X.mkv", "media"},
-		{"the base itself maps", "/downloads", "/data/torrents", "media"},
-		{"nested volume wins by longest prefix", "/downloads/tv/Y/Y.mkv", "/mnt/tv/Y/Y.mkv", "tv"},
-		{"prefix matches whole segments only", "/downloadsextra/Z.mkv", "/srv/downloadsextra/Z.mkv", "root"},
-		{"input is cleaned before matching", "/downloads//X/../X/X.mkv", "/data/torrents/X/X.mkv", "media"},
+		{"swaps the downloader prefix for Arrflix's", "/downloads/X/X.mkv", "/data/torrents/X/X.mkv", "/downloads"},
+		{"the prefix itself maps", "/downloads", "/data/torrents", "/downloads"},
+		{"nested mapping wins by longest prefix", "/downloads/tv/Y/Y.mkv", "/mnt/tv/Y/Y.mkv", "/downloads/tv"},
+		{"prefix matches whole segments only", "/downloadsextra/Z.mkv", "/srv/downloadsextra/Z.mkv", "/"},
+		{"input is cleaned before matching", "/downloads//X/../X/X.mkv", "/data/torrents/X/X.mkv", "/downloads"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := r.ToCanonical(qbit, tc.in)
+			got, err := r.ToCanonical(tc.in)
 			if err != nil {
 				t.Fatalf("ToCanonical(%q): %v", tc.in, err)
 			}
 			if got.Path != tc.want {
 				t.Errorf("ToCanonical(%q) = %q, want %q", tc.in, got.Path, tc.want)
 			}
-			if got.Volume == nil || got.Volume.Name != tc.volume {
-				t.Errorf("ToCanonical(%q) volume = %v, want %q", tc.in, got.Volume, tc.volume)
+			if got.Mapping == nil || got.Mapping.DownloaderPath != tc.via {
+				t.Errorf("ToCanonical(%q) mapping = %v, want %q", tc.in, got.Mapping, tc.via)
 			}
 		})
 	}
 
-	t.Run("segment boundary with no catch-all leaves the path unchanged", func(t *testing.T) {
+	t.Run("no matching mapping leaves the path unchanged", func(t *testing.T) {
 		t.Parallel()
-		r := New([]model.Volume{volume("data", "/mnt/data", alias(qbit, "/data"))})
-		got, err := r.ToCanonical(qbit, "/database/x.mkv")
+		r := New([]model.PathMapping{mapping("/data", "/mnt/data")})
+		got, err := r.ToCanonical("/database/x.mkv")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Path != "/database/x.mkv" || got.Volume != nil {
-			t.Errorf("ToCanonical(/database/x.mkv) = %+v, want unchanged with no volume", got)
+		if got.Path != "/database/x.mkv" || got.Mapping != nil {
+			t.Errorf("ToCanonical(/database/x.mkv) = %+v, want unchanged with no mapping", got)
 		}
 	})
 
-	t.Run("another downloader's alias never applies", func(t *testing.T) {
+	t.Run("no mappings at all leaves every path unchanged", func(t *testing.T) {
 		t.Parallel()
-		r := New([]model.Volume{volume("other", "/elsewhere", alias(other, "/downloads"))})
-		got, err := r.ToCanonical(qbit, "/downloads/X.mkv")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Path != "/downloads/X.mkv" || got.Volume != nil {
-			t.Errorf("got %+v, want unchanged", got)
+		got, err := New(nil).ToCanonical("/data/seed/X.mkv")
+		if err != nil || got.Path != "/data/seed/X.mkv" || got.Mapping != nil {
+			t.Errorf("ToCanonical = %+v, %v; want unchanged", got, err)
 		}
 	})
 
 	t.Run("relative path is rejected", func(t *testing.T) {
 		t.Parallel()
-		if got, err := r.ToCanonical(qbit, "X/X.mkv"); err == nil {
+		if got, err := r.ToCanonical("X/X.mkv"); err == nil {
 			t.Errorf("ToCanonical(relative) = %+v, want an error", got)
 		}
 	})
@@ -87,46 +75,33 @@ func TestToCanonical(t *testing.T) {
 
 func TestFromCanonical(t *testing.T) {
 	t.Parallel()
-	qbit := uuid.New()
-	v := volume("media", "/data/torrents", alias(qbit, "/downloads"))
+	r := New([]model.PathMapping{
+		mapping("/downloads", "/data/torrents"),
+		mapping("/tv", "/data/torrents/tv"),
+	})
 
-	got, err := FromCanonical(v, "/data/torrents/X/X.mkv", qbit)
-	if err != nil || got != "/downloads/X/X.mkv" {
-		t.Errorf("FromCanonical = %q, %v; want /downloads/X/X.mkv", got, err)
+	cases := []struct{ in, want string }{
+		{"/data/torrents/X/X.mkv", "/downloads/X/X.mkv"},
+		{"/data/torrents/tv/Y", "/tv/Y"},
+		{"/data/elsewhere/Z", "/data/elsewhere/Z"},
 	}
-	got, err = FromCanonical(v, "/data/torrents/X", uuid.New())
-	if err != nil || got != "/data/torrents/X" {
-		t.Errorf("FromCanonical without alias = %q, %v; want unchanged", got, err)
+	for _, tc := range cases {
+		got, err := r.FromCanonical(tc.in)
+		if err != nil || got.Path != tc.want {
+			t.Errorf("FromCanonical(%q) = %q, %v; want %q", tc.in, got.Path, err, tc.want)
+		}
 	}
-	if _, err := FromCanonical(v, "/data/torrentsextra/X", qbit); err == nil {
-		t.Errorf("FromCanonical outside the volume: want an error")
-	}
-	if _, err := FromCanonical(v, "torrents/X", qbit); err == nil {
-		t.Errorf("FromCanonical relative: want an error")
+	if _, err := r.FromCanonical("torrents/X"); err == nil {
+		t.Errorf("FromCanonical(relative): want an error")
 	}
 }
 
-func TestDeviceAndSameFile(t *testing.T) {
+func TestDevice(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.mkv")
-	b := filepath.Join(dir, "b.mkv")
-	c := filepath.Join(dir, "c.mkv")
 	if err := os.WriteFile(a, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	if err := os.Link(a, b); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(c, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if same, err := SameFile(a, b); err != nil || !same {
-		t.Errorf("SameFile(hardlink) = %v, %v; want true", same, err)
-	}
-	if same, err := SameFile(a, c); err != nil || same {
-		t.Errorf("SameFile(copy) = %v, %v; want false", same, err)
 	}
 	da, err := Device(a)
 	if err != nil {
@@ -141,5 +116,8 @@ func TestDeviceAndSameFile(t *testing.T) {
 	}
 	if _, err := Device(filepath.Join(dir, "missing")); err == nil {
 		t.Errorf("Device(missing): want an error")
+	}
+	if free, err := FreeBytes(dir); err != nil || free <= 0 {
+		t.Errorf("FreeBytes(dir) = %d, %v; want a positive figure", free, err)
 	}
 }

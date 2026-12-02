@@ -183,6 +183,9 @@ func (f *fakeDownloaderClient) Test(ctx context.Context) (downloader.TestResult,
 func (f *fakeDownloaderClient) DefaultSavePath(ctx context.Context) (string, error) {
 	return "/downloads", nil
 }
+func (f *fakeDownloaderClient) FreeSpace(ctx context.Context) (int64, error) {
+	return 0, downloader.ErrUnsupported
+}
 func (f *fakeDownloaderClient) Add(ctx context.Context, req downloader.AddRequest) (downloader.AddResult, error) {
 	return downloader.AddResult{ExternalID: "ext-1", Name: "pack"}, nil
 }
