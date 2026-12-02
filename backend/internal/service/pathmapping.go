@@ -146,7 +146,7 @@ func (s *PathMappingService) checkSaved(ctx context.Context, dl model.Downloader
 	defer cancel()
 	client, err := s.dlm.GetClientByID(ctx, dl.ID.String())
 	if err != nil {
-		return unavailable("Arrflix couldn't connect to the downloader"), nil
+		return unreachable(err, "Arrflix couldn't connect to the downloader"), nil
 	}
 	return s.check(ctx, dl.ID, client, dl.PathMappings)
 }
@@ -160,7 +160,7 @@ func (s *PathMappingService) check(ctx context.Context, downloaderID uuid.UUID, 
 
 	items, err := client.List(ctx)
 	if err != nil && !errors.Is(err, downloader.ErrUnsupported) {
-		return unavailable("Arrflix couldn't list the downloader's downloads"), nil
+		return unreachable(err, "Arrflix couldn't list the downloader's downloads"), nil
 	}
 	owned := map[string]bool{}
 	if downloaderID != uuid.Nil {
@@ -230,6 +230,15 @@ func unavailable(message string) model.PathCheck {
 		Mappings:  []model.PathCheckMapping{},
 		Libraries: []model.PathCheckLibrary{},
 	}
+}
+
+// unreachable is a check that couldn't talk to the downloader. A failed login
+// reports the client's own message for it, the one the connection test shows.
+func unreachable(err error, fallback string) model.PathCheck {
+	if le, ok := downloader.AsLoginError(err); ok {
+		return unavailable(le.Message)
+	}
+	return unavailable(fallback)
 }
 
 func cleanMapping(m model.PathMapping) model.PathMapping {

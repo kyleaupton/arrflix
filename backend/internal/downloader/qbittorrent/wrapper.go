@@ -36,22 +36,20 @@ func NewQBittorrentClient(instanceID downloader.InstanceID, baseURL, username, p
 func (c *qBittorrentClient) Type() downloader.Type             { return downloader.TypeQbittorrent }
 func (c *qBittorrentClient) InstanceID() downloader.InstanceID { return c.instanceID }
 
+// LoginRefusal returns the refusal that stopped the client's automatic logins.
+func (c *qBittorrentClient) LoginRefusal() *downloader.LoginError { return c.client.LoginRefusal() }
+
 // Test tests the connection to qBittorrent.
 func (c *qBittorrentClient) Test(ctx context.Context) (downloader.TestResult, error) {
 	result := downloader.TestResult{}
 
 	if err := c.client.Login(ctx); err != nil {
-		errMsg := err.Error()
-		var errorType string
-		if strings.Contains(errMsg, "timeout") || strings.Contains(errMsg, "connection refused") || strings.Contains(errMsg, "no such host") {
-			errorType = "Unable to connect to qBittorrent. Check if qBittorrent is running and the URL is correct."
-		} else if strings.Contains(errMsg, "auth error") || strings.Contains(errMsg, "invalid credentials") {
-			errorType = "Authentication failed - check username and password"
-		} else {
-			errorType = "Connection test failed: " + errMsg
-		}
 		result.Success = false
-		result.Error = errorType
+		result.Error = "Connection test failed: " + err.Error()
+		if le, ok := downloader.AsLoginError(err); ok {
+			result.Error = le.Message
+		}
+		result.Err = err
 		return result, nil
 	}
 

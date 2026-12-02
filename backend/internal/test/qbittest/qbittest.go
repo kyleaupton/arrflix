@@ -7,6 +7,10 @@
 //	// point a downloader record's URL at qb.URL, run the code under test, then:
 //	torrent, ok := qb.Torrent(hash)
 //
+// Logins are answered as qBittorrent does — 200 "Ok." with a session cookie,
+// 200 "Fails." for rejected credentials, 403 for a banned address — per
+// AnswerLogins, and every other endpoint answers 403 without a live session.
+//
 // The fake keeps torrents, categories and tags in memory. Adding a torrent
 // records its category but never creates one: like a strict qBittorrent, a
 // category exists only once createCategory has made it. Only magnet adds are
@@ -17,6 +21,7 @@ package qbittest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -49,7 +54,25 @@ type Server struct {
 	tagCalls   int
 	failTags   bool
 	onAdd      func(hash string)
+
+	loginAnswer LoginAnswer
+	logins      int
+	cookieName  string
+	sessions    map[string]bool
 }
+
+// LoginAnswer is how the fake answers a login.
+type LoginAnswer int
+
+const (
+	// LoginOK accepts the login: 200 "Ok." and a session cookie.
+	LoginOK LoginAnswer = iota
+	// LoginRejected turns the credentials down: 200 "Fails.".
+	LoginRejected
+	// LoginBanned answers 403, as qBittorrent does once it has banned the
+	// client's address.
+	LoginBanned
+)
 
 // New starts a fake qBittorrent server, closed automatically when the test ends.
 func New(t *testing.T) *Server {
@@ -58,17 +81,19 @@ func New(t *testing.T) *Server {
 		t:          t,
 		torrents:   map[string]*Torrent{},
 		categories: map[string]bool{},
+		cookieName: "SID",
+		sessions:   map[string]bool{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v2/auth/login", s.login)
-	mux.HandleFunc("GET /api/v2/app/version", text("v4.6.7"))
-	mux.HandleFunc("GET /api/v2/app/webapiVersion", text("2.9.3"))
-	mux.HandleFunc("GET /api/v2/torrents/categories", s.listCategories)
-	mux.HandleFunc("POST /api/v2/torrents/createCategory", s.createCategory)
-	mux.HandleFunc("POST /api/v2/torrents/add", s.add)
-	mux.HandleFunc("POST /api/v2/torrents/addTags", s.addTags)
-	mux.HandleFunc("GET /api/v2/torrents/info", s.info)
-	mux.HandleFunc("GET /api/v2/torrents/files", s.files)
+	mux.HandleFunc("GET /api/v2/app/version", s.authed(text("v4.6.7")))
+	mux.HandleFunc("GET /api/v2/app/webapiVersion", s.authed(text("2.9.3")))
+	mux.HandleFunc("GET /api/v2/torrents/categories", s.authed(s.listCategories))
+	mux.HandleFunc("POST /api/v2/torrents/createCategory", s.authed(s.createCategory))
+	mux.HandleFunc("POST /api/v2/torrents/add", s.authed(s.add))
+	mux.HandleFunc("POST /api/v2/torrents/addTags", s.authed(s.addTags))
+	mux.HandleFunc("GET /api/v2/torrents/info", s.authed(s.info))
+	mux.HandleFunc("GET /api/v2/torrents/files", s.authed(s.files))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("qbittest: unexpected request %s %s", r.Method, r.URL.Path)
 		http.Error(w, "not implemented by qbittest", http.StatusNotImplemented)
@@ -81,6 +106,35 @@ func New(t *testing.T) *Server {
 
 // Close shuts the server down, making the downloader unreachable.
 func (s *Server) Close() { s.srv.Close() }
+
+// AnswerLogins sets how every later login is answered.
+func (s *Server) AnswerLogins(a LoginAnswer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginAnswer = a
+}
+
+// Logins counts login requests, however they were answered.
+func (s *Server) Logins() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.logins
+}
+
+// SessionCookie sets the name of the cookie later logins set and requests must
+// carry: "SID" by default, "QBT_SID_<port>" on newer qBittorrent versions.
+func (s *Server) SessionCookie(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cookieName = name
+}
+
+// ExpireSessions ends every session, so the next request needs a new login.
+func (s *Server) ExpireSessions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sessions = map[string]bool{}
+}
 
 // SeedCategory creates a category up front, as if the user had made it.
 func (s *Server) SeedCategory(name string) {
@@ -137,8 +191,36 @@ func text(body string) http.HandlerFunc {
 }
 
 func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: "SID", Value: "qbittest-session"})
-	_, _ = w.Write([]byte("Ok."))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logins++
+	switch s.loginAnswer {
+	case LoginRejected:
+		_, _ = w.Write([]byte("Fails."))
+	case LoginBanned:
+		http.Error(w, "Your IP address has been banned after too many failed authentication attempts.", http.StatusForbidden)
+	default:
+		value := fmt.Sprintf("qbittest-session-%d", s.logins)
+		s.sessions[value] = true
+		http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: value})
+		_, _ = w.Write([]byte("Ok."))
+	}
+}
+
+// authed answers 403, as qBittorrent does, unless the request carries a live
+// session cookie under the current cookie name.
+func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		cookie, err := r.Cookie(s.cookieName)
+		live := err == nil && s.sessions[cookie.Value]
+		s.mu.Unlock()
+		if !live {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (s *Server) listCategories(w http.ResponseWriter, _ *http.Request) {

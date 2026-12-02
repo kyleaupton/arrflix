@@ -32,8 +32,10 @@ type Downloader struct {
 
 // DownloaderWithStatus is the list-endpoint shape: Downloader embedded
 // alongside a runtime Initialized flag indicating whether the manager
-// currently has an initialized client for this downloader.
+// currently has an initialized client for this downloader, and why its last
+// login failed while it has none.
 type DownloaderWithStatus struct {
 	Downloader
-	Initialized bool `json:"initialized"`
+	Initialized     bool   `json:"initialized"`
+	ConnectionError string `json:"connectionError,omitempty" doc:"Why Arrflix's last login to the downloader failed, worded for the operator; absent while it is connected or no login has failed"`
 }

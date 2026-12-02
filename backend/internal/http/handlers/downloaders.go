@@ -79,11 +79,17 @@ func (h *Downloaders) List(ctx context.Context, _ *DownloadersListInput) (*Downl
 
 	result := make([]model.DownloaderWithStatus, 0, len(downloaders))
 	for _, dl := range downloaders {
-		isInitialized := initializedIDs[dl.ID.String()] && dl.Enabled
-		result = append(result, model.DownloaderWithStatus{
+		row := model.DownloaderWithStatus{
 			Downloader:  dl,
-			Initialized: isInitialized,
-		})
+			Initialized: initializedIDs[dl.ID.String()] && dl.Enabled,
+		}
+		if dl.Enabled {
+			if failure := h.downloaderManager.LoginFailure(downloader.InstanceID(dl.ID.String())); failure != nil {
+				row.Initialized = false
+				row.ConnectionError = failure.Message
+			}
+		}
+		result = append(result, row)
 	}
 
 	return &DownloadersListOutput{Body: result}, nil
@@ -238,12 +244,7 @@ func (h *Downloaders) Test(ctx context.Context, input *DownloadersTestInput) (*D
 	testCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	client, err := h.downloaderManager.BuildTestClient(ctx, dl.ID.String())
-	if err != nil {
-		return nil, apperrors.Internalf("failed to build test client: %v", err).Op("DownloadersHandler.Test")
-	}
-
-	result, err := client.Test(testCtx)
+	result, err := h.downloaderManager.Test(testCtx, dl.ID.String())
 	if err != nil {
 		return nil, apperrors.BadGatewayf("%v", err).Op("DownloadersHandler.Test")
 	}
