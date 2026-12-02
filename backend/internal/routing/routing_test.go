@@ -59,8 +59,10 @@ func uuidPtr() *uuid.UUID {
 	return &id
 }
 
+func strPtr(s string) *string { return &s }
+
 func fullActions() ActionSet {
-	return ActionSet{DownloaderID: uuidPtr(), LibraryID: uuidPtr(), NameTemplateID: uuidPtr()}
+	return ActionSet{DownloaderID: uuidPtr(), LibraryID: uuidPtr(), NameTemplateID: uuidPtr(), SaveTo: strPtr("/data/torrents")}
 }
 
 func rule(name string, pos int32, cond *rules.Condition, actions ActionSet) Rule {
@@ -177,6 +179,71 @@ func TestDispatchContinueMerge(t *testing.T) {
 	if eval.Rules[1].Incomplete {
 		t.Errorf("rules[1] = %+v, want complete", eval.Rules[1])
 	}
+}
+
+func TestDispatchSaveToSlot(t *testing.T) {
+	t.Parallel()
+	reg := rules.NewRegistry()
+
+	t.Run("a continuing rule's save location wins, a later match fills the rest", func(t *testing.T) {
+		t.Parallel()
+		saveOnly := rule("save-only", 0, matchCond(), ActionSet{SaveTo: strPtr("/data/torrents/4k")})
+		saveOnly.Continue = true
+		full := rule("full", 1, matchCond(), fullActions())
+
+		final, _ := Dispatch(reg, []Rule{saveOnly, full}, subject())
+		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
+			t.Errorf("SaveTo = %v, want the earlier match's /data/torrents/4k", final.SaveTo)
+		}
+		if final.LibraryID != full.Actions.LibraryID {
+			t.Errorf("LibraryID = %v, want the later match's", final.LibraryID)
+		}
+	})
+
+	t.Run("a later rule fills an unset save location through continue", func(t *testing.T) {
+		t.Parallel()
+		libOnly := rule("lib-only", 0, matchCond(), ActionSet{LibraryID: uuidPtr()})
+		libOnly.Continue = true
+		actions := fullActions()
+		actions.SaveTo = strPtr("/data/torrents/4k")
+		later := rule("later", 1, matchCond(), actions)
+
+		final, _ := Dispatch(reg, []Rule{libOnly, later}, subject())
+		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
+			t.Errorf("SaveTo = %v, want the later match's /data/torrents/4k", final.SaveTo)
+		}
+	})
+
+	t.Run("the first matching rule's save location wins", func(t *testing.T) {
+		t.Parallel()
+		first := fullActions()
+		first.SaveTo = strPtr("/data/torrents/4k")
+		second := fullActions()
+		second.SaveTo = strPtr("/data/torrents/hd")
+
+		final, _ := Dispatch(reg, []Rule{
+			rule("first", 0, matchCond(), first),
+			rule("second", 1, matchCond(), second),
+		}, subject())
+		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
+			t.Errorf("SaveTo = %v, want the first match's /data/torrents/4k", final.SaveTo)
+		}
+	})
+
+	t.Run("an unset save location is not an incomplete rule", func(t *testing.T) {
+		t.Parallel()
+		actions := fullActions()
+		actions.SaveTo = nil
+		r := rule("no-save", 0, matchCond(), actions)
+
+		final, eval := Dispatch(reg, []Rule{r}, subject())
+		if final.SaveTo != nil {
+			t.Errorf("SaveTo = %v, want unset", final.SaveTo)
+		}
+		if eval.Rules[0].Incomplete {
+			t.Errorf("rules[0] = %+v, want complete", eval.Rules[0])
+		}
+	})
 }
 
 func TestDispatchContinueWithNoLaterMatchFallsBack(t *testing.T) {

@@ -38,6 +38,7 @@ export type ActionSet = {
     downloaderId?: string;
     libraryId?: string;
     nameTemplateId?: string;
+    saveTo?: string;
 };
 
 export type Availability = {
@@ -744,6 +745,7 @@ export type Evaluation = {
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
+    downloaderSavePath?: string;
     fellBack: Fallbacks;
     final: ActionSet;
     fired: Array<string> | null;
@@ -1794,6 +1796,7 @@ export type ProposalView = {
     mediaType: string;
     nameTemplateId: string;
     protocol: string;
+    savePath?: string;
     score: number;
     seasonId?: string;
     seeders: number;
@@ -2153,6 +2156,10 @@ export type RoutingRule = {
     name: string;
     nameTemplateId?: string;
     position: number;
+    /**
+     * Save location as Arrflix sees it, sent to the downloader in its own frame
+     */
+    saveTo?: string;
     updatedAt: string;
 };
 
@@ -2189,6 +2196,10 @@ export type RoutingRuleWriteBody = {
      * Name template applied on match
      */
     nameTemplateId?: string;
+    /**
+     * Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset
+     */
+    saveTo?: string;
 };
 
 export type RuleEvaluation = {
@@ -3196,6 +3207,7 @@ export type EnqueueCandidateBodyWritable = {
 };
 
 export type EvaluationWritable = {
+    downloaderSavePath?: string;
     fellBack: Fallbacks;
     final: ActionSet;
     fired: Array<string> | null;
@@ -3901,6 +3913,10 @@ export type RoutingRuleWritable = {
     name: string;
     nameTemplateId?: string;
     position: number;
+    /**
+     * Save location as Arrflix sees it, sent to the downloader in its own frame
+     */
+    saveTo?: string;
     updatedAt: string;
 };
 
@@ -3933,6 +3949,10 @@ export type RoutingRuleWriteBodyWritable = {
      * Name template applied on match
      */
     nameTemplateId?: string;
+    /**
+     * Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset
+     */
+    saveTo?: string;
 };
 
 export type ScanResponseWritable = {

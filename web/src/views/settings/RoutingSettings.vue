@@ -158,6 +158,12 @@ const finalSlots = computed(() => {
       name: resolveName(r.final.nameTemplateId, nameTemplates.value),
       fellBack: r.fellBack.nameTemplate,
     },
+    {
+      label: 'Save to',
+      name: r.final.saveTo ?? 'Not set: the downloader decides',
+      detail: r.downloaderSavePath ? `Downloader sees ${r.downloaderSavePath}` : null,
+      fellBack: false,
+    },
   ]
 })
 </script>
@@ -325,7 +331,7 @@ const finalSlots = computed(() => {
           <!-- Final action set -->
           <div>
             <span class="text-sm font-medium block mb-2">Resulting dispatch</span>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div v-for="slot in finalSlots" :key="slot.label" class="rounded-md border px-3 py-2">
                 <div class="text-xs text-muted-foreground">{{ slot.label }}</div>
                 <div class="text-sm font-medium truncate">
@@ -333,6 +339,9 @@ const finalSlots = computed(() => {
                   <Badge v-if="slot.fellBack" variant="secondary" class="text-xs ml-1">
                     default
                   </Badge>
+                </div>
+                <div v-if="slot.detail" class="text-xs text-muted-foreground truncate">
+                  {{ slot.detail }}
                 </div>
               </div>
             </div>
