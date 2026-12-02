@@ -77,23 +77,43 @@ func TestFromCanonical(t *testing.T) {
 	t.Parallel()
 	r := New([]model.PathMapping{
 		mapping("/downloads", "/data/torrents"),
-		mapping("/tv", "/data/torrents/tv"),
+		mapping("/fast", "/data/torrents/4k"),
 	})
 
-	cases := []struct{ in, want string }{
-		{"/data/torrents/X/X.mkv", "/downloads/X/X.mkv"},
-		{"/data/torrents/tv/Y", "/tv/Y"},
-		{"/data/elsewhere/Z", "/data/elsewhere/Z"},
+	cases := []struct {
+		name, in, want, via string
+	}{
+		{"swaps Arrflix's prefix for the downloader's", "/data/torrents/hd", "/downloads/hd", "/downloads"},
+		{"nested mapping wins by longest prefix", "/data/torrents/4k/x", "/fast/x", "/fast"},
+		{"outside every mapping is unchanged, cleaned", "/srv/other/", "/srv/other", ""},
+		{"prefix matches whole segments only", "/data/torrentsextra", "/data/torrentsextra", ""},
 	}
 	for _, tc := range cases {
-		got, err := r.FromCanonical(tc.in)
-		if err != nil || got.Path != tc.want {
-			t.Errorf("FromCanonical(%q) = %q, %v; want %q", tc.in, got.Path, err, tc.want)
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := r.FromCanonical(tc.in)
+			if err != nil {
+				t.Fatalf("FromCanonical(%q): %v", tc.in, err)
+			}
+			if got.Path != tc.want {
+				t.Errorf("FromCanonical(%q) = %q, want %q", tc.in, got.Path, tc.want)
+			}
+			via := ""
+			if got.Mapping != nil {
+				via = got.Mapping.DownloaderPath
+			}
+			if via != tc.via {
+				t.Errorf("FromCanonical(%q) via %q, want %q", tc.in, via, tc.via)
+			}
+		})
+	}
+
+	t.Run("a relative path is an error", func(t *testing.T) {
+		t.Parallel()
+		if _, err := r.FromCanonical("data/torrents"); err == nil {
+			t.Errorf("want an error")
 		}
-	}
-	if _, err := r.FromCanonical("torrents/X"); err == nil {
-		t.Errorf("FromCanonical(relative): want an error")
-	}
+	})
 }
 
 func TestDevice(t *testing.T) {

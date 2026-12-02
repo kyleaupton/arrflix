@@ -8,6 +8,7 @@ import type {
   ProblemDetails,
   Request,
   Role,
+  RoutingRule,
   TitleStatus,
   User,
 } from '@/client/types.gen'
@@ -87,6 +88,24 @@ export function downloader(overrides: Partial<DownloaderWithStatus> = {}): Downl
     default: true,
     initialized: true,
     pathMappings: [],
+    createdAt: '2026-11-01T12:00:00Z',
+    updatedAt: '2026-11-01T12:00:00Z',
+    ...overrides,
+  }
+}
+
+export function routingRule(overrides: Partial<RoutingRule> = {}): RoutingRule {
+  return {
+    id: '40000000-0000-0000-0000-000000000001',
+    name: '4K releases',
+    enabled: true,
+    position: 0,
+    continue: false,
+    conditions: {
+      op: '==',
+      left: { kind: 'field', path: 'quality.resolution' },
+      right: { kind: 'literal', literal: { type: 'enum', str: '2160p' } },
+    },
     createdAt: '2026-11-01T12:00:00Z',
     updatedAt: '2026-11-01T12:00:00Z',
     ...overrides,

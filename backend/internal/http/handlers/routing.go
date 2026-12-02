@@ -34,6 +34,7 @@ type routingRuleWriteBody struct {
 	DownloaderID   *uuid.UUID      `json:"downloaderId,omitempty" format:"uuid" doc:"Downloader applied on match"`
 	LibraryID      *uuid.UUID      `json:"libraryId,omitempty" format:"uuid" doc:"Library applied on match"`
 	NameTemplateID *uuid.UUID      `json:"nameTemplateId,omitempty" format:"uuid" doc:"Name template applied on match"`
+	SaveTo         *string         `json:"saveTo,omitempty" doc:"Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset"`
 	Continue       bool            `json:"continue" doc:"Keep evaluating later rules after this one matches (they fill only unset slots)"`
 }
 
@@ -45,6 +46,7 @@ func (b routingRuleWriteBody) toInput() service.RoutingRuleInput {
 		DownloaderID:   b.DownloaderID,
 		LibraryID:      b.LibraryID,
 		NameTemplateID: b.NameTemplateID,
+		SaveTo:         b.SaveTo,
 		Continue:       b.Continue,
 	}
 }

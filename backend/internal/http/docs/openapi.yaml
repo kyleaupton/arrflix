@@ -52,6 +52,8 @@ components:
           type: string
         nameTemplateId:
           type: string
+        saveTo:
+          type: string
       type: object
     Availability:
       additionalProperties: false
@@ -1783,6 +1785,8 @@ components:
           format: uri
           readOnly: true
           type: string
+        downloaderSavePath:
+          type: string
         fellBack:
           $ref: "#/components/schemas/Fallbacks"
         final:
@@ -2827,6 +2831,17 @@ components:
           type: string
         payload: {}
         readAt:
+          format: date-time
+          type: string
+        resolution:
+          description: How the condition cleared; set with resolvedAt
+          enum:
+            - approved
+            - denied
+            - withdrawn
+          type: string
+        resolvedAt:
+          description: When the condition behind the notification cleared; a resolved entry is not unread
           format: date-time
           type: string
         title:
@@ -4362,6 +4377,8 @@ components:
           type: string
         protocol:
           type: string
+        savePath:
+          type: string
         score:
           format: int64
           type: integer
@@ -5137,6 +5154,9 @@ components:
         position:
           format: int32
           type: integer
+        saveTo:
+          description: Save location as Arrflix sees it, sent to the downloader in its own frame
+          type: string
         updatedAt:
           format: date-time
           type: string
@@ -5183,6 +5203,9 @@ components:
         nameTemplateId:
           description: Name template applied on match
           format: uuid
+          type: string
+        saveTo:
+          description: Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset
           type: string
       required:
         - name

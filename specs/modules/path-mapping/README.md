@@ -4,7 +4,7 @@ status: v1
 
 # Path-mapping — one folder, many vantage points
 
-> **Beyond what's built:** built are per-downloader mappings (`path_mapping`), the pure resolver and check (`backend/internal/pathmapping`), boundary 1 (import resolves the downloader's path and fails visibly when Arrflix finds nothing there), and the check in the downloader dialog and on the downloader list (`downloaders-path-check`, `downloaders-path-checks`). Unbuilt: grabs send no `SavePath` (boundary 2), so the downloader uses its own default. V1's slice is defined in [V1.md](../../V1.md#path-mapping). Boundaries 3–4 and media-server mappings are deferred with the V1.1 Plex work.
+> **Beyond what's built:** built are per-downloader mappings (`path_mapping`), the pure resolver and check (`backend/internal/pathmapping`), boundary 1 (import resolves the downloader's path and fails visibly when Arrflix finds nothing there), boundary 2 (a grab whose routing sets a save location sends it as `SavePath`, translated through the chosen downloader's mappings), and the check in the downloader dialog and on the downloader list (`downloaders-path-check`, `downloaders-path-checks`). V1's slice is defined in [V1.md](../../V1.md#path-mapping). Boundaries 3–4 and media-server mappings are deferred with the V1.1 Plex work.
 
 Arrflix's filesystem is the **canonical reference frame**: a want reaches `available` when Arrflix verifies the file _on its own disk_ ([acquisition](../acquisition/README.md#media-server-propagation-decoupled-from-available)). Every other actor — each [downloader](../downloaders/README.md), later each [media server](../media-server/README.md) — may see the same bytes at a different path, because containers mount the same storage at different places. This spec defines how Arrflix translates between an actor's paths and its own, and how it checks that the translation is right.
 
@@ -49,7 +49,7 @@ Both pick the mapping with the **longest matching prefix**, matched on whole seg
 | # | Boundary | Call | Example |
 | - | -------- | ---- | ------- |
 | 1 | Downloader → Arrflix (import) | `ToCanonical(content_path)` | `/downloads/X/X.mkv` → `/data/torrents/X/X.mkv`, then hardlink into `/data/movies/…` |
-| 2 | Arrflix → downloader (`SavePath`) | `FromCanonical(save_dir)` | `/data/torrents/movies` → `/downloads/movies`, set as [`AddRequest.SavePath`](../downloaders/README.md#addrequest-shape) |
+| 2 | Arrflix → downloader (`SavePath`) | `FromCanonical(save_dir)` | `/data/torrents/movies` → `/downloads/movies`, set as [`AddRequest.SavePath`](../downloaders/README.md#addrequest-shape). `save_dir` is routing's [`save_to`](../routing/README.md#actions) action; unset sends no save path. |
 | 3 | Media server → Arrflix (correlation) | the server's own `ToCanonical` | `/media/movies/X (2024)/X.mkv` → `/data/movies/X (2024)/X.mkv` |
 | 4 | Arrflix → media server (targeted refresh) | the server's own `FromCanonical` | `/data/movies/X (2024)` → `/media/movies/X (2024)` |
 

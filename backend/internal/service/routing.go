@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/pathmapping"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/routing"
 	"github.com/kyleaupton/arrflix/internal/rules"
@@ -38,6 +41,7 @@ type RoutingRuleInput struct {
 	DownloaderID   *uuid.UUID
 	LibraryID      *uuid.UUID
 	NameTemplateID *uuid.UUID
+	SaveTo         *string
 	Continue       bool
 }
 
@@ -50,7 +54,7 @@ func (s *RoutingService) Get(ctx context.Context, id uuid.UUID) (model.RoutingRu
 }
 
 func (s *RoutingService) Create(ctx context.Context, in RoutingRuleInput) (model.RoutingRule, error) {
-	conditions, err := s.validateInput(ctx, in, "RoutingService.Create")
+	conditions, saveTo, err := s.validateInput(ctx, in, "RoutingService.Create")
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
@@ -61,12 +65,13 @@ func (s *RoutingService) Create(ctx context.Context, in RoutingRuleInput) (model
 		DownloaderID:   in.DownloaderID,
 		LibraryID:      in.LibraryID,
 		NameTemplateID: in.NameTemplateID,
+		SaveTo:         saveTo,
 		Continue:       in.Continue,
 	})
 }
 
 func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRuleInput) (model.RoutingRule, error) {
-	conditions, err := s.validateInput(ctx, in, "RoutingService.Update")
+	conditions, saveTo, err := s.validateInput(ctx, in, "RoutingService.Update")
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
@@ -78,6 +83,7 @@ func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRul
 		DownloaderID:   in.DownloaderID,
 		LibraryID:      in.LibraryID,
 		NameTemplateID: in.NameTemplateID,
+		SaveTo:         saveTo,
 		Continue:       in.Continue,
 	})
 }
@@ -122,10 +128,31 @@ func (s *RoutingService) Reorder(ctx context.Context, ids []uuid.UUID) ([]model.
 	return s.repo.ListRoutingRules(ctx)
 }
 
+// validateSaveTo checks a save-to path at save time. Empty or nil is unset
+// (nil, ""); otherwise it must be an absolute path to a directory Arrflix can
+// see. It returns the cleaned path, or the field problem.
+func validateSaveTo(saveTo *string) (*string, string) {
+	if saveTo == nil || *saveTo == "" {
+		return nil, ""
+	}
+	if !filepath.IsAbs(*saveTo) {
+		return nil, "must be an absolute path"
+	}
+	clean := filepath.Clean(*saveTo)
+	info, err := os.Stat(clean)
+	switch {
+	case err != nil:
+		return nil, fmt.Sprintf("not accessible: %v", err)
+	case !info.IsDir():
+		return nil, "not a directory"
+	}
+	return &clean, ""
+}
+
 // validateInput runs every authoring-time check and returns the canonical
-// condition bytes to store. All field problems are collected so the editor
-// can flag everything at once.
-func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput, op string) ([]byte, error) {
+// condition bytes and cleaned save-to path to store. All field problems are
+// collected so the editor can flag everything at once.
+func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput, op string) ([]byte, *string, error) {
 	var fields []apperrors.FieldError
 	if in.Name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
@@ -166,35 +193,42 @@ func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput,
 		if _, err := s.repo.GetDownloader(ctx, *in.DownloaderID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.downloaderId", "downloader not found"))
 		} else if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if in.LibraryID != nil {
 		if _, err := s.repo.GetLibrary(ctx, *in.LibraryID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.libraryId", "library not found"))
 		} else if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if in.NameTemplateID != nil {
 		if _, err := s.repo.GetNameTemplate(ctx, *in.NameTemplateID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.nameTemplateId", "name template not found"))
 		} else if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	if len(fields) > 0 {
-		return nil, apperrors.Validation("invalid routing rule", fields...).Op(op)
+	// Post-save disappearance of the folder fails the grab instead (SavePath).
+	saveTo, problem := validateSaveTo(in.SaveTo)
+	if problem != "" {
+		fields = append(fields, apperrors.Field("body.saveTo", problem))
 	}
-	return canonical, nil
+
+	if len(fields) > 0 {
+		return nil, nil, apperrors.Validation("invalid routing rule", fields...).Op(op)
+	}
+	return canonical, saveTo, nil
 }
 
 // Dispatch evaluates the rule list against the subject at grab and returns
-// the action set with every slot resolved — slots no rule filled fall back to
-// the configured defaults. The Evaluation is routing's dispatch record (the
-// returned Final reflects the post-fallback set; FellBack says which slots
-// came from defaults).
+// the action set with the downloader, library and name template resolved —
+// those slots no rule filled fall back to the configured defaults. SaveTo has
+// no default: when no rule sets it, it stays nil. The Evaluation is routing's
+// dispatch record (the returned Final reflects the post-fallback set; FellBack
+// says which slots came from defaults).
 func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (routing.ActionSet, routing.Evaluation, error) {
 	rows, err := s.repo.ListRoutingRules(ctx)
 	if err != nil {
@@ -220,6 +254,7 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 				DownloaderID:   row.DownloaderID,
 				LibraryID:      row.LibraryID,
 				NameTemplateID: row.NameTemplateID,
+				SaveTo:         row.SaveTo,
 			},
 			Continue: row.Continue,
 		})
@@ -271,7 +306,56 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 	}
 
 	eval.Final = final
+	if final.SaveTo != nil {
+		translated, err := s.toDownloaderFrame(ctx, *final.DownloaderID, *final.SaveTo)
+		if err != nil {
+			return final, eval, err
+		}
+		if translated != *final.SaveTo {
+			eval.DownloaderSavePath = translated
+		}
+	}
 	return final, eval, nil
+}
+
+// SavePath resolves a dispatched action set's save location for the grab: the
+// folder in the chosen downloader's frame, or nil when none is set. A folder
+// that no longer exists fails the grab with an error naming it; the error is
+// retryable, so an acquisition want backs off and tries again rather than
+// silently downloading to the downloader's default.
+func (s *RoutingService) SavePath(ctx context.Context, actions routing.ActionSet) (*string, error) {
+	if actions.SaveTo == nil {
+		return nil, nil
+	}
+	saveTo := *actions.SaveTo
+	if !isAccessibleDir(saveTo) {
+		return nil, apperrors.Internalf("routing save location %q is not an accessible directory; fix the routing rule", saveTo).
+			Op("RoutingService.SavePath")
+	}
+	translated, err := s.toDownloaderFrame(ctx, *actions.DownloaderID, saveTo)
+	if err != nil {
+		return nil, err
+	}
+	return &translated, nil
+}
+
+// isAccessibleDir reports whether path exists in Arrflix's filesystem and is a
+// directory.
+func isAccessibleDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// toDownloaderFrame maps an Arrflix path into downloaderID's frame through
+// that downloader's path mappings; with no matching mapping the path is
+// unchanged.
+func (s *RoutingService) toDownloaderFrame(ctx context.Context, downloaderID uuid.UUID, arrflixPath string) (string, error) {
+	mappings, err := s.repo.ListPathMappings(ctx, downloaderID)
+	if err != nil {
+		return "", err
+	}
+	res, err := pathmapping.New(mappings).FromCanonical(arrflixPath)
+	return res.Path, err
 }
 
 // GetFieldDefinitions returns the editor's field catalog, generated from the
