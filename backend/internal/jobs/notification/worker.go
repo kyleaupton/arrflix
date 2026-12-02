@@ -237,7 +237,8 @@ func (w *Worker) retryOrKill(ctx context.Context, row model.NotificationOutbox, 
 }
 
 func (w *Worker) markDead(ctx context.Context, id uuid.UUID, msg string) {
-	if _, err := w.repo.MarkOutboxDead(ctx, id, &msg); err != nil {
+	// NotFound: the row was superseded mid-delivery and stays superseded.
+	if _, err := w.repo.MarkOutboxDead(ctx, id, &msg); err != nil && !apperrors.IsNotFound(err) {
 		w.log.Error().Err(err).Str("id", id.String()).Msg("mark notification dead failed")
 	}
 }

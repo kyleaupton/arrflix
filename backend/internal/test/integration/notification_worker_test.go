@@ -148,6 +148,33 @@ func TestNotificationWorker_KillsPermanent(t *testing.T) {
 	}
 }
 
+// TestNotificationWorker_KillsUnservedChannel proves a queued row whose channel
+// has no adapter goes to dead without ever being claimed.
+func TestNotificationWorker_KillsUnservedChannel(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	r := repo.New(pool)
+	ctx := context.Background()
+
+	_, row := enqueueInApp(t, ctx, r, "notif-worker-unserved@test.local")
+
+	w, err := notificationworker.New(r, logger.New(false))
+	if err != nil {
+		t.Fatalf("new worker: %v", err)
+	}
+	if n, _ := w.Drain(ctx); n != 0 {
+		t.Fatalf("delivered = %d, want 0 (no adapter)", n)
+	}
+
+	got := fetchOutbox(t, ctx, r, row.ID)
+	if got.Status != string(model.OutboxDead) {
+		t.Fatalf("status = %q, want dead", got.Status)
+	}
+	if got.LastError == nil || *got.LastError != "no adapter for channel in_app" {
+		t.Fatalf("last_error = %v, want the missing adapter", got.LastError)
+	}
+}
+
 // TestNotificationWorker_ReclaimsStaleDelivering proves the crash-window reaper:
 // a row claimed by a worker that died before settling it is stranded in
 // 'delivering' (ListDueOutbox only selects 'queued'), and a later drain returns

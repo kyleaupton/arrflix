@@ -116,12 +116,16 @@ SET status = 'queued',
 WHERE id = sqlc.arg(id) AND status = 'delivering'
 RETURNING *;
 
+-- MarkOutboxDead settles a row as dead. Guarded by status IN ('queued',
+-- 'delivering'): the worker kills both claimed rows and unclaimed queued rows
+-- (no adapter for the channel). A row superseded mid-delivery matches nothing
+-- and surfaces as NotFound, so it stays superseded.
 -- name: MarkOutboxDead :one
 UPDATE notification_outbox
 SET status = 'dead',
     attempts = attempts + 1,
     last_error = sqlc.arg(last_error)
-WHERE id = sqlc.arg(id)
+WHERE id = sqlc.arg(id) AND status IN ('queued', 'delivering')
 RETURNING *;
 
 -- name: GetOutbox :one
@@ -162,9 +166,9 @@ WHERE dedup_key = sqlc.arg(dedup_key)
 -- resolvable notification that haven't gone out yet — queued (fresh or awaiting
 -- a retry), parked awaiting_config, or claimed mid-delivery — so no one is
 -- alerted about a condition that already cleared. The worker's settling
--- transitions (MarkOutboxDelivered, RescheduleOutbox) are guarded on
--- status='delivering', so a row superseded mid-delivery is never requeued or
--- marked delivered; the one attempt already in flight may still reach the
+-- transitions (MarkOutboxDelivered, RescheduleOutbox, MarkOutboxDead) skip
+-- superseded rows, so a row superseded mid-delivery is never requeued, marked
+-- delivered or marked dead; the one attempt already in flight may still reach the
 -- device. Returns the number of rows superseded.
 -- name: SupersedeUndeliveredByDedupKey :execrows
 UPDATE notification_outbox

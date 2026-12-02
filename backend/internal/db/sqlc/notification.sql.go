@@ -350,7 +350,7 @@ UPDATE notification_outbox
 SET status = 'dead',
     attempts = attempts + 1,
     last_error = $1
-WHERE id = $2
+WHERE id = $2 AND status IN ('queued', 'delivering')
 RETURNING id, event_type, audience, recipient_user_id, channel, payload, dedup_key, status, attempts, next_attempt_at, last_error, created_at, delivered_at, read_at, claimed_at, recipient_email, transactional, resolved_at
 `
 
@@ -359,6 +359,10 @@ type MarkOutboxDeadParams struct {
 	ID        pgtype.UUID `json:"id"`
 }
 
+// MarkOutboxDead settles a row as dead. Guarded by status IN ('queued',
+// 'delivering'): the worker kills both claimed rows and unclaimed queued rows
+// (no adapter for the channel). A row superseded mid-delivery matches nothing
+// and surfaces as NotFound, so it stays superseded.
 func (q *Queries) MarkOutboxDead(ctx context.Context, arg MarkOutboxDeadParams) (NotificationOutbox, error) {
 	row := q.db.QueryRow(ctx, markOutboxDead, arg.LastError, arg.ID)
 	var i NotificationOutbox
@@ -723,9 +727,9 @@ WHERE dedup_key = $1
 // resolvable notification that haven't gone out yet — queued (fresh or awaiting
 // a retry), parked awaiting_config, or claimed mid-delivery — so no one is
 // alerted about a condition that already cleared. The worker's settling
-// transitions (MarkOutboxDelivered, RescheduleOutbox) are guarded on
-// status='delivering', so a row superseded mid-delivery is never requeued or
-// marked delivered; the one attempt already in flight may still reach the
+// transitions (MarkOutboxDelivered, RescheduleOutbox, MarkOutboxDead) skip
+// superseded rows, so a row superseded mid-delivery is never requeued, marked
+// delivered or marked dead; the one attempt already in flight may still reach the
 // device. Returns the number of rows superseded.
 func (q *Queries) SupersedeUndeliveredByDedupKey(ctx context.Context, dedupKey *string) (int64, error) {
 	result, err := q.db.Exec(ctx, supersedeUndeliveredByDedupKey, dedupKey)

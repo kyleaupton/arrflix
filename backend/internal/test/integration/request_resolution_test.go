@@ -3,13 +3,16 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog"
 
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	notificationworker "github.com/kyleaupton/arrflix/internal/jobs/notification"
@@ -219,10 +222,12 @@ func TestRequestPendingResolution_DropsUndeliveredPush(t *testing.T) {
 
 // midFlightPush is a configured push adapter for one target row: while that row
 // is being delivered it runs decide (the request is decided mid-send) and then
-// fails the attempt with a retryable error. It counts its attempts per row.
+// fails the attempt with err, or a retryable error when err is nil. It counts
+// its attempts per row.
 type midFlightPush struct {
 	target   uuid.UUID
 	decide   func()
+	err      error
 	mu       sync.Mutex
 	attempts map[uuid.UUID]int
 }
@@ -237,6 +242,9 @@ func (p *midFlightPush) Deliver(_ context.Context, row model.NotificationOutbox)
 		return nil
 	}
 	p.decide()
+	if p.err != nil {
+		return p.err
+	}
 	return apperrors.BadGatewayf("push service unavailable")
 }
 
@@ -286,5 +294,80 @@ func TestRequestPendingResolution_SupersedesInFlightPush(t *testing.T) {
 	}
 	if got := fetchOutbox(t, ctx, app.Repo, row.ID); got.Status != string(model.OutboxSuperseded) {
 		t.Errorf("in-flight push row status after a second drain = %q, want superseded", got.Status)
+	}
+}
+
+// supersedeMidFlight queues a request.pending push for the admin, then drains a
+// worker whose push adapter approves the request mid-send and fails the attempt
+// with failure. prepare runs on the row before the drain. It returns the row as
+// it ends and everything the worker logged.
+func supersedeMidFlight(t *testing.T, failure error, prepare func(context.Context, *testapp.App, uuid.UUID)) (model.NotificationOutbox, string) {
+	t.Helper()
+	app, ctx := lifecycleApp(t)
+
+	admin := adminUser(t, app, ctx)
+	_, requesterToken := app.UserToken(t, ctx, "req_a", "requester")
+
+	pending := createMovieRequest(t, app, requesterToken)
+	row, ok := pendingRows(t, ctx, app, pending.ID, model.ChannelPush)[admin.ID]
+	if !ok {
+		t.Fatalf("admin has no queued request.pending push")
+	}
+	if prepare != nil {
+		prepare(ctx, app, row.ID)
+	}
+
+	adapter := &midFlightPush{
+		target:   row.ID,
+		attempts: map[uuid.UUID]int{},
+		err:      failure,
+		decide: func() {
+			app.POST(t, "/api/v1/requests/"+pending.ID.String()+"/approve", nil, nil, http.StatusOK)
+		},
+	}
+	var logs bytes.Buffer
+	log := zerolog.New(&logs)
+	w, err := notificationworker.New(app.Repo, &log, notifications.InAppAdapter{}, adapter)
+	if err != nil {
+		t.Fatalf("new worker: %v", err)
+	}
+	if _, err := w.Drain(ctx); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	if n := adapter.attempts[row.ID]; n != 1 {
+		t.Fatalf("push row attempted %d times, want 1", n)
+	}
+	return fetchOutbox(t, ctx, app.Repo, row.ID), logs.String()
+}
+
+// A push superseded mid-send whose attempt then fails permanently ends
+// superseded, not dead, and the worker logs no error for the row it couldn't
+// mark dead.
+func TestRequestPendingResolution_InFlightPushFailingPermanentlyStaysSuperseded(t *testing.T) {
+	t.Parallel()
+	got, logs := supersedeMidFlight(t, apperrors.BadGatewayf("push endpoint gone").NotRetryable(), nil)
+	if got.Status != string(model.OutboxSuperseded) {
+		t.Errorf("push row status = %q, want superseded", got.Status)
+	}
+	if strings.Contains(logs, `"level":"error"`) {
+		t.Errorf("worker logged an error: %s", logs)
+	}
+}
+
+// A push superseded mid-send on its last allowed attempt, whose attempt then
+// fails retryably, ends superseded rather than dead.
+func TestRequestPendingResolution_InFlightPushFailingLastAttemptStaysSuperseded(t *testing.T) {
+	t.Parallel()
+	got, logs := supersedeMidFlight(t, nil, func(ctx context.Context, app *testapp.App, id uuid.UUID) {
+		// The worker allows 10 attempts; 9 spent makes this one the last.
+		if _, err := app.Pool.Exec(ctx, `UPDATE notification_outbox SET attempts = 9 WHERE id = $1`, id); err != nil {
+			t.Fatalf("spend attempts: %v", err)
+		}
+	})
+	if got.Status != string(model.OutboxSuperseded) {
+		t.Errorf("push row status = %q, want superseded", got.Status)
+	}
+	if strings.Contains(logs, `"level":"error"`) {
+		t.Errorf("worker logged an error: %s", logs)
 	}
 }
