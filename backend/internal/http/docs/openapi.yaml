@@ -1248,6 +1248,12 @@ components:
           type:
             - string
             - "null"
+        pathMappings:
+          items:
+            $ref: "#/components/schemas/PathMapping"
+          type:
+            - array
+            - "null"
         protocol:
           type: string
         type:
@@ -1272,8 +1278,20 @@ components:
         - configJson
         - enabled
         - default
+        - pathMappings
         - createdAt
         - updatedAt
+      type: object
+    DownloaderPathCheck:
+      additionalProperties: false
+      properties:
+        check:
+          $ref: "#/components/schemas/PathCheck"
+        downloaderId:
+          type: string
+      required:
+        - downloaderId
+        - check
       type: object
     DownloaderWithStatus:
       additionalProperties: false
@@ -1295,6 +1313,12 @@ components:
         password:
           type:
             - string
+            - "null"
+        pathMappings:
+          items:
+            $ref: "#/components/schemas/PathMapping"
+          type:
+            - array
             - "null"
         protocol:
           type: string
@@ -1321,6 +1345,7 @@ components:
         - configJson
         - enabled
         - default
+        - pathMappings
         - createdAt
         - updatedAt
       type: object
@@ -1351,6 +1376,13 @@ components:
         password:
           description: Optional password; on Update, empty string preserves existing
           type: string
+        pathMappings:
+          description: Where this downloader's folders appear on Arrflix's side; omit or leave empty when both see the same paths
+          items:
+            $ref: "#/components/schemas/PathMappingBody"
+          type:
+            - array
+            - "null"
         protocol:
           description: Transport protocol
           enum:
@@ -1375,6 +1407,49 @@ components:
         - url
         - enabled
         - default
+      type: object
+    DownloadersPathCheckBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/DownloadersPathCheckBody.json
+          format: uri
+          readOnly: true
+          type: string
+        configJson:
+          additionalProperties: {}
+          description: Implementation-specific config blob
+          type: object
+        id:
+          description: Saved downloader being edited; omit for a new one. A blank password then means its stored one.
+          format: uuid
+          type: string
+        password:
+          description: Optional password
+          type: string
+        pathMappings:
+          description: Draft path mappings; any with a relative path is ignored
+          items:
+            $ref: "#/components/schemas/PathMappingBody"
+          type:
+            - array
+            - "null"
+        type:
+          description: Downloader implementation type
+          minLength: 1
+          type: string
+        url:
+          description: Base URL
+          minLength: 1
+          type: string
+        username:
+          description: Optional username
+          type: string
+      required:
+        - type
+        - url
       type: object
     DownloadersTestConfigBody:
       additionalProperties: false
@@ -3957,6 +4032,164 @@ components:
       required:
         - title
       type: object
+    PathCheck:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PathCheck.json
+          format: uri
+          readOnly: true
+          type: string
+        found:
+          items:
+            $ref: "#/components/schemas/PathCheckDownload"
+          type:
+            - array
+            - "null"
+        libraries:
+          items:
+            $ref: "#/components/schemas/PathCheckLibrary"
+          type:
+            - array
+            - "null"
+        mappings:
+          items:
+            $ref: "#/components/schemas/PathCheckMapping"
+          type:
+            - array
+            - "null"
+        message:
+          type: string
+        missing:
+          $ref: "#/components/schemas/PathCheckDownload"
+        saveFolder:
+          $ref: "#/components/schemas/PathCheckFolder"
+        status:
+          enum:
+            - confirmed
+            - likely
+            - not_visible
+            - unavailable
+          type: string
+      required:
+        - status
+        - found
+        - mappings
+        - libraries
+      type: object
+    PathCheckDownload:
+      additionalProperties: false
+      properties:
+        arrflixPath:
+          type: string
+        arrflixSize:
+          format: int64
+          type: integer
+        downloaderPath:
+          type: string
+        name:
+          type: string
+        problem:
+          enum:
+            - missing
+            - size_mismatch
+          type: string
+        size:
+          format: int64
+          type: integer
+      required:
+        - name
+        - downloaderPath
+        - arrflixPath
+        - size
+      type: object
+    PathCheckFolder:
+      additionalProperties: false
+      properties:
+        arrflixFreeBytes:
+          format: int64
+          type: integer
+        arrflixPath:
+          type: string
+        downloaderFreeBytes:
+          format: int64
+          type: integer
+        downloaderPath:
+          type: string
+        exists:
+          type: boolean
+        sameDisk:
+          type: boolean
+      required:
+        - downloaderPath
+        - arrflixPath
+        - exists
+      type: object
+    PathCheckLibrary:
+      additionalProperties: false
+      properties:
+        libraryId:
+          type: string
+        libraryName:
+          type: string
+        message:
+          type: string
+        rootPath:
+          type: string
+        verdict:
+          enum:
+            - hardlink
+            - copy
+            - unknown
+          type: string
+      required:
+        - libraryId
+        - libraryName
+        - rootPath
+        - verdict
+      type: object
+    PathCheckMapping:
+      additionalProperties: false
+      properties:
+        arrflixPath:
+          type: string
+        arrflixPathExists:
+          type: boolean
+        downloaderPath:
+          type: string
+      required:
+        - downloaderPath
+        - arrflixPath
+        - arrflixPathExists
+      type: object
+    PathMapping:
+      additionalProperties: false
+      properties:
+        arrflixPath:
+          type: string
+        downloaderPath:
+          type: string
+      required:
+        - downloaderPath
+        - arrflixPath
+      type: object
+    PathMappingBody:
+      additionalProperties: false
+      properties:
+        arrflixPath:
+          description: Absolute path where Arrflix sees the same folder
+          minLength: 1
+          type: string
+        downloaderPath:
+          description: Absolute path as the downloader reports it
+          minLength: 1
+          type: string
+      required:
+        - downloaderPath
+        - arrflixPath
+      type: object
     PersonDetail:
       additionalProperties: false
       properties:
@@ -6172,101 +6405,6 @@ components:
         - size
         - isOfficialTrailer
       type: object
-    Volume:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - https://example.com/schemas/Volume.json
-          format: uri
-          readOnly: true
-          type: string
-        aliases:
-          items:
-            $ref: "#/components/schemas/VolumeAlias"
-          type:
-            - array
-            - "null"
-        arrflixBase:
-          type: string
-        createdAt:
-          format: date-time
-          type: string
-        id:
-          type: string
-        name:
-          type: string
-        updatedAt:
-          format: date-time
-          type: string
-      required:
-        - id
-        - name
-        - arrflixBase
-        - aliases
-        - createdAt
-        - updatedAt
-      type: object
-    VolumeAlias:
-      additionalProperties: false
-      properties:
-        base:
-          type: string
-        downloaderId:
-          type: string
-        flavor:
-          type: string
-      required:
-        - downloaderId
-        - base
-        - flavor
-      type: object
-    VolumeAliasBody:
-      additionalProperties: false
-      properties:
-        base:
-          description: Absolute path at which the downloader sees the volume
-          minLength: 1
-          type: string
-        downloaderId:
-          description: Downloader that sees this volume at base
-          format: uuid
-          type: string
-      required:
-        - downloaderId
-        - base
-      type: object
-    VolumeWriteBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - https://example.com/schemas/VolumeWriteBody.json
-          format: uri
-          readOnly: true
-          type: string
-        aliases:
-          description: Per-downloader paths for the same storage; at most one per downloader
-          items:
-            $ref: "#/components/schemas/VolumeAliasBody"
-          type:
-            - array
-            - "null"
-        arrflixBase:
-          description: Absolute path at which Arrflix sees the volume; must be an existing directory
-          minLength: 1
-          type: string
-        name:
-          description: Display name of the volume
-          maxLength: 100
-          minLength: 1
-          type: string
-      required:
-        - name
-        - arrflixBase
-      type: object
     Want:
       additionalProperties: false
       properties:
@@ -7582,6 +7720,80 @@ paths:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Internal Server Error
       summary: Get default downloader by protocol
+      tags:
+        - downloaders
+  /api/v1/downloaders/path-check:
+    post:
+      description: Run the path check for a downloader as it stands in an edit form, with draft path mappings. Nothing is persisted.
+      operationId: downloaders-path-check
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DownloadersPathCheckBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PathCheck"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Check whether Arrflix could see a drafted downloader's downloads
+      tags:
+        - downloaders
+  /api/v1/downloaders/path-checks:
+    get:
+      description: For every saved downloader, look for its finished downloads on Arrflix's side through its path mappings, falling back to its save folder. Nothing is persisted.
+      operationId: downloaders-path-checks
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/DownloaderPathCheck"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Error
+      summary: Check whether Arrflix can see each downloader's downloads
       tags:
         - downloaders
   /api/v1/downloaders/test:
@@ -13103,211 +13315,6 @@ paths:
       summary: Get version and update information
       tags:
         - version
-  /api/v1/volumes:
-    get:
-      operationId: volumes-list
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                items:
-                  $ref: "#/components/schemas/Volume"
-                type:
-                  - array
-                  - "null"
-          description: OK
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Error
-      summary: List volumes
-      tags:
-        - volumes
-    post:
-      description: Create a volume with its downloader aliases. 409 when the name or the Arrflix base is already taken by another volume.
-      operationId: volumes-create
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/VolumeWriteBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Volume"
-          description: Created
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Bad Request
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Conflict
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Internal Server Error
-      summary: Create volume
-      tags:
-        - volumes
-  /api/v1/volumes/{id}:
-    delete:
-      operationId: volumes-delete
-      parameters:
-        - description: Volume ID
-          in: path
-          name: id
-          required: true
-          schema:
-            description: Volume ID
-            format: uuid
-            type: string
-      responses:
-        "204":
-          description: No Content
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Not Found
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Conflict
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Internal Server Error
-      summary: Delete volume
-      tags:
-        - volumes
-    get:
-      operationId: volumes-get
-      parameters:
-        - description: Volume ID
-          in: path
-          name: id
-          required: true
-          schema:
-            description: Volume ID
-            format: uuid
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Volume"
-          description: OK
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Not Found
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Internal Server Error
-      summary: Get volume
-      tags:
-        - volumes
-    put:
-      description: Replace a volume's fields and its whole alias set.
-      operationId: volumes-update
-      parameters:
-        - description: Volume ID
-          in: path
-          name: id
-          required: true
-          schema:
-            description: Volume ID
-            format: uuid
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/VolumeWriteBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Volume"
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Bad Request
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Not Found
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Conflict
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetails"
-          description: Internal Server Error
-      summary: Update volume
-      tags:
-        - volumes
   /api/v1/wants/{id}/cancel:
     post:
       description: Stops acquiring a want and cancels its tracking. A want still searching, or whose download job hasn't been sent to the downloader, is cancelled with that job and its pending import tasks; a download already handed to the downloader is left to finish and be imported, and the want is returned as it stands. Idempotent on an already-canceled want; conflicts when the want is already terminal for another reason.

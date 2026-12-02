@@ -40,6 +40,21 @@ type downloaderWriteBody struct {
 	ConfigJSON map[string]any `json:"configJson,omitempty" doc:"Implementation-specific config blob"`
 	Enabled    bool           `json:"enabled" doc:"Whether the downloader is active"`
 	Default    bool           `json:"default" doc:"Whether this is the default for its protocol"`
+	// PathMappings replace the downloader's whole mapping set.
+	PathMappings []pathMappingBody `json:"pathMappings,omitempty" required:"false" doc:"Where this downloader's folders appear on Arrflix's side; omit or leave empty when both see the same paths"`
+}
+
+type pathMappingBody struct {
+	DownloaderPath string `json:"downloaderPath" required:"true" minLength:"1" doc:"Absolute path as the downloader reports it"`
+	ArrflixPath    string `json:"arrflixPath" required:"true" minLength:"1" doc:"Absolute path where Arrflix sees the same folder"`
+}
+
+func toPathMappings(in []pathMappingBody) []model.PathMapping {
+	out := make([]model.PathMapping, 0, len(in))
+	for _, m := range in {
+		out = append(out, model.PathMapping{DownloaderPath: m.DownloaderPath, ArrflixPath: m.ArrflixPath})
+	}
+	return out
 }
 
 // ----- List -----
@@ -132,6 +147,7 @@ func (h *Downloaders) Create(ctx context.Context, input *DownloadersCreateInput)
 		input.Body.ConfigJSON,
 		input.Body.Enabled,
 		input.Body.Default,
+		toPathMappings(input.Body.PathMappings),
 	)
 	if err != nil {
 		return nil, err
@@ -176,6 +192,7 @@ func (h *Downloaders) Update(ctx context.Context, input *DownloadersUpdateInput)
 		input.Body.ConfigJSON,
 		input.Body.Enabled,
 		input.Body.Default,
+		toPathMappings(input.Body.PathMappings),
 	)
 	if err != nil {
 		return nil, err
@@ -230,7 +247,6 @@ func (h *Downloaders) Test(ctx context.Context, input *DownloadersTestInput) (*D
 	if err != nil {
 		return nil, apperrors.BadGatewayf("%v", err).Op("DownloadersHandler.Test")
 	}
-
 	return &DownloadersTestOutput{Body: result}, nil
 }
 
@@ -289,6 +305,61 @@ func (h *Downloaders) TestConfig(ctx context.Context, input *DownloadersTestConf
 	}
 
 	return &DownloadersTestConfigOutput{Body: result}, nil
+}
+
+// ----- PathChecks -----
+
+type DownloadersPathChecksInput struct{}
+
+type DownloadersPathChecksOutput struct {
+	Body []model.DownloaderPathCheck
+}
+
+func (h *Downloaders) PathChecks(ctx context.Context, _ *DownloadersPathChecksInput) (*DownloadersPathChecksOutput, error) {
+	out, err := h.svc.PathMapping.Checks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &DownloadersPathChecksOutput{Body: out}, nil
+}
+
+// ----- PathCheck -----
+
+type DownloadersPathCheckBody struct {
+	ID           *uuid.UUID        `json:"id,omitempty" format:"uuid" doc:"Saved downloader being edited; omit for a new one. A blank password then means its stored one."`
+	Type         string            `json:"type" required:"true" minLength:"1" doc:"Downloader implementation type"`
+	URL          string            `json:"url" required:"true" minLength:"1" doc:"Base URL"`
+	Username     *string           `json:"username,omitempty" doc:"Optional username"`
+	Password     *string           `json:"password,omitempty" doc:"Optional password"`
+	ConfigJSON   map[string]any    `json:"configJson,omitempty" doc:"Implementation-specific config blob"`
+	PathMappings []pathMappingBody `json:"pathMappings,omitempty" required:"false" doc:"Draft path mappings; any with a relative path is ignored"`
+}
+
+type DownloadersPathCheckInput struct {
+	Body DownloadersPathCheckBody
+}
+
+type DownloadersPathCheckOutput struct {
+	Body model.PathCheck
+}
+
+func (h *Downloaders) PathCheck(ctx context.Context, input *DownloadersPathCheckInput) (*DownloadersPathCheckOutput, error) {
+	draft := service.PathCheckDraft{
+		Type:       input.Body.Type,
+		URL:        input.Body.URL,
+		Username:   input.Body.Username,
+		Password:   input.Body.Password,
+		ConfigJSON: input.Body.ConfigJSON,
+		Mappings:   toPathMappings(input.Body.PathMappings),
+	}
+	if input.Body.ID != nil {
+		draft.ID = *input.Body.ID
+	}
+	out, err := h.svc.PathMapping.CheckDraft(ctx, draft)
+	if err != nil {
+		return nil, err
+	}
+	return &DownloadersPathCheckOutput{Body: out}, nil
 }
 
 // ----- Register -----
@@ -366,4 +437,23 @@ func (h *Downloaders) RegisterHumachi(api huma.API) {
 		Tags:        []string{"downloaders"},
 		Errors:      errs(errsWrite, errsUpstream),
 	}, h.TestConfig)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "downloaders-path-checks",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/downloaders/path-checks",
+		Summary:     "Check whether Arrflix can see each downloader's downloads",
+		Description: "For every saved downloader, look for its finished downloads on Arrflix's side through its path mappings, falling back to its save folder. Nothing is persisted.",
+		Tags:        []string{"downloaders"},
+	}, h.PathChecks)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "downloaders-path-check",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/downloaders/path-check",
+		Summary:     "Check whether Arrflix could see a drafted downloader's downloads",
+		Description: "Run the path check for a downloader as it stands in an edit form, with draft path mappings. Nothing is persisted.",
+		Tags:        []string{"downloaders"},
+		Errors:      errs(errsRead, errsWrite),
+	}, h.PathCheck)
 }

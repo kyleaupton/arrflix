@@ -346,15 +346,16 @@ func isAccessibleDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// toDownloaderFrame maps an Arrflix path into downloaderID's frame through the
-// configured volumes; with no matching volume the path is unchanged.
+// toDownloaderFrame maps an Arrflix path into downloaderID's frame through
+// that downloader's path mappings; with no matching mapping the path is
+// unchanged.
 func (s *RoutingService) toDownloaderFrame(ctx context.Context, downloaderID uuid.UUID, arrflixPath string) (string, error) {
-	volumes, err := s.repo.ListVolumes(ctx)
+	mappings, err := s.repo.ListPathMappings(ctx, downloaderID)
 	if err != nil {
 		return "", err
 	}
-	translated, _, err := pathmapping.New(volumes).ToDownloader(downloaderID, arrflixPath)
-	return translated, err
+	res, err := pathmapping.New(mappings).FromCanonical(arrflixPath)
+	return res.Path, err
 }
 
 // GetFieldDefinitions returns the editor's field catalog, generated from the

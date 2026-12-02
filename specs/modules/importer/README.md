@@ -74,16 +74,16 @@ The assignment helper (`importer.MatchFilesToEpisodes`) takes an optional target
 The downloader reports a path in _its_ frame (`/downloads/torrents/X/X.mkv`). Before the importer can touch the file it resolves that to Arrflix's canonical frame via [path-mapping boundary 1](../path-mapping/README.md#the-four-boundaries):
 
 ```
-translate(downloader, arrflix, content_path) → /data/torrents/X/X.mkv
+ToCanonical(content_path) → /data/torrents/X/X.mkv
 ```
 
-Each attempt asks the downloader for the file's path and resolves it through the downloader's volume aliases; with no alias matching, the path is used unchanged (the shared-mount common case needs no configuration). A resolved path that doesn't exist fails the attempt retryably with a message naming both frames, so fixing the mapping and retrying succeeds without re-downloading — a [hold-fix-retry error](../path-mapping/README.md#edge-cases). An unreachable downloader is retryable; there is no fallback to the stored source path except for a manual import with no download job. The task's `path_resolved` event records the translation applied (`/downloads/X → /data/torrents/X via volume "media"`), or that none applied.
+Each attempt asks the downloader for the file's path and resolves it through the downloader's path mappings; with no mapping matching, the path is used unchanged (the shared-mount common case needs no configuration). A resolved path that doesn't exist fails the attempt retryably with a message naming both paths and pointing at the downloader's settings, so fixing the mapping and retrying succeeds without re-downloading — a [hold-fix-retry error](../path-mapping/README.md#edge-cases). An unreachable downloader is retryable; there is no fallback to the stored source path except for a manual import with no download job. The task's `path_resolved` event records the translation applied (`/downloads/X → /data/torrents/X via mapping /downloads → /data/torrents`), or that none applied.
 
-**The hardlink verdict** is meant to come from the same layer: `device(source) == device(library_root)` ([path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output)). Equal device → hardlink; unequal → the import still succeeds via copy, just slower and at 2× space. The importer reads this verdict; it does not compute the device check itself. **Unbuilt:** today the importer just attempts `os.Link` and falls back to copy on any error.
+**The hardlink verdict** is predicted by [path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output) (`device(source) == device(library_root)`) and shown in the downloader dialog before any import. Equal device → hardlink; unequal → the import still succeeds via copy, just slower and at 2× space. The importer itself attempts `os.Link` and falls back to copy on any error.
 
 ### Self-healing the source path
 
-An `import_task` records its source path at spawn time. Every time the worker runs a task that has a download job, it **re-derives** the path by re-querying the downloader for the job's files (and updates the task if it changed), so a stale path (a container remount, a path change) heals rather than failing outright; if the downloader can't answer, it falls back to the stored path. The frozen-string source path is a known quirk — the twin of [libraries OQ#4](../libraries/README.md#open-questions) (`import_task.library_root_path` as a string). The design resolves both through the volume layer so a task references stable identity, not a captured string; the migration is coordinated with path-mapping ([OQ#9](../path-mapping/README.md#open-questions)).
+An `import_task` records its source path at spawn time. Every time the worker runs a task that has a download job, it **re-derives** the path by re-querying the downloader for the job's files (and updates the task if it changed), so a stale path (a container remount, a path change) heals rather than failing outright; if the downloader can't answer, it falls back to the stored path. The frozen-string source path is a known quirk — the twin of [libraries OQ#4](../libraries/README.md#open-questions) (`import_task.library_root_path` as a string). Because the worker re-resolves the path through the downloader's mappings on every attempt, the captured string is only a fallback.
 
 ## The asserted re-gate
 
@@ -196,7 +196,7 @@ On the `available` transition the worker also enqueues a `want.available` [notif
 ## Open questions
 
 1. **Orphaned hardlink on transaction failure.** If the link succeeds but the DB write rolls back, a link is left on disk. Options: a compensating unlink in the failure path, or leave it for [scan](../scan/README.md) to reconcile (today's de-facto behavior). **Decided:** compensating unlink for the common case + scan as the backstop; pin in iteration 2.
-2. **Frozen source path → volume-resolved.** v1 resolves the v0 string-path quirk through the volume layer, coordinated with [libraries OQ#4](../libraries/README.md#open-questions) and [path-mapping OQ#9](../path-mapping/README.md#open-questions). Confirm they land together rather than as two migrations. **Answered by the code:** Moot; there is no `library_root_path` column and the root is joined at read (`internal/db/queries/import_tasks.sql:164`).
+2. **Frozen source path.** Should the v0 string-path quirk be replaced by a reference to stable identity, coordinated with [libraries OQ#4](../libraries/README.md#open-questions)? **Answered by the code:** Moot; there is no `library_root_path` column and the root is joined at read (`internal/db/queries/import_tasks.sql:164`).
 3. **Name-template render failure.** Non-retryable and fatal today. Should v1 ship a hardcoded fallback template (so a typo degrades to a sane path instead of a stuck file), or keep it loud? Lean: loud + a clear activity error — a silent fallback hides a misconfiguration. **Answered by the code:** Loud; render errors are `Internalf(...).NotRetryable()` (`internal/jobs/import/worker.go:439-473`).
 4. **Overflow disposition.** Files a season pack carries beyond the wanted set: left unidentified (reconcile via matching) vs first-class "extras." Owned by [acquisition](../acquisition/README.md#overflow--under-coverage); the importer just needs the disposition pinned to know where to route them. *Frozen — beyond V1.*
 5. **Shared parser extraction.** The filename-marker parse is the path flavor of the unified [parser](../parsing/README.md); the importer is meant to call `internal/parsing` rather than keep its own copy. Until then the importer's copy is the reference. Not a blocker. *Frozen — beyond V1.*
@@ -207,7 +207,6 @@ On the `available` transition the worker also enqueues a `want.available` [notif
 ## What we're explicitly not deciding here
 
 - Exact `import_task` / `file_import` column types and indexes.
-- The volume-resolution migration plan for the source-path quirk (coordinated, tracked separately).
 - The filename-parser package boundary and signature (lands with matching).
 - VerifyStep internals and the `available` transition mechanics ([acquisition](../acquisition/README.md)).
 - API/UI surfaces for the import queue, the per-file activity view, and manual reimport (iteration 2).

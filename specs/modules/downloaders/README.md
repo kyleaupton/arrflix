@@ -29,8 +29,9 @@ A downloader row encodes:
 - **Protocol** — `torrent` or `usenet`. Constrains which releases this downloader can accept; routing uses this for natural eligibility.
 - **URL** — the client's base URL.
 - **Username / password** — plaintext on the wire and at rest. See [Credentials](#credentials) and [open questions](#open-questions).
-- **`config_json`** — nullable JSONB free-form payload for provider-specific config. Nothing reads it yet; reserved for things like default category, default save-path mapping, port-mapping hints, etc.
+- **`config_json`** — nullable JSONB free-form payload for provider-specific config. Nothing reads it yet; reserved for provider-specific settings such as a default category.
 - **Enabled flag** — when false, the downloader is excluded from the manager's init pass, and saving it disabled drops its cached client. Existing jobs targeting a disabled downloader therefore can't reach it: the download worker's client lookup fails non-retryably and the job fails.
+- **Path mappings** — zero or more `downloader path → Arrflix path` pairs (the `path_mapping` table), saved and replaced with the downloader. Empty means the downloader's paths are used unchanged. See [path-mapping](../path-mapping/README.md).
 - **Default flag** — at most one default per protocol. Used when routing's action set has no explicit downloader.
 - **Created / updated timestamps**.
 
@@ -133,7 +134,7 @@ This is a known limitation, called out in `model/downloader.go`. The wire side i
 
 ## Operations
 
-CRUD plus two test verbs. All routes are JWT-gated; permission scoping lives in [users](../users/README.md).
+CRUD, two connection-test verbs, and two path checks. All routes are JWT-gated; permission scoping lives in [users](../users/README.md).
 
 | OperationID                    | Method | Path                                          | Notes                                                                            |
 | ------------------------------ | ------ | --------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -145,6 +146,8 @@ CRUD plus two test verbs. All routes are JWT-gated; permission scoping lives in 
 | `downloaders-delete`           | DELETE | `/api/v1/downloaders/{id}`                    | Refused while jobs reference it (`RESTRICT`); see [open questions](#open-questions). |
 | `downloaders-test`             | POST   | `/api/v1/downloaders/{id}/test`               | Tests an existing downloader's connection. Calls `Client.Test()`.                |
 | `downloaders-test-config`      | POST   | `/api/v1/downloaders/test`                    | Tests a candidate config pre-save. Same probe, no persistence.                   |
+| `downloaders-path-check`       | POST   | `/api/v1/downloaders/path-check`              | Checks whether Arrflix can see a draft downloader's downloads ([path-mapping](../path-mapping/README.md#the-check)). Takes the dialog's unsaved config and mappings, plus `id` to reuse a stored password. |
+| `downloaders-path-checks`      | GET    | `/api/v1/downloaders/path-checks`             | The same check for every saved downloader, for the list's warning.               |
 
 Permissions (defined in [users](../users/README.md)): every downloader endpoint is gated on the single `admin.downloaders.manage` key. A read / write / test split (so connection-testing could be delegated without CRUD) is not in the frozen catalog.
 
@@ -225,7 +228,8 @@ The system is already multi-downloader-aware. Documented for completeness:
 | **[Importer](../importer/README.md)**             | `ListFiles` (joined onto `Item.SavePath` / `ContentPath`) at import-task spawn, and again when the import worker re-derives a source path. |
 | **[Users](../users/README.md)**                   | `admin.downloaders.manage` gates API access.                                                                                          |
 | **[Audit pattern](../../patterns/audit/README.md)** | Health transitions, manual test invocations, and credential changes are audit-worthy admin actions.                                |
-| **Frontend (`views/settings/downloader/DownloaderSettings.vue`)** | CRUD + test UI. Unbuilt: live health badge.                                                                          |
+| **[Path-mapping](../path-mapping/README.md)**     | Each downloader carries its path mappings (`pathMappings`), saved with it. The import worker resolves the downloader's paths through them. |
+| **Frontend (`views/settings/downloader/DownloaderSettings.vue`)** | CRUD + test UI. The dialog edits the mappings and shows the path check; the list marks a downloader whose downloads Arrflix can't see. Unbuilt: live health badge. |
 
 ## What downloaders does NOT own
 

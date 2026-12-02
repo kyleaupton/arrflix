@@ -229,6 +229,26 @@ func (c *Client) GetWebAPIVersion(ctx context.Context) (string, error) {
 	return c.doRaw(ctx, "GET", "/api/v2/app/webapiVersion")
 }
 
+// GetDefaultSavePath returns the directory torrents are saved to when added
+// without a save path.
+func (c *Client) GetDefaultSavePath(ctx context.Context) (string, error) {
+	return c.doRaw(ctx, "GET", "/api/v2/app/defaultSavePath")
+}
+
+// GetFreeSpace returns the free space qBittorrent reports on the disk holding
+// its default save path. Only the full sync snapshot carries it.
+func (c *Client) GetFreeSpace(ctx context.Context) (int64, error) {
+	var data struct {
+		ServerState struct {
+			FreeSpaceOnDisk int64 `json:"free_space_on_disk"`
+		} `json:"server_state"`
+	}
+	if err := c.doGet(ctx, "/api/v2/sync/maindata", url.Values{"rid": {"0"}}, &data); err != nil {
+		return 0, err
+	}
+	return data.ServerState.FreeSpaceOnDisk, nil
+}
+
 // ListTorrents returns torrents matching the given options.
 func (c *Client) ListTorrents(ctx context.Context, hashes ...string) ([]TorrentInfo, error) {
 	params := url.Values{}

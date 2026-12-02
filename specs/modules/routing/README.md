@@ -91,7 +91,7 @@ The action set:
 | `save_to`       | Folder as Arrflix sees it, where the downloader saves; optional with no default; unset → no save path is sent and the downloader's own setting applies. See below. |
 | `continue`      | If true, don't stop; merge this action set with the next match                          |
 
-**Save to.** `save_to` must be an absolute path to an existing directory when a rule is saved (else a 422 on `saveTo`). At grab time it is translated into the chosen downloader's frame through the [path resolver](../path-mapping/README.md#the-four-boundaries) (boundary 2; a path inside no volume is sent unchanged), sent as `AddRequest.SavePath`, and recorded on the download job's `save_path`. A folder that no longer exists at grab fails the grab with a retryable error naming it; the save path is never silently dropped. Dry-run reports the resolved `saveTo` and, when a volume alias applies, the downloader-frame `downloaderSavePath`.
+**Save to.** `save_to` must be an absolute path to an existing directory when a rule is saved (else a 422 on `saveTo`). At grab time it is translated into the chosen downloader's frame through the [path resolver](../path-mapping/README.md#the-four-boundaries) (boundary 2; a path no mapping of that downloader covers is sent unchanged), sent as `AddRequest.SavePath`, and recorded on the download job's `save_path`. A folder that no longer exists at grab fails the grab with a retryable error naming it; the save path is never silently dropped. Dry-run reports the resolved `saveTo` and, when one of the downloader's mappings applies, the downloader-frame `downloaderSavePath`.
 
 Reserved for future expansion:
 

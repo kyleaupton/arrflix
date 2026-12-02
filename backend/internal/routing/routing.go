@@ -84,8 +84,8 @@ type Evaluation struct {
 	Final    ActionSet        `json:"final"`
 	FellBack Fallbacks        `json:"fellBack"`
 	// DownloaderSavePath is Final.SaveTo in the chosen downloader's frame, set
-	// by the service only when a volume alias translates it (otherwise the
-	// downloader is sent Final.SaveTo unchanged).
+	// by the service only when one of the downloader's path mappings
+	// translates it (otherwise the downloader is sent Final.SaveTo unchanged).
 	DownloaderSavePath string `json:"downloaderSavePath,omitempty"`
 }
 

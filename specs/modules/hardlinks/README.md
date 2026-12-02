@@ -19,14 +19,14 @@ It is the explicit home for a concept four other specs already lean on without o
 - **The one genuinely new computation is the downloader correlation** — "this inode is held alive by torrent X in qBittorrent." It stats each downloader's per-torrent files ([`ListFiles`](../downloaders/README.md#the-provider-model)), groups by inode, joins against library inodes. It runs **on-demand / slow-cadence**, never per-scan, because statting all torrents is the expensive part.
 - **Detection ≠ explanation.** Detecting a broken link needs only `nlink` + the recorded import method. _Explaining_ it ("the torrent that held it was removed") and computing reclamation need the correlation. The two are cleanly separated so the cheap signal doesn't wait on the expensive join.
 - **Captured facts are a snapshot; destructive acts re-stat live.** Inode numbers are reused after deletion, so the columns are for fast reads + forecasting; any cleanup/delete preflight re-stats before acting. Same posture as [path-mapping](../path-mapping/README.md#open-questions)'s "no persisted-staleness traps."
-- **Composes with path-mapping, doesn't overlap it.** Path-mapping owns the _predictive, single-file_ primitive (`device()`, `sameFile()`). This spec owns the _retrospective, multi-path_ graph and uses those primitives for its live checks.
+- **Composes with path-mapping, doesn't overlap it.** Path-mapping owns the _predictive, single-folder_ primitive (`device()`). This spec owns the _retrospective, multi-path_ graph and uses those primitives for its live checks.
 
 ## Why this is its own spec
 
 The same "four consumers, no owner" shape that earned [parsing](../parsing/README.md) its module. Hardlinks are referenced by:
 
 - [importer](../importer/README.md) — performs `HardlinkOrCopy`, records the method per file, but doesn't track the resulting link over time.
-- [path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output) — owns `device()` (hardlink-safe?) and `sameFile()` (is this translation correct?), explicitly scoped to a _single file, before the fact_.
+- [path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output) — owns `device()` (hardlink-safe?), explicitly scoped to a _single folder, before the fact_. The downloader can't report inodes, so path-mapping checks a translation by name and size rather than proving it by inode.
 - [scan](../scan/README.md) — re-stats files for presence and size, but has no breakage detection and captures no inode identity.
 - [hygiene](../hygiene/README.md#killer-ux-moves) — _describes_ the flagship "held by 3 torrents; deleting frees nothing" UX and the hardlink-aware [cleanup preflight](../hygiene/README.md#retention--cleanup-the-home-for-request-retention), but disclaims data shapes.
 
@@ -40,7 +40,7 @@ The dividing line with path-mapping is the crux:
 | Tense | **Predictive** — before the import | **Retrospective** — after, and over time |
 | Scope | A single file / a path pair | The whole inode reference graph |
 | State | Stateless (live `stat`) | Captured facts + live re-stat for destructive acts |
-| Primitive | `device()`, `sameFile()` | _Consumes_ those; adds `nlink`, ref-grouping, downloader correlation |
+| Primitive | `device()` | _Consumes_ those; adds `nlink`, ref-grouping, downloader correlation |
 
 ## The model
 
@@ -107,7 +107,7 @@ A thin query + correlation package, not a worker. Conceptual surface (exact sign
 - `Holders(ctx, dev, ino) → []DownloaderRef` — the correlation: which torrents hold this inode alive.
 - `ReclaimableBytes(ctx, targets) → int64` — what a proposed deletion set would actually free.
 
-It depends on [path-mapping](../path-mapping/README.md)'s `device()` / `sameFile()` for the live checks and on the [downloader manager](../downloaders/README.md) for `ListFiles`. It owns no lifecycle, emits no events, runs no background loop of its own (the slow correlation sweep, if added, is a thin scheduled call into this package — see [open questions](#open-questions)).
+It depends on [path-mapping](../path-mapping/README.md)'s `device()` for the live checks and on the [downloader manager](../downloaders/README.md) for `ListFiles`. It owns no lifecycle, emits no events, runs no background loop of its own (the slow correlation sweep, if added, is a thin scheduled call into this package — see [open questions](#open-questions)).
 
 ## What this enables
 
@@ -122,7 +122,7 @@ It depends on [path-mapping](../path-mapping/README.md)'s `device()` / `sameFile
 ## What hardlinks does NOT own
 
 - **The mechanic** — `os.Link` / copy-fallback / atomic rename, and recording the method ([importer](../importer/README.md#the-filesystem-operation)). This spec _reads_ the recorded method; it doesn't link.
-- **The predictive, single-file verdict** — `device()` / `sameFile()` ([path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output)). Consumed here, not owned.
+- **The predictive, single-file verdict** — `device()` ([path-mapping](../path-mapping/README.md#hardlink-feasibility-the-first-class-output)). Consumed here, not owned.
 - **The filesystem walk** — discovery and reconciliation ([scan](../scan/README.md)). This spec defines _what extra fields scan captures_, not how scan walks.
 - **Findings, severities, remediation, the dashboard** — ([hygiene](../hygiene/README.md)). This spec provides the predicate + reclamation math; hygiene presents and acts.
 - **Storage forecasting policy** — the future storage-intelligence wedge owns the _policy_ ("warn at 6 weeks to full"); this spec owns the _graph queries_ it runs on.
@@ -134,7 +134,7 @@ It depends on [path-mapping](../path-mapping/README.md)'s `device()` / `sameFile
 | --- | --- |
 | [Scan](../scan/README.md) | The capture point: stamps `st_dev` / `st_ino` / `st_nlink` on `file_state` during the stats it already does (full / diff / verify). Broken-hardlink detection becomes the exact `nlink` predicate. |
 | [Importer](../importer/README.md) | Records the placement method this spec's detection keys on; can call a post-link `nlink` assertion. Captures inode facts on the file it just placed. |
-| [Path-mapping](../path-mapping/README.md) | Supplies `device()` / `sameFile()` for live checks and `translate` to bring a downloader path into the canonical frame before correlation. Strict primitive/consumer split — no overlap. |
+| [Path-mapping](../path-mapping/README.md) | Supplies `device()` for live checks and the resolver (`ToCanonical`) to bring a downloader path into the canonical frame before correlation. Strict primitive/consumer split — no overlap. |
 | [Hygiene](../hygiene/README.md) | Primary consumer: `integrity/broken-hardlink` detection, the hardlink-intelligence narrative, and the hardlink-aware cleanup preflight all read this package. |
 | [Downloaders](../downloaders/README.md) | `ListFiles` feeds the correlation (which torrent holds which inode alive). |
 | [Files](../files/README.md) | Owns `file` / `file_state` — the rows the graph is grouped over. |
@@ -177,7 +177,7 @@ No table stores "the graph" — it's queried, not materialized. A cached correla
 
 ## Doc neighbors
 
-- [Path-mapping](../path-mapping/README.md) — the predictive, single-file primitive (`device()` / `sameFile()`) this graph consumes; strict primitive/consumer split.
+- [Path-mapping](../path-mapping/README.md) — the predictive, single-folder primitive (`device()`) this graph consumes; strict primitive/consumer split.
 - [Importer](../importer/README.md) — performs the link, records the method the detection predicate keys on.
 - [Scan](../scan/README.md) — the capture point; broken-hardlink detection rides the exact `nlink` predicate.
 - [Hygiene](../hygiene/README.md) — primary consumer: broken-hardlink finding, hardlink-intelligence UX, hardlink-aware cleanup preflight.

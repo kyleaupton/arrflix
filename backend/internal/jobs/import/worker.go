@@ -75,7 +75,7 @@ func New(r *repo.Repository, dlm *downloader.Manager, log *logger.Logger, broker
 	return &Worker{
 		repo:          r,
 		dlm:           dlm,
-		paths:         service.NewPathMappingService(r),
+		paths:         service.NewPathMappingService(r, dlm),
 		log:           log,
 		broker:        broker,
 		sm:            state.NewImportTaskMachine(),
@@ -599,7 +599,7 @@ func (w *Worker) publishDownloadJobUpdated(ctx context.Context, jobID uuid.UUID)
 }
 
 // deriveSourcePath asks the downloader where the task's file is and maps that
-// path into Arrflix's frame through the configured volumes. Re-deriving on
+// path into Arrflix's frame through the downloader's path mappings. Re-deriving on
 // every attempt is what lets a retry succeed once a mount or mapping is fixed.
 //
 // Only a manual import (no download job) uses the stored source path. Every
@@ -706,8 +706,9 @@ func (w *Worker) deriveSourcePath(ctx context.Context, task model.ImportTask) (s
 
 	if _, err := os.Stat(res.Path); err != nil {
 		if os.IsNotExist(err) {
-			return "", apperrors.Internalf("%s reports %q, resolved to %q, which doesn't exist in Arrflix. Add or fix a path mapping.",
-				w.downloaderName(ctx, job.DownloaderID), rawPath, res.Path).
+			name := w.downloaderName(ctx, job.DownloaderID)
+			return "", apperrors.Internalf("%s has this file at %q; Arrflix looked at %q and found nothing. Fix the path mappings in %s's settings.",
+				name, rawPath, res.Path, name).
 				Op(op)
 		}
 		return "", apperrors.Internalf("stat resolved source %q: %v", res.Path, err).Op(op)
@@ -722,16 +723,14 @@ func (w *Worker) logPathResolution(ctx context.Context, taskID uuid.UUID, downlo
 		"downloader_path": downloaderPath,
 		"arrflix_path":    res.Path,
 	}
-	if res.Volume == nil {
+	if res.Mapping == nil {
 		w.logEvent(ctx, taskID, "path_resolved", fmt.Sprintf("no path mapping applied to %s", res.Path), meta)
 		return
 	}
-	meta["volume_id"] = res.Volume.ID
-	meta["volume_name"] = res.Volume.Name
-	meta["downloader_base"] = res.Alias
-	meta["arrflix_base"] = res.Volume.ArrflixBase
+	meta["mapping_downloader_path"] = res.Mapping.DownloaderPath
+	meta["mapping_arrflix_path"] = res.Mapping.ArrflixPath
 	w.logEvent(ctx, taskID, "path_resolved",
-		fmt.Sprintf("%s → %s via volume %q", downloaderPath, res.Path, res.Volume.Name), meta)
+		fmt.Sprintf("%s → %s via mapping %s → %s", downloaderPath, res.Path, res.Mapping.DownloaderPath, res.Mapping.ArrflixPath), meta)
 }
 
 // downloaderName is the operator-facing name of a downloader for error

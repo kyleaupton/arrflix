@@ -449,11 +449,17 @@ export type Downloader = {
     id: string;
     name: string;
     password: string | null;
+    pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
     updatedAt: string;
     url: string;
     username: string | null;
+};
+
+export type DownloaderPathCheck = {
+    check: PathCheck;
+    downloaderId: string;
 };
 
 export type DownloaderWithStatus = {
@@ -465,6 +471,7 @@ export type DownloaderWithStatus = {
     initialized: boolean;
     name: string;
     password: string | null;
+    pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
     updatedAt: string;
@@ -500,6 +507,10 @@ export type DownloaderWriteBody = {
      */
     password?: string;
     /**
+     * Where this downloader's folders appear on Arrflix's side; omit or leave empty when both see the same paths
+     */
+    pathMappings?: Array<PathMappingBody> | null;
+    /**
      * Transport protocol
      */
     protocol: 'torrent' | 'usenet';
@@ -509,6 +520,43 @@ export type DownloaderWriteBody = {
     type: string;
     /**
      * Base URL of the downloader
+     */
+    url: string;
+    /**
+     * Optional username
+     */
+    username?: string;
+};
+
+export type DownloadersPathCheckBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Implementation-specific config blob
+     */
+    configJson?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Saved downloader being edited; omit for a new one. A blank password then means its stored one.
+     */
+    id?: string;
+    /**
+     * Optional password
+     */
+    password?: string;
+    /**
+     * Draft path mappings; any with a relative path is ignored
+     */
+    pathMappings?: Array<PathMappingBody> | null;
+    /**
+     * Downloader implementation type
+     */
+    type: string;
+    /**
+     * Base URL
      */
     url: string;
     /**
@@ -1712,6 +1760,68 @@ export type ParsedSnapshotDto = {
     year?: number;
 };
 
+export type PathCheck = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    found: Array<PathCheckDownload> | null;
+    libraries: Array<PathCheckLibrary> | null;
+    mappings: Array<PathCheckMapping> | null;
+    message?: string;
+    missing?: PathCheckDownload;
+    saveFolder?: PathCheckFolder;
+    status: 'confirmed' | 'likely' | 'not_visible' | 'unavailable';
+};
+
+export type PathCheckDownload = {
+    arrflixPath: string;
+    arrflixSize?: number;
+    downloaderPath: string;
+    name: string;
+    problem?: 'missing' | 'size_mismatch';
+    size: number;
+};
+
+export type PathCheckFolder = {
+    arrflixFreeBytes?: number;
+    arrflixPath: string;
+    downloaderFreeBytes?: number;
+    downloaderPath: string;
+    exists: boolean;
+    sameDisk?: boolean;
+};
+
+export type PathCheckLibrary = {
+    libraryId: string;
+    libraryName: string;
+    message?: string;
+    rootPath: string;
+    verdict: 'hardlink' | 'copy' | 'unknown';
+};
+
+export type PathCheckMapping = {
+    arrflixPath: string;
+    arrflixPathExists: boolean;
+    downloaderPath: string;
+};
+
+export type PathMapping = {
+    arrflixPath: string;
+    downloaderPath: string;
+};
+
+export type PathMappingBody = {
+    /**
+     * Absolute path where Arrflix sees the same folder
+     */
+    arrflixPath: string;
+    /**
+     * Absolute path as the downloader reports it
+     */
+    downloaderPath: string;
+};
+
 export type PersonDetail = {
     /**
      * A URL to the JSON Schema for this object.
@@ -2773,55 +2883,6 @@ export type Video = {
     type: string;
 };
 
-export type Volume = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    aliases: Array<VolumeAlias> | null;
-    arrflixBase: string;
-    createdAt: string;
-    id: string;
-    name: string;
-    updatedAt: string;
-};
-
-export type VolumeAlias = {
-    base: string;
-    downloaderId: string;
-    flavor: string;
-};
-
-export type VolumeAliasBody = {
-    /**
-     * Absolute path at which the downloader sees the volume
-     */
-    base: string;
-    /**
-     * Downloader that sees this volume at base
-     */
-    downloaderId: string;
-};
-
-export type VolumeWriteBody = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    /**
-     * Per-downloader paths for the same storage; at most one per downloader
-     */
-    aliases?: Array<VolumeAliasBody> | null;
-    /**
-     * Absolute path at which Arrflix sees the volume; must be an existing directory
-     */
-    arrflixBase: string;
-    /**
-     * Display name of the volume
-     */
-    name: string;
-};
-
 export type Want = {
     /**
      * A URL to the JSON Schema for this object.
@@ -2986,11 +3047,17 @@ export type DownloaderWritable = {
     id: string;
     name: string;
     password: string | null;
+    pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
     updatedAt: string;
     url: string;
     username: string | null;
+};
+
+export type DownloaderPathCheckWritable = {
+    check: PathCheckWritable;
+    downloaderId: string;
 };
 
 export type DownloaderWriteBodyWritable = {
@@ -3017,6 +3084,10 @@ export type DownloaderWriteBodyWritable = {
      */
     password?: string;
     /**
+     * Where this downloader's folders appear on Arrflix's side; omit or leave empty when both see the same paths
+     */
+    pathMappings?: Array<PathMappingBody> | null;
+    /**
      * Transport protocol
      */
     protocol: 'torrent' | 'usenet';
@@ -3026,6 +3097,39 @@ export type DownloaderWriteBodyWritable = {
     type: string;
     /**
      * Base URL of the downloader
+     */
+    url: string;
+    /**
+     * Optional username
+     */
+    username?: string;
+};
+
+export type DownloadersPathCheckBodyWritable = {
+    /**
+     * Implementation-specific config blob
+     */
+    configJson?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Saved downloader being edited; omit for a new one. A blank password then means its stored one.
+     */
+    id?: string;
+    /**
+     * Optional password
+     */
+    password?: string;
+    /**
+     * Draft path mappings; any with a relative path is ignored
+     */
+    pathMappings?: Array<PathMappingBody> | null;
+    /**
+     * Downloader implementation type
+     */
+    type: string;
+    /**
+     * Base URL
      */
     url: string;
     /**
@@ -3675,6 +3779,16 @@ export type PageLibraryItemWritable = {
     pagination: Pagination;
 };
 
+export type PathCheckWritable = {
+    found: Array<PathCheckDownload> | null;
+    libraries: Array<PathCheckLibrary> | null;
+    mappings: Array<PathCheckMapping> | null;
+    message?: string;
+    missing?: PathCheckDownload;
+    saveFolder?: PathCheckFolder;
+    status: 'confirmed' | 'likely' | 'not_visible' | 'unavailable';
+};
+
 export type PersonDetailWritable = {
     alsoKnownAs?: Array<string> | null;
     biography: string;
@@ -4201,30 +4315,6 @@ export type VersionInfoWritable = {
     };
     update: UpdateDetails;
     version: string;
-};
-
-export type VolumeWritable = {
-    aliases: Array<VolumeAlias> | null;
-    arrflixBase: string;
-    createdAt: string;
-    id: string;
-    name: string;
-    updatedAt: string;
-};
-
-export type VolumeWriteBodyWritable = {
-    /**
-     * Per-downloader paths for the same storage; at most one per downloader
-     */
-    aliases?: Array<VolumeAliasBody> | null;
-    /**
-     * Absolute path at which Arrflix sees the volume; must be an existing directory
-     */
-    arrflixBase: string;
-    /**
-     * Display name of the volume
-     */
-    name: string;
 };
 
 export type WantWritable = {
@@ -5337,6 +5427,72 @@ export type DownloadersGetDefaultResponses = {
 };
 
 export type DownloadersGetDefaultResponse = DownloadersGetDefaultResponses[keyof DownloadersGetDefaultResponses];
+
+export type DownloadersPathCheckData = {
+    body: DownloadersPathCheckBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/downloaders/path-check';
+};
+
+export type DownloadersPathCheckErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type DownloadersPathCheckError = DownloadersPathCheckErrors[keyof DownloadersPathCheckErrors];
+
+export type DownloadersPathCheckResponses = {
+    /**
+     * OK
+     */
+    200: PathCheck;
+};
+
+export type DownloadersPathCheckResponse = DownloadersPathCheckResponses[keyof DownloadersPathCheckResponses];
+
+export type DownloadersPathChecksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/downloaders/path-checks';
+};
+
+export type DownloadersPathChecksErrors = {
+    /**
+     * Error
+     */
+    default: ProblemDetails;
+};
+
+export type DownloadersPathChecksError = DownloadersPathChecksErrors[keyof DownloadersPathChecksErrors];
+
+export type DownloadersPathChecksResponses = {
+    /**
+     * OK
+     */
+    200: Array<DownloaderPathCheck> | null;
+};
+
+export type DownloadersPathChecksResponse = DownloadersPathChecksResponses[keyof DownloadersPathChecksResponses];
 
 export type DownloadersTestConfigData = {
     body: DownloadersTestConfigBodyWritable;
@@ -10260,194 +10416,6 @@ export type VersionGetResponses = {
 };
 
 export type VersionGetResponse = VersionGetResponses[keyof VersionGetResponses];
-
-export type VolumesListData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/volumes';
-};
-
-export type VolumesListErrors = {
-    /**
-     * Error
-     */
-    default: ProblemDetails;
-};
-
-export type VolumesListError = VolumesListErrors[keyof VolumesListErrors];
-
-export type VolumesListResponses = {
-    /**
-     * OK
-     */
-    200: Array<Volume> | null;
-};
-
-export type VolumesListResponse = VolumesListResponses[keyof VolumesListResponses];
-
-export type VolumesCreateData = {
-    body: VolumeWriteBodyWritable;
-    path?: never;
-    query?: never;
-    url: '/api/v1/volumes';
-};
-
-export type VolumesCreateErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unprocessable Entity
-     */
-    422: ProblemDetails;
-    /**
-     * Internal Server Error
-     */
-    500: ProblemDetails;
-};
-
-export type VolumesCreateError = VolumesCreateErrors[keyof VolumesCreateErrors];
-
-export type VolumesCreateResponses = {
-    /**
-     * Created
-     */
-    201: Volume;
-};
-
-export type VolumesCreateResponse = VolumesCreateResponses[keyof VolumesCreateResponses];
-
-export type VolumesDeleteData = {
-    body?: never;
-    path: {
-        /**
-         * Volume ID
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/volumes/{id}';
-};
-
-export type VolumesDeleteErrors = {
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unprocessable Entity
-     */
-    422: ProblemDetails;
-    /**
-     * Internal Server Error
-     */
-    500: ProblemDetails;
-};
-
-export type VolumesDeleteError = VolumesDeleteErrors[keyof VolumesDeleteErrors];
-
-export type VolumesDeleteResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type VolumesDeleteResponse = VolumesDeleteResponses[keyof VolumesDeleteResponses];
-
-export type VolumesGetData = {
-    body?: never;
-    path: {
-        /**
-         * Volume ID
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/volumes/{id}';
-};
-
-export type VolumesGetErrors = {
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Unprocessable Entity
-     */
-    422: ProblemDetails;
-    /**
-     * Internal Server Error
-     */
-    500: ProblemDetails;
-};
-
-export type VolumesGetError = VolumesGetErrors[keyof VolumesGetErrors];
-
-export type VolumesGetResponses = {
-    /**
-     * OK
-     */
-    200: Volume;
-};
-
-export type VolumesGetResponse = VolumesGetResponses[keyof VolumesGetResponses];
-
-export type VolumesUpdateData = {
-    body: VolumeWriteBodyWritable;
-    path: {
-        /**
-         * Volume ID
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/volumes/{id}';
-};
-
-export type VolumesUpdateErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unprocessable Entity
-     */
-    422: ProblemDetails;
-    /**
-     * Internal Server Error
-     */
-    500: ProblemDetails;
-};
-
-export type VolumesUpdateError = VolumesUpdateErrors[keyof VolumesUpdateErrors];
-
-export type VolumesUpdateResponses = {
-    /**
-     * OK
-     */
-    200: Volume;
-};
-
-export type VolumesUpdateResponse = VolumesUpdateResponses[keyof VolumesUpdateResponses];
 
 export type WantsCancelData = {
     body?: never;

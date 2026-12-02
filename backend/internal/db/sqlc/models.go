@@ -598,6 +598,14 @@ type NotificationPreference struct {
 	UpdatedAt  time.Time   `json:"updated_at"`
 }
 
+type PathMapping struct {
+	ID             pgtype.UUID `json:"id"`
+	DownloaderID   pgtype.UUID `json:"downloader_id"`
+	DownloaderPath string      `json:"downloader_path"`
+	ArrflixPath    string      `json:"arrflix_path"`
+	CreatedAt      time.Time   `json:"created_at"`
+}
+
 type Permission struct {
 	ID          pgtype.UUID `json:"id"`
 	Key         string      `json:"key"`
@@ -815,21 +823,6 @@ type VapidConfig struct {
 	Subject    string      `json:"subject"`
 	CreatedAt  time.Time   `json:"created_at"`
 	UpdatedAt  time.Time   `json:"updated_at"`
-}
-
-type Volume struct {
-	ID          pgtype.UUID `json:"id"`
-	Name        string      `json:"name"`
-	ArrflixBase string      `json:"arrflix_base"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
-}
-
-type VolumeAlias struct {
-	VolumeID     pgtype.UUID `json:"volume_id"`
-	DownloaderID pgtype.UUID `json:"downloader_id"`
-	Base         string      `json:"base"`
-	Flavor       string      `json:"flavor"`
 }
 
 type Want struct {

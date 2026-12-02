@@ -3,6 +3,8 @@
 
 import { HttpResponse } from 'msw'
 import type {
+  DownloaderWithStatus,
+  PathCheck,
   ProblemDetails,
   Request,
   Role,
@@ -72,6 +74,26 @@ export function titleStatus(overrides: Partial<TitleStatus> = {}): TitleStatus {
   }
 }
 
+export function downloader(overrides: Partial<DownloaderWithStatus> = {}): DownloaderWithStatus {
+  return {
+    id: '40000000-0000-0000-0000-000000000001',
+    name: 'qBittorrent',
+    type: 'qbittorrent',
+    protocol: 'torrent',
+    url: 'http://qbittorrent:8080',
+    username: null,
+    password: null,
+    configJson: {},
+    enabled: true,
+    default: true,
+    initialized: true,
+    pathMappings: [],
+    createdAt: '2026-11-01T12:00:00Z',
+    updatedAt: '2026-11-01T12:00:00Z',
+    ...overrides,
+  }
+}
+
 export function routingRule(overrides: Partial<RoutingRule> = {}): RoutingRule {
   return {
     id: '40000000-0000-0000-0000-000000000001',
@@ -86,6 +108,23 @@ export function routingRule(overrides: Partial<RoutingRule> = {}): RoutingRule {
     },
     createdAt: '2026-11-01T12:00:00Z',
     updatedAt: '2026-11-01T12:00:00Z',
+    ...overrides,
+  }
+}
+
+export function pathCheck(overrides: Partial<PathCheck> = {}): PathCheck {
+  return {
+    status: 'confirmed',
+    found: [
+      {
+        name: 'Some.Movie.2024.mkv',
+        downloaderPath: '/data/torrents/Some.Movie.2024.mkv',
+        arrflixPath: '/data/torrents/Some.Movie.2024.mkv',
+        size: 4_500_000_000,
+      },
+    ],
+    mappings: [],
+    libraries: [],
     ...overrides,
   }
 }

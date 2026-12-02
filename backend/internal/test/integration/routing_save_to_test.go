@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	tmdb "github.com/cyruzin/golang-tmdb"
+	"github.com/google/uuid"
 
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/indexer"
@@ -70,25 +71,35 @@ func evaluateTitle(t *testing.T, app *testapp.App, title string) routing.Evaluat
 	return eval
 }
 
+// mapDownloader gives the downloader one path mapping.
+func mapDownloader(t *testing.T, r *repo.Repository, downloaderID uuid.UUID, downloaderPath, arrflixPath string) {
+	t.Helper()
+	err := r.ReplacePathMappings(t.Context(), downloaderID, []model.PathMapping{
+		{DownloaderPath: downloaderPath, ArrflixPath: arrflixPath},
+	})
+	if err != nil {
+		t.Fatalf("map downloader: %v", err)
+	}
+}
+
 // REQ-PATH-002 — When routing sets a save location for a grab, the grab tells
 // the downloader where to save, in the downloader's own frame.
 //
-// A rule matching 2160p sets saveTo=<root>/torrents/4k. With a volume whose
-// Arrflix base is <root>/torrents and whose alias for the downloader is
-// /downloads, the download job records and the downloader receives
-// /downloads/4k. With no volume the Arrflix path is sent unchanged. With no
-// rule setting saveTo, no save path is sent at all.
+// A rule matching 2160p sets saveTo=<root>/torrents/4k. With the downloader
+// mapping /downloads to <root>/torrents, the download job records and the
+// downloader receives /downloads/4k. With no mapping the Arrflix path is sent
+// unchanged. With no rule setting saveTo, no save path is sent at all.
 func TestReqPath002_GrabSendsRoutedSavePathInDownloaderFrame(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name   string
 		rule   bool
-		volume bool
+		mapped bool
 		want   func(root string) string
 	}{
-		{"volume alias translates the path", true, true, func(string) string { return "/downloads/4k" }},
-		{"no volume sends the path unchanged", true, false, func(root string) string { return filepath.Join(root, "torrents", "4k") }},
+		{"the downloader's mapping translates the path", true, true, func(string) string { return "/downloads/4k" }},
+		{"no mapping sends the path unchanged", true, false, func(root string) string { return filepath.Join(root, "torrents", "4k") }},
 		{"no rule setting saveTo sends nothing", false, false, func(string) string { return "" }},
 	}
 	for _, tc := range cases {
@@ -105,9 +116,8 @@ func TestReqPath002_GrabSendsRoutedSavePathInDownloaderFrame(t *testing.T) {
 			if tc.rule {
 				createSaveToRule(t, app, saveTo)
 			}
-			if tc.volume {
-				app.POST(t, "/api/v1/volumes", volumeBody("torrents", filepath.Join(root, "torrents"),
-					aliasBody(dl.ID, "/downloads")), nil, http.StatusCreated)
+			if tc.mapped {
+				mapDownloader(t, app.Repo, dl.ID, "/downloads", filepath.Join(root, "torrents"))
 			}
 
 			req := requestMovieAt(t, app, app.Token, "4K", http.StatusCreated)
@@ -163,11 +173,10 @@ func TestRouting_SaveToFilledThroughContinue(t *testing.T) {
 		t.Errorf("Fired = %v, want both rules", eval.Fired)
 	}
 	if eval.DownloaderSavePath != "" {
-		t.Errorf("no volume: DownloaderSavePath = %q, want empty", eval.DownloaderSavePath)
+		t.Errorf("no mapping: DownloaderSavePath = %q, want empty", eval.DownloaderSavePath)
 	}
 
-	app.POST(t, "/api/v1/volumes", volumeBody("torrents", filepath.Join(root, "torrents"),
-		aliasBody(dl.ID, "/downloads")), nil, http.StatusCreated)
+	mapDownloader(t, app.Repo, dl.ID, "/downloads", filepath.Join(root, "torrents"))
 	eval = evaluateTitle(t, app, "Dune.2021.2160p.BluRay.REMUX-FraMeSToR")
 	if eval.DownloaderSavePath != "/downloads/4k" {
 		t.Errorf("DownloaderSavePath = %q, want /downloads/4k", eval.DownloaderSavePath)

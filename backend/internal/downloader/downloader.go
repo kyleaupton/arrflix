@@ -101,6 +101,14 @@ type Client interface {
 	// Test tests the connection to the downloader
 	Test(ctx context.Context) (TestResult, error)
 
+	// DefaultSavePath is where the downloader saves an item added without a
+	// save path, in the downloader's own frame.
+	DefaultSavePath(ctx context.Context) (string, error)
+
+	// FreeSpace is the free space, in bytes, on the disk holding the default
+	// save path, as the downloader sees it. It may return ErrUnsupported.
+	FreeSpace(ctx context.Context) (int64, error)
+
 	// Add a download (magnet/NZB/etc)
 	Add(ctx context.Context, req AddRequest) (AddResult, error)
 

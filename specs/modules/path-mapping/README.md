@@ -4,208 +4,131 @@ status: v1
 
 # Path-mapping — one folder, many vantage points
 
-> **Beyond what's built:** built are volumes with downloader aliases (`volume`, `volume_alias`), the pure resolver (`backend/internal/pathmapping`: `ToCanonical`, `FromCanonical`, `ToDownloader`, `Device`, `SameFile`), admin CRUD at `/api/v1/volumes`, boundary 1: import resolves the downloader's path through `ToCanonical` and fails visibly when the result doesn't exist, and boundary 2: a grab whose routing sets a save location sends it as `SavePath`, translated through `Resolver.ToDownloader`. Unbuilt: the Path Mapping page, `Test`, and auto-detection. V1's slice — volumes and resolver with downloader aliases only, boundaries 1–2, manual authoring with `Test`, and auto-detection tier 1 — is defined in [V1.md](../../V1.md#path-mapping). §The four boundaries rows 3–4, auto-detection tiers 2–3, and every media-server alias are deferred with the V1.1 Plex work.
+> **Beyond what's built:** built are per-downloader mappings (`path_mapping`), the pure resolver and check (`backend/internal/pathmapping`), boundary 1 (import resolves the downloader's path and fails visibly when Arrflix finds nothing there), boundary 2 (a grab whose routing sets a save location sends it as `SavePath`, translated through the chosen downloader's mappings), and the check in the downloader dialog and on the downloader list (`downloaders-path-check`, `downloaders-path-checks`). V1's slice is defined in [V1.md](../../V1.md#path-mapping). Boundaries 3–4 and media-server mappings are deferred with the V1.1 Plex work.
 
-Arrflix's backend filesystem is the **canonical reference frame** — a want reaches `available` when Arrflix verifies the file _on its own disk_ ([acquisition](../acquisition/README.md#media-server-propagation-decoupled-from-available)). But every other actor in a deployment — each [downloader](../downloaders/README.md), each [media server](../media-server/README.md) — may see the _same bytes_ at a _different path_, because containers and hosts mount the same storage at different locations. This spec defines the translation layer between each actor's frame and Arrflix's: the **volume** model, the resolver that maps any path between frames, and the detection that makes the common case configure itself.
-
-It is the explicit home for what the rest of the system has so far assumed (downloader → import) or bolted on (the media-server path-mapping override). It also turns the project's hardlink-first storage strategy into something Arrflix can _verify_ rather than hope for.
+Arrflix's filesystem is the **canonical reference frame**: a want reaches `available` when Arrflix verifies the file _on its own disk_ ([acquisition](../acquisition/README.md#media-server-propagation-decoupled-from-available)). Every other actor — each [downloader](../downloaders/README.md), later each [media server](../media-server/README.md) — may see the same bytes at a different path, because containers mount the same storage at different places. This spec defines how Arrflix translates between an actor's paths and its own, and how it checks that the translation is right.
 
 ## TL;DR
 
-- A **volume** is one logical storage location — one filesystem, one hardlink boundary — that multiple actors reach by different paths. It holds a **canonical Arrflix base path** plus an optional **alias** per actor (`{ actor, base, flavor }`), where an actor is a configured [downloader](../downloaders/README.md) or [media server](../media-server/README.md). Arrflix is the anchor, not a peer.
-- **Most installs need exactly one volume.** A shared `/data` mount (the TRaSH convention) collapses every alias to identity — the layer is invisible and configures itself.
-- The resolver is three composable operations — `toCanonical`, `fromCanonical`, `translate(from, to, path)` — plus a `device()` check. Every cross-frame path question in the system is one `translate` call against this table.
-- A path is matched to its volume by **longest-prefix inference** on the relevant actor's base. **Libraries and download dirs are unchanged** — they stay "just a path"; the volume layer sits _underneath_ as a resolver. No FK is added to libraries.
-- **Four boundaries** consume it: downloader→Arrflix (import), Arrflix→downloader (`SavePath`), media-server→Arrflix (correlation), Arrflix→media-server (targeted refresh). All four are the same `translate` call.
-- **Hardlink feasibility is a first-class output.** `(st_dev, st_ino)` proves "same file"; `st_dev` equality proves "hardlink-safe." Both are cheap `stat` calls — Arrflix can tell you _before_ an import whether it will hardlink or fall back to a slow full copy.
-- **Auto-detection is an assist, never a gate.** Three tiers: detect-need (trivial, always), propose (Plex hands you its section paths; downloaders correlate by inode), auto-apply (**only** when inode-proven). It writes to the same table manual authoring does and never clobbers a hand-entered value.
-- **Manual authoring is first-class.** Author a volume by hand, with a live translation preview and a `Test` action that _proves_ the mapping by inode rather than assuming it. The operator chooses the posture: fully manual, assisted, or hands-off.
-- A volume's alias is a [connectivity-health](../../patterns/connectivity-health/README.md) input: a downloader that is reachable but whose paths don't resolve is _reachable-but-unusable_, the same shape as `auth_failed`.
+- A **path mapping** is a pair: a path as the downloader reports it, and the path where Arrflix sees the same folder (`/downloads` → `/data/torrents`). Each downloader has a list of them, edited and saved with the downloader.
+- **Most installs need none.** When the downloader and Arrflix mount storage at the same paths (the shared `/data` layout), an empty list means "use the downloader's paths unchanged".
+- Translation is **longest-prefix on whole path segments**, in both directions. `/downloads/tv` beats `/downloads`; `/downloads2` never matches `/downloads`.
+- **One check answers one question: can Arrflix see this downloader's downloads?** It looks for evidence and gives one of four answers — _confirmed_, _likely_, _not visible_, or _unavailable_ when it couldn't run. Every answer names the file or folder and both paths.
+- The check runs in the downloader dialog before saving and when the downloader list loads. Saving while the answer is _not visible_ asks "Save anyway"; the list row then keeps a warning until it's fixed. Warn, never block.
+- When the answer is _confirmed_ or _likely_, the dialog also says, per library, whether imports will **hardlink or copy**.
+- Mappings are a fact about where the downloader's storage is, so they live on the downloader (see [facts and decisions](../../patterns/facts-and-decisions/README.md)). Where a grab is _saved_ is a decision, owned by routing (boundary 2).
 
-## Why this is its own spec
+## Why a list on each connection
 
-Three reasons it can't live on the existing connection specs:
+Sonarr and Radarr ask for "remote path mappings" keyed by host. An earlier design here modelled shared **volumes** that every actor aliased, on the reasoning that one storage location is shared by Arrflix, a downloader and a media server. That model was right about the storage and wrong about the job: an operator setting up a downloader thinks "qBittorrent calls it `/downloads`, I call it `/data/torrents`", not "which shared location is this an alias of". The volume page asked them to learn a new noun before they could save a downloader.
 
-1. **It spans actors.** A volume is shared by Arrflix _and_ a downloader _and_ a media server. "Downloads and library are on different mounts" is not a fact about any single connection, so it can't live on the downloader edit screen the way Sonarr's per-downloader "Remote Path Mappings" do. It needs a layer that sits below all of them.
-2. **It's already being solved piecemeal, inconsistently.** Import assumed the downloader's `content_path` was directly accessible (a shared mount). The [media-server spec](../media-server/README.md#correlation-mapping-a-server-item-back-to-our-file) proposes a per-`(library, media_server)` path-mapping override. Those are the _same problem_ solved two different ways. This spec unifies them: the media-server override becomes a volume lookup and disappears as a bespoke field.
-3. **It's the natural home for the hardlink-correctness guard** — the thing that makes the project's "efficient storage" promise real instead of aspirational. That reasoning is cross-actor (download dir vs library) and belongs nowhere else.
+A list on each connection says the same thing in the operator's words, sits next to the connection it describes, and is checked in the same dialog. A future media server gets its own list of the same shape. Nothing is lost: two actors that see the same folder simply each have a row naming it.
 
 ## The model
 
-### What a volume owns
+### What a mapping owns
 
-A volume row encodes:
+A `path_mapping` row is `{ downloader, downloader_path, arrflix_path }`.
 
-- **Name** — display name, unique (case-insensitive).
-- **Arrflix base** — the canonical absolute path as Arrflix sees it (e.g. `/data`). The anchor. Validated reachable + directory at create/update, like a [library root](../libraries/README.md#validation).
-- **Aliases** — zero or more `{ actor, base, flavor }` entries. `actor` references an existing [downloader](../downloaders/README.md) or [media server](../media-server/README.md) row. `base` is the path _that actor_ sees for this same storage (e.g. qBittorrent's `/downloads`, Plex's `/media`). `flavor` captures path semantics (separator, case-sensitivity, drive-letter) for non-POSIX actors — see [edge cases](#edge-cases). Storage shape (child table vs JSON) is deferred.
-- **Created / updated timestamps.**
-
-A volume corresponds to **one filesystem**. That is the load-bearing invariant: everything under a volume's Arrflix base is on one device, so anything within it is hardlink-compatible with anything else within it. Arrflix can _verify_ this (`device()` of the base), not just assert it.
-
-There is no media type, no `enabled`/`default` flag, no quota. A volume is a translation + device-identity fact, not a destination — that axis is owned by [libraries](../libraries/README.md).
+- Both paths are absolute. They are cleaned before saving (`/data/torrents/` → `/data/torrents`).
+- `downloader_path` is unique within one downloader. Two rows with the same Arrflix path are allowed (two downloader folders that are one folder to Arrflix).
+- Whether `arrflix_path` exists is **reported**, not enforced: the dialog flags a row whose Arrflix folder Arrflix can't see, and saving still works. Storage that isn't mounted yet is a legitimate state during setup.
+- Rows are replaced as a set when the downloader saves, and deleted with the downloader.
 
 ### The resolver
 
-Three operations, everything composes from them (conceptual; exact signatures deferred):
-
 ```
-toCanonical(actor, path)          → (volume, relpath)   // strip the actor's base prefix
-fromCanonical(volume, rel, actor) → path                // prepend the actor's base prefix
-translate(from, to, path)         = fromCanonical(toCanonical(from, path)…, to)
-
-device(arrflixPath)               = stat(path).st_dev   // the hardlink-boundary check
-sameFile(arrflixPath, externalReportedFile) = (st_dev, st_ino) match
+ToCanonical(downloaderPath)  → (arrflixPath, mapping used | none)
+FromCanonical(arrflixPath)   → (downloaderPath, mapping used | none)
 ```
 
-**Inference, not wiring.** `toCanonical` finds the volume by **longest-prefix match** on the given actor's base. The actor is _always known at the call site_ — a qBittorrent `content_path` is qBit-frame by definition; a Plex webhook is Plex-frame — so the actor is never guessed from the string. Longest-prefix correctly resolves nested mounts (`/data` and `/data/torrents` as two volumes → `/data/torrents/x` matches the longer base).
-
-Because resolution is inference, **nothing changes in the [libraries](../libraries/README.md) or [scan](../scan/README.md) specs.** A library root and a download scratch dir are both just Arrflix-frame paths that resolve _through_ the volume layer; they don't reference it.
+Both pick the mapping with the **longest matching prefix**, matched on whole segments. With no match the path passes through unchanged — that is what makes the shared-mount case need no configuration. The resolver is pure and lives in `internal/pathmapping`; the service builds it from the downloader's saved (or draft) rows.
 
 ### The four boundaries
 
-Every cross-frame path question is one `translate` call:
-
 | # | Boundary | Call | Example |
 | - | -------- | ---- | ------- |
-| 1 | Downloader → Arrflix (import) | `translate(qbit, arrflix, content_path)` | `/downloads/torrents/X/X.mkv` → `/data/torrents/X/X.mkv` — then hardlink into `/data/movies/…` |
-| 2 | Arrflix → Downloader (`SavePath`) | `translate(arrflix, qbit, save_dir)` | `/data/torrents` → `/downloads/torrents` — set as [`AddRequest.SavePath`](../downloaders/README.md#addrequest-shape). `save_dir` is routing's [`save_to`](../routing/README.md#actions) action; unset sends no save path. |
-| 3 | Media server → Arrflix (correlation) | `translate(plex, arrflix, webhook_path)` | `/media/movies/X (2024)/X.mkv` → `/data/movies/X (2024)/X.mkv` — match `file.path` |
-| 4 | Arrflix → Media server (targeted refresh) | `translate(arrflix, plex, import_dir)` | `/data/movies/X (2024)` → `/media/movies/X (2024)` — hand to Plex partial-refresh |
+| 1 | Downloader → Arrflix (import) | `ToCanonical(content_path)` | `/downloads/X/X.mkv` → `/data/torrents/X/X.mkv`, then hardlink into `/data/movies/…` |
+| 2 | Arrflix → downloader (`SavePath`) | `FromCanonical(save_dir)` | `/data/torrents/movies` → `/downloads/movies`, set as [`AddRequest.SavePath`](../downloaders/README.md#addrequest-shape). `save_dir` is routing's [`save_to`](../routing/README.md#actions) action; unset sends no save path. |
+| 3 | Media server → Arrflix (correlation) | the server's own `ToCanonical` | `/media/movies/X (2024)/X.mkv` → `/data/movies/X (2024)/X.mkv` |
+| 4 | Arrflix → media server (targeted refresh) | the server's own `FromCanonical` | `/data/movies/X (2024)` → `/media/movies/X (2024)` |
 
-Boundary 3 is the case the [media-server spec](../media-server/README.md#correlation-mapping-a-server-item-back-to-our-file) currently solves with a per-`(library, server)` override. Here it is a volume lookup, so that bespoke field is **superseded** — correlation resolves the server-reported path to canonical and matches `file`, with the existing basename fallback unchanged.
+Boundaries 3–4 replace the [media-server spec](../media-server/README.md#correlation-mapping-a-server-item-back-to-our-file)'s per-`(library, server)` override with the same list, on the media-server connection.
+
+## The check
+
+One question per downloader: **can Arrflix see this downloader's downloads?** The downloader reports where its items are; Arrflix translates each path and looks. The downloader can't report inode numbers, so Arrflix can't _prove_ two paths are one file; it collects evidence instead, strongest first.
+
+1. **Downloads Arrflix added.** Arrflix knows which items it grabbed (their external IDs are on `download_job`). It checks up to the 5 most recent finished ones. If any of these is missing, or present at a different size, the answer is **not visible** and names that item — Arrflix will need to import it.
+2. **Other finished downloads.** Up to 20 recent finished items, newest first. These count only when found: a user's unrelated torrents on some other mount must not raise an alarm. Finding any (up to 3 are listed) with a matching size makes the answer **confirmed**.
+3. **The save folder.** With nothing found to compare (a new downloader, an empty client), Arrflix asks for the downloader's default save folder and its free space, translates the folder, and compares. The folder missing is **not visible**. Free space that differs by more than max(1 GiB, 1%) means the folder is a different disk on each side, also **not visible**. Otherwise the answer is **likely**, with a note that the first finished download will confirm it.
+
+**Unavailable** means the check couldn't run: the downloader is disabled or unreachable, or it reported neither items nor a save folder. It makes no claim either way.
+
+Sizes are compared for single files only; a folder's size is the downloader's sum and isn't worth re-walking.
+
+### Where the check shows
+
+- **The downloader dialog** checks the draft — unsaved URL, credentials and mappings — when the dialog opens for an existing downloader, after a successful Test Connection, shortly after the mappings change, and once more on Save. It shows the headline, the evidence sentence, a warning on any mapping row whose Arrflix folder doesn't exist, and the per-library hardlink verdict.
+- **Saving while the answer is _not visible_** asks "Imports from X will fail until Arrflix can see its downloads. Save anyway?"
+- **The downloader list** runs the check for every enabled downloader when it loads, and marks a _not visible_ row with "⚠ Can't see downloads"; its tooltip is the same sentence the dialog shows.
+- **Import failures** use the same wording: "X has this file at …; Arrflix looked at … and found nothing. Fix the path mappings in X's settings."
+
+The check runs on demand. Nothing about it is persisted, so there is no stale answer to clear. Folding it into the [connectivity-health](../../patterns/connectivity-health/README.md) probe, so the warning appears without opening the list, is a later step.
 
 ### Hardlink feasibility — the first-class output
 
-Arrflix is hardlink-first; hardlinks require one filesystem. The resolver makes feasibility a fact, not a hope:
+Arrflix is hardlink-first, and hardlinks need one filesystem. When the check finds the downloader's folder (the first found download's folder, or the save folder), it compares that folder's device with each library root's: equal is **hardlink**, different is **copy** (twice the space, slower), and a root it can't stat is **unknown**. Import still works either way; this is a warning, never a gate.
 
-- **Same file?** `sameFile` — `(st_dev, st_ino)` match _proves_ a candidate translation is correct, turning a heuristic into a certainty.
-- **Hardlink-safe?** `device(download_dir) == device(library_root)` — equal device = hardlinks work; unequal = imports must fall back to a full copy (2× space, slow).
+This answers the **predictive, single-folder** question ("will imports from here link?"). The **retrospective** question — what is currently linked to what — is the [hardlinks](../hardlinks/README.md) reference graph, which reads the same device facts rather than reimplementing them.
 
-This is surfaced **before** the cost is paid: at routing/config time, when a downloader is paired with a library, Arrflix can report ✅ "hardlinks OK" or ⚠ "different filesystems — imports will copy." It also feeds a [hygiene](../hygiene/README.md) finding when an existing library's files turn out to be copies that _could_ have been links.
+## Edge cases
 
-This layer answers the **predictive, single-file** question only ("will this pair link?"). The **retrospective, multi-path** question — what is currently linked to what, an inode's `nlink` reference count, which torrent holds it alive — is the [hardlinks](../hardlinks/README.md) reference graph, which _consumes_ `device()` / `sameFile()` here rather than reimplementing them. Clean split: path-mapping is stateless and before-the-fact; hardlinks is the captured graph, after-the-fact.
-
-### Auto-detection — three tiers
-
-Detection is an **assist**. It writes to the same table manual authoring does, only ever **fills empty** fields, and never overwrites a value the operator typed.
-
-| Tier | What it does | Difficulty | Posture |
-| ---- | ------------ | ---------- | ------- |
-| 1. Detect **need** | `stat` the path each actor reports (qBit save path, Plex section location) against Arrflix's FS. Exists → shared mount, identity, nothing to configure. | trivial | always, riding the [connectivity-health](../../patterns/connectivity-health/README.md) probe |
-| 2. **Propose** | Plex exposes its section locations directly → suffix-align to library roots. Downloaders correlate a real torrent's `content_path` + size/name against Arrflix's roots, confirm by inode → propose the prefix swap. | low (Plex) → medium (downloader) | when tier 1 fails: a pre-filled "Apply?" suggestion |
-| 3. **Auto-apply** | Accept a proposal with no confirmation. | — | **only** when inode-_proven_; a suffix-only guess always requires confirmation, because a wrong mapping silently misplaces files |
-
-The probes in tiers 1–2 are the **same API calls the connectivity-health worker already makes** — incremental cost is a couple of `stat`s and a suffix/inode helper, not a new subsystem.
-
-**Hard parts** (where "fully automatic" frays, handled honestly rather than hidden):
-
-- **Cold start** — no downloads yet → nothing to correlate for a downloader. Tier 1 still runs; if it fails, defer to "paths auto-verify on your first grab" or a one-time prompt, rather than guessing.
-- **Ambiguous suffix** — non-distinctive trailing components could mis-propose. Mitigated by requiring the proposed local path to exist + be a directory, and preferring inode-proof over suffix-guess.
-- **Permissions / cross-device** — proposed path un-stat-able, or resolves on a different device. Both are _detectable_ → a warning, never a silent break.
-
-### Manual authoring — first-class
-
-Auto-detection can be ignored entirely. Manual authoring writes the same rows and is exactly as authoritative.
-
-The create flow is a blank form (no detection forced): name, the required stat-validated **Arrflix base**, and per-actor alias rows added by hand. Affordances that respect an operator who wants to drive:
-
-- **Live translation preview** — as a base is typed, show what a sample actor path resolves to and whether it exists.
-- **A `Test` action that _proves_, not assumes** — given a sample path, run the `sameFile`/`device` check and report ✓ "same file, same device, hardlinks OK" / ⚠ "resolves but different device → copy mode" / ✗ "doesn't exist." The system _confirms_ the operator's work; it doesn't second-guess it.
-- **Overlap warnings** — two volumes with overlapping Arrflix bases are flagged rather than silently disambiguated.
-- **Two entry points, one model** — author on the Path-mapping page, or declare an alias inline when configuring a connection ("qBittorrent saves to `/downloads`, which is volume `media`"). Both edit the same volume.
-
-The operator therefore chooses among three postures over the _same_ data: **fully manual** (author + `Test` by hand), **assisted** (detection proposes, operator confirms), **hands-off** (detection + inode-proof auto-applies).
-
-### Surfacing in the UI
-
-- A dedicated sidebar entry, titled by **function** — leaning **"Path Mapping"** (matches *arr muscle memory; describes the job) — with each entry presented as a **shared location**. "Volume" is the model/code term, demoted from the headline so nobody must learn it to use the page. (Naming is an [open question](#open-questions); the audience runs Docker, so "Volumes" as the literal title is defensible.)
-- The page is **detection-first**: green and mostly empty for the common case, an explicit `[+ Add location]` for the rare second mount.
-- **Inline on each connection's Test/health result** — "✓ paths resolve, hardlinks OK" or "⚠ can't resolve save path → fix mapping," linking to the page. Path-resolution folds into the connectivity-health story rather than being a separate checkbox.
-
-### Edge cases
-
-- **Identity (true `/data`)** — all bases equal; `translate` is a no-op; feature invisible.
-- **Path outside every volume** — admin-added torrent saving to `/tmp/foo`; `toCanonical` finds no volume → surfaces an "unmapped path" [error](../../patterns/errors/README.md) (a hold-fix-retry case, not a silent break).
-- **Cross-device after mapping** — resolves but `device()` differs → import still works via copy; warn, don't block.
-- **Windows actor** — a downloader on Windows saving `D:\torrents\X` needs a `flavor` (separator `\`, drive-letter, case-insensitive) on its alias so `toCanonical` normalizes before emitting a forward-slash Arrflix path.
-- **Nested / overlapping bases within one actor** — resolved by longest-prefix; exact duplicates flagged at save.
+- **Shared mount** — no mappings, every path passes through, the check confirms. Nothing to configure.
+- **Path outside every mapping** — a torrent added by hand to `/tmp/foo` passes through unchanged; if Arrflix can't see it, the import fails visibly naming both paths, and fixing the mapping and retrying works without re-downloading.
+- **Different disk after mapping** — the check reports copy for the affected libraries; imports copy. Warn, don't block.
+- **Nested mappings** (`/downloads` and `/downloads/tv`) — longest prefix wins.
+- **Windows downloader** — out of scope until one is supported; paths are POSIX.
 
 ## What path-mapping does NOT own
 
-- **The destination decision** — where media of a type goes, and what the scanner walks ([libraries](../libraries/README.md)).
-- **The rendered path of a file** — folder/filename structure ([name-templates](../name-templates/README.md)).
-- **Hardlink/copy _mechanics_** — the actual `link()`/copy during import (import, near [scan](../scan/README.md)). This spec supplies the _verdict_ (will it link?) and the resolved local path; import does the work.
-- **The connectivity-health pattern itself** — worker, hysteresis, audit hook ([pattern](../../patterns/connectivity-health/README.md)). Path-resolution is an _input_ to a producer's probe, not a new pattern.
-- **The downloader/media-server connection rows** — those are owned by their specs; a volume alias _references_ them.
-- **Routing decisions** — routing picks downloader + library + template; it may _read_ the hardlink verdict (see below) but the volume layer doesn't make routing choices.
+- **Where a grab is saved** — a decision, made by [routing](../routing/README.md) (boundary 2 only translates it).
+- **The destination library and the rendered file path** — [libraries](../libraries/README.md), [name-templates](../name-templates/README.md).
+- **Hardlink/copy mechanics** — the importer does the `link()` or copy; this spec supplies the verdict and the resolved path.
+- **The downloader connection itself** — [downloaders](../downloaders/README.md). Mappings are part of its record.
 
 ## Interactions
 
 | Neighbor | How it interacts |
 | -------- | ---------------- |
-| [Downloaders](../downloaders/README.md) | Aliases reference a downloader. Import resolves `content_path` (boundary 1); acquisition expresses `AddRequest.SavePath` (boundary 2) via `translate`. A downloader whose paths don't resolve is reachable-but-unusable. |
-| [Media-server](../media-server/README.md) | Aliases reference a server. Correlation (boundary 3) and targeted refresh (boundary 4) go through `translate`. **Supersedes** the spec's per-`(library, server)` path-mapping override. |
-| [Libraries](../libraries/README.md) | Library roots are Arrflix-frame paths resolved _through_ volumes by inference — no FK added. Hardlink verdict pairs a download dir against a library root. Interacts with libraries' multi-root question. |
-| [Scan](../scan/README.md) / Import | Import resolves the downloader's reported path to canonical before hardlinking; uses `device()` to choose link-vs-copy. Correlation reuses scan's path knowledge. |
-| [Acquisition](../acquisition/README.md) | Builds `SavePath` so downloads land same-device as the target library. A planned grab whose path can't resolve is held, not failed. |
-| [Routing](../routing/README.md) | May read the hardlink verdict to avoid pairing a downloader + library that span filesystems (a validation or condition — decision lives with routing). |
-| [Connectivity-health](../../patterns/connectivity-health/README.md) | Path-resolution is an input to the downloader/media-server probe; detection rides the same API calls. |
-| [Errors](../../patterns/errors/README.md) | Unresolvable path → typed error (hold-fix-retry). |
-| [Audit](../../patterns/audit/README.md) | Import decision log records the translation applied (`qbit:/downloads/X → /data/torrents/X via volume "media"`) — turns the hardest-to-debug *arr problem into a glance. |
-| [Name-templates](../name-templates/README.md) | Deterministic output paths make boundary-3 correlation reliable. |
-| [Users](../users/README.md) | `path_mapping.*` (or `volumes.*`) permissions gate CRUD/test, per the [permission-key model](../users/README.md#permissions). |
+| [Downloaders](../downloaders/README.md) | Mappings are saved with the downloader; the dialog runs the check on the draft. |
+| [Importer](../importer/README.md) | Resolves the downloader's reported path (boundary 1) on every attempt and records the mapping used. |
+| [Acquisition](../acquisition/README.md) / [Routing](../routing/README.md) | Routing decides the save location; acquisition translates it into the downloader's frame (boundary 2). |
+| [Media-server](../media-server/README.md) | Gets its own list, for boundaries 3–4. |
+| [Libraries](../libraries/README.md) | Library roots are compared against the downloader's folder for the hardlink verdict. |
+| [Hardlinks](../hardlinks/README.md) | Shares the device facts; owns the retrospective graph. |
+| [Errors](../../patterns/errors/README.md) | An unresolvable path at import is a retryable error naming both paths. |
+| [Users](../users/README.md) | Editing and checking mappings needs `admin.downloaders.manage`, like the rest of the downloader. |
 
 ## Tables
 
-**Owned by this spec** (shapes indicative; column types + alias storage deferred; neither table exists):
+- **`path_mapping`** — `{ id, downloader_id → downloader ON DELETE CASCADE, downloader_path, arrflix_path, created_at }`, unique on `(downloader_id, downloader_path)`.
 
-- **`volume`** — `{ id, name, arrflix_base, created_at, updated_at }`. The shared-location anchor.
-- **`volume_alias`** — `{ volume, actor_type, actor_id, base, flavor }`. One per actor that sees the volume. (Child table vs JSON-on-`volume` is an [open question](#open-questions).)
-
-**Referenced, owned elsewhere:**
-
-- **`downloader`** / **`media_server`** — [downloaders](../downloaders/README.md) / [media-server](../media-server/README.md). An alias references one.
-- **`library`** root paths, `file.path`, `download_job.content_path` — resolved _through_ the volume layer; not owned here.
+**Referenced:** `downloader`; `download_job.downloader_external_id` (which items Arrflix added); `library.root_path`.
 
 ## Open questions
 
-1. **Entity vs page naming.** Model term "volume"; page leaning "Path Mapping"; prose "shared location." Audience runs Docker, where "volume" is daily vocabulary _but_ means one container's mount (related, not identical). **Decided:** function-named page, "volume" demoted to model/code. Revisit if user testing says "Volumes" lands better as the title.
-2. **Alias storage.** Child table (`volume_alias`) vs JSON array on `volume`. **Decided:** child table — aliases FK to connection rows and want cascade semantics; JSON loses the FK. Iteration-2 detail.
-3. **Inference vs explicit FK.** Resolve a path's volume by longest-prefix (proposed) vs adding `volume_id` to libraries/download dirs. **Decided:** inference — keeps libraries unchanged. Revisit only if a real path legitimately belongs to two volumes (it can't, physically).
-4. **Auto-apply threshold.** Tier 3 gated on inode-proof; suffix-only always confirms. Confirm that's the right line, or allow operators to opt into "trust suffix matches." *Frozen — beyond V1.*
-5. **Cold-start UX.** No downloads yet → can't correlate a downloader. Prompt at connection-add, or defer to first grab with a "will verify then" note? Lean: defer + note; don't block setup. *Frozen — beyond V1.*
-6. **Path flavor scope.** Model `flavor` now (separator/case/drive-letter) for a future Windows-side actor, or defer until a non-POSIX actor exists? **Decided:** reserve the field, leave it POSIX-only in v1.
-7. **Cross-device after mapping — warn vs block.** Import still works via copy. **Decided:** warn (it's a legitimate, if wasteful, setup); never block an import that can succeed.
-8. **Actor set.** v1 actors are downloaders + media servers. Do blackhole/watch-folder paths or future indexer-side paths become actors too? Lean: same model, add when those land. *Frozen — beyond V1.*
-9. **Relationship to libraries OQ#4** (`import_task` carries `library_root_path` string, not `library_id`). Does resolving through volumes supersede that rework, or do they land together? Lean: coordinate — both touch how import resolves paths. **Answered by the code:** Libraries OQ#4 is moot; there is no `library_root_path` column and the root is joined at read (`internal/db/queries/import_tasks.sql:164`).
-10. **Multi-root libraries** ([libraries OQ#1](../libraries/README.md#open-questions)) spanning more than one volume/device complicates the hardlink verdict (which root, which device?). Flagged; resolve alongside the multi-root decision. *Frozen — beyond V1.*
-11. **Where the device/inode probe runs.** Health worker (continuous), on-demand `Test` (operator-triggered), and import-time (authoritative) all read it. Confirm all three are read-paths against the same helper, with no persisted staleness traps. **Decided:** Yes; `Test` and import time read one shared helper with nothing persisted, and the health-worker path is deferred.
-
-## What we're explicitly not deciding here
-
-- Exact column types, the `volume_alias` storage shape, and table names.
-- API route shapes / OperationIDs for volume CRUD / test / detect.
-- UI layout — the page, the inline connection badge, the live-preview component.
-- The precise suffix-alignment + inode-correlation algorithm (implementation detail).
-- Windows / non-POSIX actor support beyond reserving `flavor`.
-- Connectivity-health internals (worker, hysteresis, audit row shape) — owned by the [pattern](../../patterns/connectivity-health/README.md).
-- The link-vs-copy import mechanics — owned by import.
-- Routing's "same-volume" validation/condition grammar — owned by [routing](../routing/README.md).
+1. **Auto-proposing a mapping.** When the check fails, Arrflix could look for the missing file under its own roots by name and size and offer the prefix swap. Useful; not needed for V1. *Frozen — beyond V1.*
+2. **Health integration.** Run the check from the connectivity-health worker so a broken mapping surfaces without visiting Settings. Lean: yes, once that worker covers downloaders. *Frozen — beyond V1.*
+3. **Usenet clients.** They report a completed-download path per item like torrent clients do, so the same check should apply; confirm when the first one lands.
+4. **Multi-root libraries** ([libraries OQ#1](../libraries/README.md#open-questions)) make the hardlink verdict per root rather than per library. *Frozen — beyond V1.*
+5. **Where the device probe runs.** The dialog/list check and import time read the same helper, and nothing is persisted. **Decided.**
 
 ## Doc neighbors
 
-- [Downloaders](../downloaders/README.md) — boundaries 1–2; aliases reference downloader rows; reachable-but-unusable health input.
-- [Media-server](../media-server/README.md) — boundaries 3–4; supersedes its per-`(library, server)` path-mapping override.
-- [Libraries](../libraries/README.md) — roots resolve through volumes by inference; multi-root interaction; the hardlink verdict pairs against library roots.
-- [Hardlinks](../hardlinks/README.md) — consumes this spec's `device()` / `sameFile()` primitives for the retrospective reference graph; predictive-vs-retrospective split.
-- [Scan](../scan/README.md) — shares the file-on-disk truth; import resolves + chooses link-vs-copy.
-- [Acquisition](../acquisition/README.md) — builds `SavePath`; holds a grab whose path can't resolve.
-- [Routing](../routing/README.md) — may read the hardlink verdict to avoid filesystem-spanning pairings.
-- [Connectivity-health](../../patterns/connectivity-health/README.md) — path-resolution is an input to the connection probe.
-- [Errors](../../patterns/errors/README.md) — unresolvable path → typed hold-fix-retry error.
-- [Audit](../../patterns/audit/README.md) — import decision log records the translation applied.
-- [Name-templates](../name-templates/README.md) — deterministic paths underpin correlation.
-- [Users](../users/README.md) — permission keys gate CRUD/test.
-</content>
-</invoke>
+- [Facts and decisions](../../patterns/facts-and-decisions/README.md) — why mappings sit on the connection and the save location is a rule.
+- [Downloaders](../downloaders/README.md) — the dialog the mappings and the check live in.
+- [Importer](../importer/README.md) — boundary 1.
+- [Routing](../routing/README.md) — owns the save-location decision behind boundary 2.
+- [Media-server](../media-server/README.md) — boundaries 3–4.
+- [Hardlinks](../hardlinks/README.md) — the retrospective side of the hardlink verdict.

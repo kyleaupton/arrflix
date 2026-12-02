@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { Plus, HardDrive } from 'lucide-vue-next'
 import {
@@ -7,12 +7,14 @@ import {
   downloadersListQueryKey,
   downloadersDeleteMutation,
   downloadersTestMutation,
+  downloadersPathChecksOptions,
 } from '@/client/@tanstack/vue-query.gen'
 import { type Downloader } from '@/client/types.gen'
 import DataTable from '@/components/tables/DataTable.vue'
 import {
   downloaderColumns,
   createDownloaderActions,
+  type DownloaderRow,
 } from '@/components/tables/configs/downloaderTableConfig'
 import { useModal } from '@/composables/useModal'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import DownloaderUpsertDialog from './DownloaderUpsertDialog.vue'
 import { problemMessage } from '@/lib/api'
+import { pathCheckSummary } from './pathCheckText'
 
 // Data queries
 const { data: downloaders, isLoading } = useQuery(downloadersListOptions())
@@ -32,6 +35,18 @@ function invalidateDownloaders() {
 
 // Error state for table-level errors
 const downloaderError = ref<string | null>(null)
+
+// Each downloader's path check. Rows flag the downloaders whose downloads
+// Arrflix can't see; the dialog shows the full result.
+const pathChecks = useQuery(downloadersPathChecksOptions())
+const rows = computed<DownloaderRow[]>(() =>
+  (downloaders.value ?? []).map((d) => {
+    const check = pathChecks.data.value?.find((c) => c.downloaderId === d.id)?.check
+    if (check?.status !== 'not_visible') return d
+    const summary = pathCheckSummary(check, d.name)
+    return { ...d, pathWarning: [summary.headline + '.', ...summary.details].join(' ') }
+  }),
+)
 
 // Mutations
 const deleteDownloaderMutation = useMutation({
@@ -71,7 +86,7 @@ const handleAddDownloader = () => {
   })
 }
 
-const handleEditDownloader = (downloader: Downloader) => {
+const handleEditDownloader = (downloader: DownloaderRow) => {
   modal.open(DownloaderUpsertDialog, {
     props: {
       class: 'max-w-[90vw] sm:max-w-lg lg:max-w-2xl',
@@ -134,7 +149,7 @@ const downloaderActions = createDownloaderActions(
         </div>
         <DataTable
           v-else
-          :data="downloaders || []"
+          :data="rows"
           :columns="downloaderColumns"
           :actions="downloaderActions"
           :loading="isLoading"

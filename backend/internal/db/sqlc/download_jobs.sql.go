@@ -1242,6 +1242,40 @@ func (q *Queries) ListDownloadJobsWithImportSummary(ctx context.Context) ([]List
 	return items, nil
 }
 
+const listRecentDownloaderExternalIDs = `-- name: ListRecentDownloaderExternalIDs :many
+select downloader_external_id::text as external_id
+from download_job
+where downloader_id = $1
+  and downloader_external_id is not null
+order by created_at desc
+limit $2
+`
+
+type ListRecentDownloaderExternalIDsParams struct {
+	DownloaderID pgtype.UUID `json:"downloader_id"`
+	MaxRows      int32       `json:"max_rows"`
+}
+
+func (q *Queries) ListRecentDownloaderExternalIDs(ctx context.Context, arg ListRecentDownloaderExternalIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecentDownloaderExternalIDs, arg.DownloaderID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var external_id string
+		if err := rows.Scan(&external_id); err != nil {
+			return nil, err
+		}
+		items = append(items, external_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDownloadJobsByWant = `-- name: LockDownloadJobsByWant :many
 SELECT dj.id, dj.status, dj.protocol, dj.indexer_id, dj.guid, dj.candidate_title, dj.candidate_link, dj.media_type, dj.media_item_id, dj.season_id, dj.episode_id, dj.library_id, dj.name_template_id, dj.downloader_id, dj.downloader_external_id, dj.downloader_status, dj.progress, dj.save_path, dj.content_path, dj.attempt_count, dj.next_run_at, dj.last_error, dj.created_at, dj.updated_at, dj.previous_job_id, dj.download_speed, dj.eta_seconds, dj.total_size, dj.error_kind FROM download_job dj
 JOIN download_job_want djw ON djw.download_job_id = dj.id

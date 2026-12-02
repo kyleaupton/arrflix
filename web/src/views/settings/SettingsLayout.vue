@@ -9,7 +9,6 @@ import {
   Search,
   Download,
   Sparkles,
-  FolderTree,
   Inbox,
   MonitorPlay,
   Clapperboard,
@@ -62,7 +61,6 @@ const groups = computed<NavGroup[]>(() => [
         icon: Library,
         badge: () => unmatchedCount.value,
       },
-      { label: 'Path Mapping', icon: FolderTree, disabled: true },
     ],
   },
   {
