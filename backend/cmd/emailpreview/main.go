@@ -51,6 +51,26 @@ var samples = []sample{
 		payload:   `{"media":{"title":"Severance"},"plexLink":"https://plex.example/web"}`,
 	},
 	{
+		eventType: "episode.available",
+		variant:   "with episode title",
+		payload:   `{"media":{"title":"Severance","type":"series"},"season":2,"episode":5,"code":"S02E05","episodeTitle":"Trojan's Horse"}`,
+	},
+	{
+		eventType: "episode.available",
+		variant:   "no episode title",
+		payload:   `{"media":{"title":"Severance","type":"series"},"season":2,"episode":5,"code":"S02E05","episodeTitle":""}`,
+	},
+	{
+		eventType: "season.available",
+		variant:   "whole season",
+		payload:   `{"media":{"title":"The Bear","type":"series"},"season":1,"count":8,"complete":true}`,
+	},
+	{
+		eventType: "season.available",
+		variant:   "part of a season",
+		payload:   `{"media":{"title":"The Bear","type":"series"},"season":1,"count":3,"complete":false}`,
+	},
+	{
 		eventType: "request.pending",
 		variant:   "with year",
 		payload:   `{"requestId":"00000000-0000-0000-0000-000000000001","media":{"title":"Dune: Part Two","year":2024},"requester":"alice"}`,

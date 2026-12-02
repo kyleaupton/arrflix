@@ -1,0 +1,37 @@
+<!--
+  season.available — a group of episodes from one season of a requested series
+  is ready. Compiles to templates/season/available/email.body.html.tmpl. Payload
+  is {media:{title,year}, season, count, complete}: complete means every episode
+  of the season the recipient asked for is in, and count is then the season's
+  episode count; otherwise count is the number of episodes in the group. dk-*
+  css-classes drive dark mode (see partials/head.mjml).
+-->
+<mjml lang="en">
+  <mj-head>
+    <mj-include path="partials/head.mjml" />
+    <mj-title>{{if .complete}}{{.media.title}} Season {{.season}} is ready{{else}}{{.count}} episodes of {{.media.title}} Season {{.season}} are ready{{end}}</mj-title>
+    <mj-preview>New episodes are available in the library.</mj-preview>
+  </mj-head>
+  <mj-body css-class="dk-page" background-color="#fafafa" width="480px">
+    <mj-include path="partials/header.mjml" />
+
+    <mj-section css-class="dk-card" background-color="#ffffff" border="1px solid #e5e5e5" border-radius="14px" padding="32px">
+      <mj-column>
+        <mj-text css-class="dk-muted" color="#737373" font-size="12px" font-weight="600" letter-spacing="0.06em" text-transform="uppercase">
+          Ready to watch
+        </mj-text>
+        <mj-text css-class="dk-fg" color="#0a0a0a" font-size="24px" font-weight="600" line-height="1.3" padding-top="6px">
+          {{.media.title}} <span style="font-weight:400;color:#737373;">Season {{.season}}</span>
+        </mj-text>
+        <mj-text css-class="dk-body" padding-top="14px">
+          {{if .complete}}The whole season is in: {{.count}} episodes.{{else}}{{.count}} episodes are in.{{end}}
+        </mj-text>
+        <mj-text css-class="dk-muted" color="#737373" font-size="13px" padding-top="12px">
+          Open your library to start watching.
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="partials/footer.mjml" />
+  </mj-body>
+</mjml>

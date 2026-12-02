@@ -112,8 +112,8 @@ Requirements carry stable ids per [the stories contract](./README.md#conventions
 
 - **REQ-SERIES-007** — Before requesting, a user must be able to see the size of what they are asking for — how many episodes, roughly how much storage. **Unbuilt**, and this is the request where it matters most.
 - **REQ-SERIES-008** — Series-level progress must be presentable without composing it from per-episode state. **Partly built:** the [title-status](../modules/title-status/README.md) projection returns one headline state and server-computed episode counts (in scope, available, working) per series. Transfer progress is not aggregated: each download reports under the series as a whole, so concurrent downloads overwrite each other's reading.
-- **REQ-SERIES-009** — Acquiring a back catalogue must not produce one notification per episode. **Not currently true:** it produces exactly that.
-- **REQ-SERIES-010** — A newly-aired episode arriving *is* individually noteworthy and should be notified as such. The distinction from REQ-SERIES-009 is the point — same event, different volume, different treatment. **Partly true:** each newly-available episode notifies its requesters, but the notification names only the series, not the episode, and is identical to the back-catalogue ones.
+- **REQ-SERIES-009** — Acquiring a back catalogue must not produce one notification per episode. **Currently true:** back-catalogue episodes are grouped per requester, series and season, and each group is sent once 15 minutes pass with no further episode joining it: "Severance Season 1 is ready" when the whole season is in, "3 episodes of Severance Season 1 are ready" otherwise.
+- **REQ-SERIES-010** — A newly-aired episode arriving *is* individually noteworthy and should be notified as such. The distinction from REQ-SERIES-009 is the point — same event, different volume, different treatment. **Currently true:** an episode that aired after the requester asked for the series is notified at once, on its own, as "Severance S02E05 is ready" with the episode's title as the body.
 
 ### Time targets (UX commitments)
 

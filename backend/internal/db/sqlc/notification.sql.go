@@ -12,6 +12,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addPendingEpisode = `-- name: AddPendingEpisode :exec
+INSERT INTO notification_episode_pending (
+  recipient_user_id, tracking_id, season_number, episode_id, added_at
+)
+VALUES (
+  $1,
+  $2,
+  $3,
+  $4,
+  $5
+)
+ON CONFLICT (recipient_user_id, episode_id)
+DO UPDATE SET tracking_id = EXCLUDED.tracking_id,
+              season_number = EXCLUDED.season_number,
+              added_at = EXCLUDED.added_at
+`
+
+type AddPendingEpisodeParams struct {
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+	TrackingID      pgtype.UUID `json:"tracking_id"`
+	SeasonNumber    int32       `json:"season_number"`
+	EpisodeID       pgtype.UUID `json:"episode_id"`
+	AddedAt         time.Time   `json:"added_at"`
+}
+
+// AddPendingEpisode files a back-catalogue episode into its recipient's pending
+// group for (tracking, season). added_at comes from the caller's clock; a repeat
+// for the same episode refreshes it rather than duplicating the row.
+func (q *Queries) AddPendingEpisode(ctx context.Context, arg AddPendingEpisodeParams) error {
+	_, err := q.db.Exec(ctx, addPendingEpisode,
+		arg.RecipientUserID,
+		arg.TrackingID,
+		arg.SeasonNumber,
+		arg.EpisodeID,
+		arg.AddedAt,
+	)
+	return err
+}
+
 const countUnreadInbox = `-- name: CountUnreadInbox :one
 SELECT count(*) FROM notification_outbox
 WHERE recipient_user_id = $1
@@ -173,6 +212,42 @@ func (q *Queries) ListDueOutbox(ctx context.Context, batchSize int32) ([]Notific
 			&i.Transactional,
 			&i.ResolvedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDuePendingEpisodeGroups = `-- name: ListDuePendingEpisodeGroups :many
+SELECT recipient_user_id, tracking_id, season_number
+FROM notification_episode_pending
+GROUP BY recipient_user_id, tracking_id, season_number
+HAVING max(added_at) <= $1::timestamptz
+`
+
+type ListDuePendingEpisodeGroupsRow struct {
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+	TrackingID      pgtype.UUID `json:"tracking_id"`
+	SeasonNumber    int32       `json:"season_number"`
+}
+
+// ListDuePendingEpisodeGroups returns every pending group whose newest episode
+// was added at or before the cutoff: nothing has joined it for the whole quiet
+// window, so it is ready to announce.
+func (q *Queries) ListDuePendingEpisodeGroups(ctx context.Context, cutoff time.Time) ([]ListDuePendingEpisodeGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listDuePendingEpisodeGroups, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDuePendingEpisodeGroupsRow
+	for rows.Next() {
+		var i ListDuePendingEpisodeGroupsRow
+		if err := rows.Scan(&i.RecipientUserID, &i.TrackingID, &i.SeasonNumber); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -733,4 +808,55 @@ func (q *Queries) SupersedeUndeliveredByDedupKey(ctx context.Context, dedupKey *
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const takePendingEpisodeGroup = `-- name: TakePendingEpisodeGroup :many
+DELETE FROM notification_episode_pending p
+WHERE p.recipient_user_id = $1
+  AND p.tracking_id = $2
+  AND p.season_number = $3
+  AND NOT EXISTS (
+    SELECT 1 FROM notification_episode_pending n
+    WHERE n.recipient_user_id = p.recipient_user_id
+      AND n.tracking_id = p.tracking_id
+      AND n.season_number = p.season_number
+      AND n.added_at > $4::timestamptz
+  )
+RETURNING p.episode_id
+`
+
+type TakePendingEpisodeGroupParams struct {
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+	TrackingID      pgtype.UUID `json:"tracking_id"`
+	SeasonNumber    int32       `json:"season_number"`
+	Cutoff          time.Time   `json:"cutoff"`
+}
+
+// TakePendingEpisodeGroup deletes one group's rows and returns their episode
+// ids, but only while the group is still due (no row newer than the cutoff). A
+// group an episode joined since it was listed, or one another flusher already
+// took, returns no rows.
+func (q *Queries) TakePendingEpisodeGroup(ctx context.Context, arg TakePendingEpisodeGroupParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, takePendingEpisodeGroup,
+		arg.RecipientUserID,
+		arg.TrackingID,
+		arg.SeasonNumber,
+		arg.Cutoff,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var episode_id pgtype.UUID
+		if err := rows.Scan(&episode_id); err != nil {
+			return nil, err
+		}
+		items = append(items, episode_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

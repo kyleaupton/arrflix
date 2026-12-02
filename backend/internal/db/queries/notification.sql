@@ -223,3 +223,49 @@ RETURNING *;
 -- name: ListPreferences :many
 SELECT * FROM notification_preference
 WHERE user_id = sqlc.arg(user_id);
+
+-- AddPendingEpisode files a back-catalogue episode into its recipient's pending
+-- group for (tracking, season). added_at comes from the caller's clock; a repeat
+-- for the same episode refreshes it rather than duplicating the row.
+-- name: AddPendingEpisode :exec
+INSERT INTO notification_episode_pending (
+  recipient_user_id, tracking_id, season_number, episode_id, added_at
+)
+VALUES (
+  sqlc.arg(recipient_user_id),
+  sqlc.arg(tracking_id),
+  sqlc.arg(season_number),
+  sqlc.arg(episode_id),
+  sqlc.arg(added_at)
+)
+ON CONFLICT (recipient_user_id, episode_id)
+DO UPDATE SET tracking_id = EXCLUDED.tracking_id,
+              season_number = EXCLUDED.season_number,
+              added_at = EXCLUDED.added_at;
+
+-- ListDuePendingEpisodeGroups returns every pending group whose newest episode
+-- was added at or before the cutoff: nothing has joined it for the whole quiet
+-- window, so it is ready to announce.
+-- name: ListDuePendingEpisodeGroups :many
+SELECT recipient_user_id, tracking_id, season_number
+FROM notification_episode_pending
+GROUP BY recipient_user_id, tracking_id, season_number
+HAVING max(added_at) <= sqlc.arg(cutoff)::timestamptz;
+
+-- TakePendingEpisodeGroup deletes one group's rows and returns their episode
+-- ids, but only while the group is still due (no row newer than the cutoff). A
+-- group an episode joined since it was listed, or one another flusher already
+-- took, returns no rows.
+-- name: TakePendingEpisodeGroup :many
+DELETE FROM notification_episode_pending p
+WHERE p.recipient_user_id = sqlc.arg(recipient_user_id)
+  AND p.tracking_id = sqlc.arg(tracking_id)
+  AND p.season_number = sqlc.arg(season_number)
+  AND NOT EXISTS (
+    SELECT 1 FROM notification_episode_pending n
+    WHERE n.recipient_user_id = p.recipient_user_id
+      AND n.tracking_id = p.tracking_id
+      AND n.season_number = p.season_number
+      AND n.added_at > sqlc.arg(cutoff)::timestamptz
+  )
+RETURNING p.episode_id;
