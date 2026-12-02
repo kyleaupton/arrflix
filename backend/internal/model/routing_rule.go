@@ -22,8 +22,8 @@ import (
 // nulled by the database when its target is deleted (ON DELETE SET NULL).
 // Either way the rule still matches, contributes nothing for that slot, and
 // the slot falls back to the configured default at dispatch. SaveTo is the
-// one slot that isn't a reference: it's a folder path, and its default may be
-// unset (no save path is sent and the downloader decides).
+// one slot that isn't a reference: it's a folder path, and it has no default
+// (when no rule sets it, no save path is sent and the downloader decides).
 type RoutingRule struct {
 	ID             uuid.UUID       `json:"id"`
 	Name           string          `json:"name"`

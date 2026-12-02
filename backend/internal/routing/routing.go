@@ -22,8 +22,8 @@ type ActionSet struct {
 	LibraryID      *uuid.UUID `json:"libraryId,omitempty"`
 	NameTemplateID *uuid.UUID `json:"nameTemplateId,omitempty"`
 	// SaveTo is the save location as Arrflix sees it. Unlike the other slots it
-	// may stay unset after the default fills in: then no save path is sent and
-	// the downloader's own default applies.
+	// has no default: when no rule sets it, no save path is sent and the
+	// downloader's own setting applies.
 	SaveTo *string `json:"saveTo,omitempty"`
 }
 
@@ -72,7 +72,6 @@ type Fallbacks struct {
 	Downloader   bool `json:"downloader"`
 	Library      bool `json:"library"`
 	NameTemplate bool `json:"nameTemplate"`
-	SaveTo       bool `json:"saveTo"`
 }
 
 // Evaluation is routing's dispatch record, built from the neutral rules
@@ -157,7 +156,6 @@ func Dispatch(reg *rules.Registry, rs []Rule, s model.Subject) (ActionSet, Evalu
 		Downloader:   final.DownloaderID == nil,
 		Library:      final.LibraryID == nil,
 		NameTemplate: final.NameTemplateID == nil,
-		SaveTo:       final.SaveTo == nil,
 	}
 	return final, eval
 }

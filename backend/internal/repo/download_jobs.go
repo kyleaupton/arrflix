@@ -67,7 +67,7 @@ type CreateDownloadJobParams struct {
 	LibraryID      uuid.UUID
 	NameTemplateID uuid.UUID
 	// SavePath is where the downloader is told to save, in its own frame. Nil
-	// sends no save path and the downloader's default applies.
+	// sends no save path and the downloader's own setting applies.
 	SavePath *string
 }
 

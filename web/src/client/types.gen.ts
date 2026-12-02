@@ -783,7 +783,6 @@ export type Fallbacks = {
     downloader: boolean;
     library: boolean;
     nameTemplate: boolean;
-    saveTo: boolean;
 };
 
 export type Feed = {
@@ -2114,17 +2113,6 @@ export type Role = {
     description: string | null;
     id: string;
     name: string;
-};
-
-export type RoutingDefaultsBody = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    /**
-     * Default save folder as Arrflix sees it, used when no rule sets one. Empty: the downloader decides
-     */
-    saveTo?: string;
 };
 
 export type RoutingEvaluateBody = {
@@ -3894,13 +3882,6 @@ export type RequestsDenyInputBodyWritable = {
      * Why the request was declined; shown to the requester. Must not be blank.
      */
     reason: string;
-};
-
-export type RoutingDefaultsBodyWritable = {
-    /**
-     * Default save folder as Arrflix sees it, used when no rule sets one. Empty: the downloader decides
-     */
-    saveTo?: string;
 };
 
 export type RoutingEvaluateBodyWritable = {
@@ -8650,68 +8631,6 @@ export type RolesListResponses = {
 };
 
 export type RolesListResponse = RolesListResponses[keyof RolesListResponses];
-
-export type RoutingGetDefaultsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/routing/defaults';
-};
-
-export type RoutingGetDefaultsErrors = {
-    /**
-     * Error
-     */
-    default: ProblemDetails;
-};
-
-export type RoutingGetDefaultsError = RoutingGetDefaultsErrors[keyof RoutingGetDefaultsErrors];
-
-export type RoutingGetDefaultsResponses = {
-    /**
-     * OK
-     */
-    200: RoutingDefaultsBody;
-};
-
-export type RoutingGetDefaultsResponse = RoutingGetDefaultsResponses[keyof RoutingGetDefaultsResponses];
-
-export type RoutingUpdateDefaultsData = {
-    body: RoutingDefaultsBodyWritable;
-    path?: never;
-    query?: never;
-    url: '/api/v1/routing/defaults';
-};
-
-export type RoutingUpdateDefaultsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unprocessable Entity
-     */
-    422: ProblemDetails;
-    /**
-     * Internal Server Error
-     */
-    500: ProblemDetails;
-};
-
-export type RoutingUpdateDefaultsError = RoutingUpdateDefaultsErrors[keyof RoutingUpdateDefaultsErrors];
-
-export type RoutingUpdateDefaultsResponses = {
-    /**
-     * OK
-     */
-    200: RoutingDefaultsBody;
-};
-
-export type RoutingUpdateDefaultsResponse = RoutingUpdateDefaultsResponses[keyof RoutingUpdateDefaultsResponses];
 
 export type RoutingEvaluateData = {
     body: RoutingEvaluateBodyWritable;

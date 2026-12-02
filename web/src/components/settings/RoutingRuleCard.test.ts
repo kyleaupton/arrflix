@@ -28,7 +28,7 @@ test("REQ-PATH-002: the rule editor shows the rule's save location with its hint
   const input = await openEditor()
   expect(input).toHaveValue('/data/torrents/4k')
   expect(input).toHaveAccessibleDescription(
-    "Folder as Arrflix sees it. Leave empty to use the downloader's default.",
+    'Folder as Arrflix sees it. Leave empty to let the downloader decide.',
   )
 })
 

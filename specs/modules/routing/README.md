@@ -16,14 +16,14 @@ It does **not** decide which release to grab — that's [quality profiles](../qu
 - Implemented as an ordered list of **rules**. Each rule has **conditions** (a [rule-substrate](../../patterns/rules/README.md) tree over the shared Subject) and **actions** (downloader, library, name template, save location, future tags / categories / post-import hooks). First matching rule wins, unless an explicit `continue` action chains.
 - Rules evaluate the **[Subject](../../patterns/rules/README.md#the-subject) at the `grab` moment**: the picked release + matched media, plus (unassembled) the want's intent facts (`want.trigger`, `want.requesters`, `want.tier`) and (reserved) the quality decision (`decision.*`). `mediainfo.*` is `import`-phase and therefore indeterminate here — routing never sees it.
 - Every evaluation is designed to write an audit row per the [decision-artifact pattern](../../patterns/audit/README.md) — one row per `download_job`, capturing the firing rule and its action set (unbuilt).
-- Any slot no rule fills falls back to the configured default (downloader, library, name template, save location), so an empty rule list still dispatches every grab. The save-location default is unset out of the box, and unset is valid: no save path is sent and the downloader decides.
+- Any slot no rule fills falls back to the configured default (downloader, library, name template), so an empty rule list still dispatches every grab. The save location is optional with no default: when no rule sets it, no save path is sent and the downloader's own setting applies.
 - There is no `stop_processing` action: gating belongs to quality profiles, not routing. The action set is exactly `{downloader, library, name_template, save_to, continue}`.
 
 ## What routing is, and isn't
 
 Routing is **deterministic dispatch**. Given a release object and the system's configuration, it produces one of:
 
-- `{downloader, library, name_template, save_to}` — the action set the caller applies. The pure `routing.Dispatch` may leave slots unset (no rule matched, or a matched rule's target was deleted); `RoutingService.Dispatch` fills each unset slot from the configured default (the `torrent` default downloader; the per-media-type default library and name template; the save-to default) and records which slots fell back. A missing downloader, library or name-template default surfaces as an error; an unset save-to default leaves `save_to` unset, which sends no save path.
+- `{downloader, library, name_template, save_to}` — the action set the caller applies. The pure `routing.Dispatch` may leave slots unset (no rule matched, or a matched rule's target was deleted); `RoutingService.Dispatch` fills each unset slot from the configured default (the `torrent` default downloader; the per-media-type default library and name template) and records which slots fell back. A missing default surfaces as an error. `save_to` has no default: when no rule sets it, it stays unset and no save path is sent.
 
 Routing is **not**:
 
@@ -88,10 +88,10 @@ The action set:
 | `downloader`    | ID of a configured downloader connection; unset → the `torrent` default downloader      |
 | `library`       | ID of a configured library root; unset → the media type's default library               |
 | `name_template` | ID of a configured name template; unset → the media type's default template             |
-| `save_to`       | Folder as Arrflix sees it, where the downloader saves; unset → the save-to default, which may itself be unset (no save path is sent, the downloader's own default applies). See below. |
+| `save_to`       | Folder as Arrflix sees it, where the downloader saves; optional with no default; unset → no save path is sent and the downloader's own setting applies. See below. |
 | `continue`      | If true, don't stop; merge this action set with the next match                          |
 
-**Save to.** `save_to` must be an absolute path to an existing directory when a rule or the default is saved (else a 422 on `saveTo`). At grab time it is translated into the chosen downloader's frame through the [path resolver](../path-mapping/README.md#the-four-boundaries) (boundary 2; a path inside no volume is sent unchanged), sent as `AddRequest.SavePath`, and recorded on the download job's `save_path`. A folder that no longer exists at grab fails the grab with a retryable error naming it; the save path is never silently dropped. The default lives in `app_setting` (`routing.save_to_default`), read and written at `/api/v1/routing/defaults`. Dry-run reports the resolved `saveTo` and, when a volume alias applies, the downloader-frame `downloaderSavePath`.
+**Save to.** `save_to` must be an absolute path to an existing directory when a rule is saved (else a 422 on `saveTo`). At grab time it is translated into the chosen downloader's frame through the [path resolver](../path-mapping/README.md#the-four-boundaries) (boundary 2; a path inside no volume is sent unchanged), sent as `AddRequest.SavePath`, and recorded on the download job's `save_path`. A folder that no longer exists at grab fails the grab with a retryable error naming it; the save path is never silently dropped. Dry-run reports the resolved `saveTo` and, when a volume alias applies, the downloader-frame `downloaderSavePath`.
 
 Reserved for future expansion:
 

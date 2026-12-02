@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -76,7 +77,7 @@ func evaluateTitle(t *testing.T, app *testapp.App, title string) routing.Evaluat
 // Arrflix base is <root>/torrents and whose alias for the downloader is
 // /downloads, the download job records and the downloader receives
 // /downloads/4k. With no volume the Arrflix path is sent unchanged. With no
-// rule and an unset default, no save path is sent at all.
+// rule setting saveTo, no save path is sent at all.
 func TestReqPath002_GrabSendsRoutedSavePathInDownloaderFrame(t *testing.T) {
 	t.Parallel()
 
@@ -88,7 +89,7 @@ func TestReqPath002_GrabSendsRoutedSavePathInDownloaderFrame(t *testing.T) {
 	}{
 		{"volume alias translates the path", true, true, func(string) string { return "/downloads/4k" }},
 		{"no volume sends the path unchanged", true, false, func(root string) string { return filepath.Join(root, "torrents", "4k") }},
-		{"no rule and unset default sends nothing", false, false, func(string) string { return "" }},
+		{"no rule setting saveTo sends nothing", false, false, func(string) string { return "" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,71 +136,63 @@ func TestReqPath002_GrabSendsRoutedSavePathInDownloaderFrame(t *testing.T) {
 	}
 }
 
-// TestRouting_SaveToDefault asserts the save-to default fills the slot when no
-// rule sets it, a rule overrides it, dry-run reports which one applied plus
-// the downloader-frame path, and clearing the default unsets the slot.
-func TestRouting_SaveToDefault(t *testing.T) {
+// TestRouting_SaveToFilledThroughContinue asserts a later rule fills saveTo
+// when an earlier matching rule leaves it unset and continues, dry-run reports
+// the downloader-frame path, and with no rule setting saveTo the slot stays
+// unset (no save path is sent) rather than falling back to a default.
+func TestRouting_SaveToFilledThroughContinue(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	app := testapp.New(t, pool)
 	dl, _, _ := seedDefaults(t, app)
 
 	root := t.TempDir()
-	defaultDir := mkdir(t, filepath.Join(root, "torrents", "default"))
 	ruleDir := mkdir(t, filepath.Join(root, "torrents", "4k"))
 
-	// Out of the box the default is unset and nothing is sent.
-	var defaults map[string]any
-	app.GET(t, "/api/v1/routing/defaults", &defaults, http.StatusOK)
-	if _, ok := defaults["saveTo"]; ok {
-		t.Errorf("fresh defaults = %v, want no saveTo", defaults)
-	}
-	eval := evaluateTitle(t, app, "Dune.2021.1080p.BluRay.x264-GRP")
-	if eval.Final.SaveTo != nil || !eval.FellBack.SaveTo {
-		t.Errorf("unset default: Final.SaveTo = %v, FellBack.SaveTo = %v; want nil, true", eval.Final.SaveTo, eval.FellBack.SaveTo)
-	}
-
-	app.PUT(t, "/api/v1/routing/defaults", map[string]any{"saveTo": defaultDir + "/"}, &defaults, http.StatusOK)
-	if defaults["saveTo"] != defaultDir {
-		t.Errorf("saved default = %v, want cleaned %q", defaults["saveTo"], defaultDir)
-	}
-	app.GET(t, "/api/v1/routing/defaults", &defaults, http.StatusOK)
-	if defaults["saveTo"] != defaultDir {
-		t.Errorf("read-back default = %v, want %q", defaults["saveTo"], defaultDir)
-	}
-
+	// A first 2160p rule sets nothing but continues; the later one sets saveTo.
+	first := makeRoutingRuleBody("4K first", resolutionCondition("2160p"))
+	first["continue"] = true
+	app.POST(t, "/api/v1/routing/rules", first, nil, http.StatusCreated)
 	createSaveToRule(t, app, ruleDir)
 
-	// No rule matches 1080p: the default fills the slot.
-	eval = evaluateTitle(t, app, "Dune.2021.1080p.BluRay.x264-GRP")
-	if eval.Final.SaveTo == nil || *eval.Final.SaveTo != defaultDir || !eval.FellBack.SaveTo {
-		t.Errorf("1080p: Final.SaveTo = %v, FellBack.SaveTo = %v; want %q from the default", eval.Final.SaveTo, eval.FellBack.SaveTo, defaultDir)
+	eval := evaluateTitle(t, app, "Dune.2021.2160p.BluRay.REMUX-FraMeSToR")
+	if eval.Final.SaveTo == nil || *eval.Final.SaveTo != ruleDir {
+		t.Errorf("2160p: Final.SaveTo = %v, want %q from the later rule", eval.Final.SaveTo, ruleDir)
+	}
+	if len(eval.Fired) != 2 {
+		t.Errorf("Fired = %v, want both rules", eval.Fired)
 	}
 	if eval.DownloaderSavePath != "" {
 		t.Errorf("no volume: DownloaderSavePath = %q, want empty", eval.DownloaderSavePath)
 	}
 
-	// The 2160p rule overrides the default; a volume shows the translated path.
 	app.POST(t, "/api/v1/volumes", volumeBody("torrents", filepath.Join(root, "torrents"),
 		aliasBody(dl.ID, "/downloads")), nil, http.StatusCreated)
 	eval = evaluateTitle(t, app, "Dune.2021.2160p.BluRay.REMUX-FraMeSToR")
-	if eval.Final.SaveTo == nil || *eval.Final.SaveTo != ruleDir || eval.FellBack.SaveTo {
-		t.Errorf("2160p: Final.SaveTo = %v, FellBack.SaveTo = %v; want %q from the rule", eval.Final.SaveTo, eval.FellBack.SaveTo, ruleDir)
-	}
 	if eval.DownloaderSavePath != "/downloads/4k" {
 		t.Errorf("DownloaderSavePath = %q, want /downloads/4k", eval.DownloaderSavePath)
 	}
 
-	// Clearing the default unsets it again.
-	app.PUT(t, "/api/v1/routing/defaults", map[string]any{"saveTo": ""}, &defaults, http.StatusOK)
+	// No rule matches 1080p: saveTo stays unset and nothing is sent.
 	eval = evaluateTitle(t, app, "Dune.2021.1080p.BluRay.x264-GRP")
 	if eval.Final.SaveTo != nil {
-		t.Errorf("cleared default: Final.SaveTo = %q, want nil", *eval.Final.SaveTo)
+		t.Errorf("1080p: Final.SaveTo = %q, want unset", *eval.Final.SaveTo)
+	}
+	if eval.DownloaderSavePath != "" {
+		t.Errorf("1080p: DownloaderSavePath = %q, want empty", eval.DownloaderSavePath)
+	}
+	routingSvc := service.NewRoutingService(app.Repo)
+	savePath, err := routingSvc.SavePath(context.Background(), eval.Final)
+	if err != nil {
+		t.Fatalf("SavePath: %v", err)
+	}
+	if savePath != nil {
+		t.Errorf("SavePath = %q, want none sent", *savePath)
 	}
 }
 
 // TestRouting_SaveToValidation asserts a relative or missing saveTo is a 422
-// on that field, for a rule (create and update) and for the default.
+// on that field, for a rule on create and on update.
 func TestRouting_SaveToValidation(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
@@ -216,10 +209,6 @@ func TestRouting_SaveToValidation(t *testing.T) {
 		body["saveTo"] = bad
 		var pd apperrors.ProblemDetails
 		app.POST(t, "/api/v1/routing/rules", body, &pd, http.StatusUnprocessableEntity)
-		findFieldError(t, pd, "body.saveTo")
-
-		pd = apperrors.ProblemDetails{}
-		app.PUT(t, "/api/v1/routing/defaults", map[string]any{"saveTo": bad}, &pd, http.StatusUnprocessableEntity)
 		findFieldError(t, pd, "body.saveTo")
 	}
 
@@ -296,8 +285,14 @@ func TestRouting_SaveToDeletedFailsManualGrabVisibly(t *testing.T) {
 
 	routingSvc := service.NewRoutingService(r)
 	saveTo := mkdir(t, filepath.Join(t.TempDir(), "movies"))
-	if _, err := routingSvc.SetDefaults(ctx, service.RoutingDefaults{SaveTo: &saveTo}); err != nil {
-		t.Fatalf("set routing defaults: %v", err)
+	conditions, err := json.Marshal(resolutionCondition("1080p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routingSvc.Create(ctx, service.RoutingRuleInput{
+		Name: "1080p save location", Enabled: true, Conditions: conditions, SaveTo: &saveTo,
+	}); err != nil {
+		t.Fatalf("create routing rule: %v", err)
 	}
 	if err := os.Remove(saveTo); err != nil {
 		t.Fatal(err)
@@ -317,7 +312,7 @@ func TestRouting_SaveToDeletedFailsManualGrabVisibly(t *testing.T) {
 	}
 
 	canned := cannedResult()
-	_, _, err := svc.EnqueueCandidate(ctx, 603, canned.IndexerID, canned.GUID)
+	_, _, err = svc.EnqueueCandidate(ctx, 603, canned.IndexerID, canned.GUID)
 	if err == nil {
 		t.Fatal("EnqueueCandidate succeeded, want a grab failure")
 	}
@@ -326,5 +321,53 @@ func TestRouting_SaveToDeletedFailsManualGrabVisibly(t *testing.T) {
 	}
 	if pd := apperrors.ToProblem(err); !strings.Contains(pd.Detail, saveTo) {
 		t.Errorf("wire detail %q does not name the save location %q", pd.Detail, saveTo)
+	}
+}
+
+// TestRouting_SaveToProposalApproveHandsPathToJob asserts a proposal created
+// under a rule that sets saveTo records the save path, and approving it hands
+// that same path to the download job.
+func TestRouting_SaveToProposalApproveHandsPathToJob(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	r := repo.New(pool)
+	ctx := context.Background()
+
+	seeded := seedProposeMovieWant(t, ctx, r)
+	saveTo := mkdir(t, filepath.Join(t.TempDir(), "movies"))
+	conditions, err := json.Marshal(resolutionCondition("1080p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.NewRoutingService(r).Create(ctx, service.RoutingRuleInput{
+		Name: "1080p save location", Enabled: true, Conditions: conditions, SaveTo: &saveTo,
+	}); err != nil {
+		t.Fatalf("create routing rule: %v", err)
+	}
+
+	want := claimWant(t, ctx, r, seeded.want.ID)
+	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
+	if _, outcome, err := acq.ProcessWant(ctx, want); err != nil {
+		t.Fatalf("ProcessWant: %v", err)
+	} else if outcome != service.OutcomeProposed {
+		t.Fatalf("ProcessWant outcome = %v, want proposed", outcome)
+	}
+	open, err := r.ListProposalsForTracking(ctx, seeded.trackingID)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("proposals = %v, %v; want one", open, err)
+	}
+	if open[0].SavePath == nil || *open[0].SavePath != saveTo {
+		t.Fatalf("proposal SavePath = %v, want %q", open[0].SavePath, saveTo)
+	}
+
+	if _, err := proposals.Approve(ctx, open[0].ID); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	jobs, err := r.ListDownloadJobsByMediaItem(ctx, seeded.mediaItemID)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs = %v, %v; want one", jobs, err)
+	}
+	if jobs[0].SavePath == nil || *jobs[0].SavePath != saveTo {
+		t.Errorf("job SavePath = %v, want %q", jobs[0].SavePath, saveTo)
 	}
 }

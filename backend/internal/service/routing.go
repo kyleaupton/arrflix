@@ -45,18 +45,6 @@ type RoutingRuleInput struct {
 	Continue       bool
 }
 
-// RoutingDefaults are the routing defaults that aren't a flag on the target
-// entity (the default downloader, library and name template are). SaveTo nil
-// means no save path is sent and the downloader decides.
-type RoutingDefaults struct {
-	SaveTo *string
-}
-
-// saveToDefaultKey is the app_setting row holding the save-to default. It is
-// deliberately not in the settings Registry: it's written only through
-// SetDefaults, which validates the path. An absent row or empty text is unset.
-const saveToDefaultKey = "routing.save_to_default"
-
 func (s *RoutingService) List(ctx context.Context) ([]model.RoutingRule, error) {
 	return s.repo.ListRoutingRules(ctx)
 }
@@ -138,57 +126,6 @@ func (s *RoutingService) Reorder(ctx context.Context, ids []uuid.UUID) ([]model.
 		return nil, err
 	}
 	return s.repo.ListRoutingRules(ctx)
-}
-
-// GetDefaults returns the stored routing defaults.
-func (s *RoutingService) GetDefaults(ctx context.Context) (RoutingDefaults, error) {
-	saveTo, err := s.saveToDefault(ctx)
-	if err != nil {
-		return RoutingDefaults{}, err
-	}
-	return RoutingDefaults{SaveTo: saveTo}, nil
-}
-
-// SetDefaults validates and stores the routing defaults. An empty SaveTo
-// clears the default.
-func (s *RoutingService) SetDefaults(ctx context.Context, in RoutingDefaults) (RoutingDefaults, error) {
-	saveTo, problem := validateSaveTo(in.SaveTo)
-	if problem != "" {
-		return RoutingDefaults{}, apperrors.Validation("invalid routing defaults",
-			apperrors.Field("body.saveTo", problem)).Op("RoutingService.SetDefaults")
-	}
-	stored := ""
-	if saveTo != nil {
-		stored = *saveTo
-	}
-	b, err := json.Marshal(stored)
-	if err != nil {
-		return RoutingDefaults{}, apperrors.Internalf("marshal save-to default: %v", err).Op("RoutingService.SetDefaults")
-	}
-	if err := s.repo.Upsert(ctx, saveToDefaultKey, string(SettingText), b); err != nil {
-		return RoutingDefaults{}, err
-	}
-	return RoutingDefaults{SaveTo: saveTo}, nil
-}
-
-func (s *RoutingService) saveToDefault(ctx context.Context) (*string, error) {
-	row, err := s.repo.Get(ctx, saveToDefaultKey)
-	if apperrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var v string
-	if err := json.Unmarshal(row.ValueJSON, &v); err != nil {
-		return nil, apperrors.Internalf("setting %q is not text: %v", saveToDefaultKey, err).
-			Op("RoutingService.saveToDefault").
-			NotRetryable()
-	}
-	if v == "" {
-		return nil, nil
-	}
-	return &v, nil
 }
 
 // validateSaveTo checks a save-to path at save time. Empty or nil is unset
@@ -287,10 +224,11 @@ func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput,
 }
 
 // Dispatch evaluates the rule list against the subject at grab and returns
-// the action set with every slot resolved — slots no rule filled fall back to
-// the configured defaults. The Evaluation is routing's dispatch record (the
-// returned Final reflects the post-fallback set; FellBack says which slots
-// came from defaults).
+// the action set with the downloader, library and name template resolved —
+// those slots no rule filled fall back to the configured defaults. SaveTo has
+// no default: when no rule sets it, it stays nil. The Evaluation is routing's
+// dispatch record (the returned Final reflects the post-fallback set; FellBack
+// says which slots came from defaults).
 func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (routing.ActionSet, routing.Evaluation, error) {
 	rows, err := s.repo.ListRoutingRules(ctx)
 	if err != nil {
@@ -367,16 +305,6 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 		final.NameTemplateID = &id
 	}
 
-	// An unset save-to default is valid: the slot stays nil and the downloader
-	// decides where to save.
-	if final.SaveTo == nil {
-		saveTo, err := s.saveToDefault(ctx)
-		if err != nil {
-			return final, eval, err
-		}
-		final.SaveTo = saveTo
-	}
-
 	eval.Final = final
 	if final.SaveTo != nil {
 		translated, err := s.toDownloaderFrame(ctx, *final.DownloaderID, *final.SaveTo)
@@ -401,7 +329,7 @@ func (s *RoutingService) SavePath(ctx context.Context, actions routing.ActionSet
 	}
 	saveTo := *actions.SaveTo
 	if !isAccessibleDir(saveTo) {
-		return nil, apperrors.Internalf("routing save location %q is not an accessible directory; fix the routing rule or default", saveTo).
+		return nil, apperrors.Internalf("routing save location %q is not an accessible directory; fix the routing rule", saveTo).
 			Op("RoutingService.SavePath")
 	}
 	translated, err := s.toDownloaderFrame(ctx, *actions.DownloaderID, saveTo)

@@ -189,7 +189,7 @@ func (s *DownloadCandidatesService) PreviewCandidate(ctx context.Context, movieI
 // retryable Internal error, whose detail is hidden from the wire.
 func (s *DownloadCandidatesService) manualSavePath(ctx context.Context, actions routing.ActionSet, op string) (*string, error) {
 	if actions.SaveTo != nil && !isAccessibleDir(*actions.SaveTo) {
-		return nil, apperrors.Conflictf("routing save location %q is not an accessible directory; fix the routing rule or default", *actions.SaveTo).
+		return nil, apperrors.Conflictf("routing save location %q is not an accessible directory; fix the routing rule", *actions.SaveTo).
 			Op(op)
 	}
 	return s.routing.SavePath(ctx, actions)

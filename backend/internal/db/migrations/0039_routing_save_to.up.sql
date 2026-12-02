@@ -1,7 +1,7 @@
 -- save_to is routing's save-location action: a folder as Arrflix sees it,
 -- translated into the chosen downloader's frame at grab. NULL leaves the slot
--- to later rules and then the default (app_setting routing.save_to_default),
--- where unset means "send no save path".
+-- to later rules; with no rule setting it there is no default, so no save path
+-- is sent and the downloader's own setting applies.
 ALTER TABLE routing_rule
   ADD COLUMN IF NOT EXISTS save_to TEXT;
 

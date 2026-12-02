@@ -191,15 +191,42 @@ func TestDispatchSaveToSlot(t *testing.T) {
 		saveOnly.Continue = true
 		full := rule("full", 1, matchCond(), fullActions())
 
-		final, eval := Dispatch(reg, []Rule{saveOnly, full}, subject())
+		final, _ := Dispatch(reg, []Rule{saveOnly, full}, subject())
 		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
 			t.Errorf("SaveTo = %v, want the earlier match's /data/torrents/4k", final.SaveTo)
 		}
 		if final.LibraryID != full.Actions.LibraryID {
 			t.Errorf("LibraryID = %v, want the later match's", final.LibraryID)
 		}
-		if eval.FellBack.SaveTo {
-			t.Errorf("FellBack.SaveTo = true, want false (a rule set it)")
+	})
+
+	t.Run("a later rule fills an unset save location through continue", func(t *testing.T) {
+		t.Parallel()
+		libOnly := rule("lib-only", 0, matchCond(), ActionSet{LibraryID: uuidPtr()})
+		libOnly.Continue = true
+		actions := fullActions()
+		actions.SaveTo = strPtr("/data/torrents/4k")
+		later := rule("later", 1, matchCond(), actions)
+
+		final, _ := Dispatch(reg, []Rule{libOnly, later}, subject())
+		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
+			t.Errorf("SaveTo = %v, want the later match's /data/torrents/4k", final.SaveTo)
+		}
+	})
+
+	t.Run("the first matching rule's save location wins", func(t *testing.T) {
+		t.Parallel()
+		first := fullActions()
+		first.SaveTo = strPtr("/data/torrents/4k")
+		second := fullActions()
+		second.SaveTo = strPtr("/data/torrents/hd")
+
+		final, _ := Dispatch(reg, []Rule{
+			rule("first", 0, matchCond(), first),
+			rule("second", 1, matchCond(), second),
+		}, subject())
+		if final.SaveTo == nil || *final.SaveTo != "/data/torrents/4k" {
+			t.Errorf("SaveTo = %v, want the first match's /data/torrents/4k", final.SaveTo)
 		}
 	})
 
@@ -210,8 +237,8 @@ func TestDispatchSaveToSlot(t *testing.T) {
 		r := rule("no-save", 0, matchCond(), actions)
 
 		final, eval := Dispatch(reg, []Rule{r}, subject())
-		if final.SaveTo != nil || !eval.FellBack.SaveTo {
-			t.Errorf("SaveTo = %v, FellBack.SaveTo = %v; want nil, true", final.SaveTo, eval.FellBack.SaveTo)
+		if final.SaveTo != nil {
+			t.Errorf("SaveTo = %v, want unset", final.SaveTo)
 		}
 		if eval.Rules[0].Incomplete {
 			t.Errorf("rules[0] = %+v, want complete", eval.Rules[0])
@@ -232,7 +259,7 @@ func TestDispatchContinueWithNoLaterMatchFallsBack(t *testing.T) {
 	if final.LibraryID == nil || final.DownloaderID != nil || final.NameTemplateID != nil {
 		t.Errorf("final = %+v, want only LibraryID set", final)
 	}
-	want := Fallbacks{Downloader: true, NameTemplate: true, SaveTo: true}
+	want := Fallbacks{Downloader: true, NameTemplate: true}
 	if eval.FellBack != want {
 		t.Errorf("FellBack = %+v, want %+v", eval.FellBack, want)
 	}
@@ -250,7 +277,7 @@ func TestDispatchEmptyRuleList(t *testing.T) {
 	if len(eval.Rules) != 0 || len(eval.Fired) != 0 {
 		t.Errorf("eval = %+v, want empty rules/fired", eval)
 	}
-	want := Fallbacks{Downloader: true, Library: true, NameTemplate: true, SaveTo: true}
+	want := Fallbacks{Downloader: true, Library: true, NameTemplate: true}
 	if eval.FellBack != want {
 		t.Errorf("FellBack = %+v, want everything fell back", eval.FellBack)
 	}
@@ -269,7 +296,7 @@ func TestDispatchNoMatch(t *testing.T) {
 	if eval.Rules[0].Result != rules.False || eval.Rules[0].Fired {
 		t.Errorf("rules[0] = %+v, want False/not-fired", eval.Rules[0])
 	}
-	want := Fallbacks{Downloader: true, Library: true, NameTemplate: true, SaveTo: true}
+	want := Fallbacks{Downloader: true, Library: true, NameTemplate: true}
 	if eval.FellBack != want {
 		t.Errorf("FellBack = %+v, want everything fell back", eval.FellBack)
 	}

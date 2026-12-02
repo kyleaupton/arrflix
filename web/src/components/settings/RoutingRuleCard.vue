@@ -361,13 +361,13 @@ const handleDelete = async () => {
               @input="saveToError = null"
             />
             <p :id="`${saveToId}-hint`" class="text-xs text-muted-foreground">
-              Folder as Arrflix sees it. Leave empty to use the downloader's default.
+              Folder as Arrflix sees it. Leave empty to let the downloader decide.
             </p>
             <p v-if="saveToError" class="text-sm text-destructive">{{ saveToError }}</p>
           </div>
         </div>
         <p class="text-xs text-muted-foreground mt-2">
-          Unset actions fall back to the configured defaults.
+          Unset downloader, library and name template fall back to the configured defaults.
         </p>
       </div>
 
