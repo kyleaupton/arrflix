@@ -8,7 +8,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  read: [id: string]
+  open: [notification: InboxNotification]
 }>()
 
 // A resolved notification (e.g. a pending request someone has since decided) no
@@ -45,7 +45,7 @@ const when = computed(() => timeAgo(props.notification.createdAt))
     type="button"
     class="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
     :class="{ 'bg-primary/5': isUnread, 'opacity-60': isResolved }"
-    @click="emit('read', notification.id)"
+    @click="emit('open', notification)"
   >
     <!-- Poster thumbnail, or a neutral placeholder so text aligns across rows. -->
     <div

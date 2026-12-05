@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest'
-import { screen, within } from '@testing-library/vue'
+import { defineComponent, h } from 'vue'
+import { useRoute } from 'vue-router'
+import { HttpResponse } from 'msw'
+import { screen, waitFor, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
-import { handleNotificationsList, handleNotificationsUnreadCount } from '@/client/msw.gen'
+import {
+  handleNotificationsList,
+  handleNotificationsMarkRead,
+  handleNotificationsUnreadCount,
+} from '@/client/msw.gen'
 import type { InboxNotification } from '@/client/types.gen'
 import { server } from '@/test/server'
 import { renderWithApp } from '@/test/render'
@@ -76,4 +83,98 @@ test.each([
   await user.click(screen.getByRole('button', { name: 'Notifications' }))
   const row = (await screen.findByText('New request: Arrival')).closest('button')!
   expect(within(row).getByText(new RegExp(label))).toBeInTheDocument()
+})
+
+// The bell beside a readout of the router's current location, so a test can see
+// where a tap navigated.
+const BellWithLocation = defineComponent({
+  setup() {
+    const route = useRoute()
+    return () => [h(NotificationBell), h('output', { 'aria-label': 'Location' }, route.fullPath)]
+  },
+})
+
+function entry(overrides: Partial<InboxNotification>): InboxNotification {
+  return {
+    id: crypto.randomUUID(),
+    eventType: 'want.available',
+    title: 'Arrival is ready',
+    body: 'Arrival (2016) is ready to watch.',
+    payload: {},
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  }
+}
+
+test.each([
+  [
+    'a want.available movie entry opens the movie',
+    entry({ payload: { media: { title: 'Arrival', tmdbId: 329865, type: 'movie' } } }),
+    '/movie/329865',
+  ],
+  [
+    'an episode entry opens the series',
+    entry({
+      eventType: 'episode.available',
+      title: 'Severance S02E03 is ready',
+      payload: { media: { title: 'Severance', tmdbId: 95396, type: 'series' } },
+    }),
+    '/series/95396',
+  ],
+  [
+    'a season entry opens the series',
+    entry({
+      eventType: 'season.available',
+      title: 'Severance season 2 is ready',
+      payload: { media: { title: 'Severance', tmdbId: 95396, type: 'series' } },
+    }),
+    '/series/95396',
+  ],
+  [
+    'a request.pending entry opens the review queue',
+    pendingRequest({ payload: { media: { title: 'Arrival', tmdbId: 329865, type: 'movie' } } }),
+    '/requests?tab=queue',
+  ],
+])('tapping a bell entry marks it read and opens its target: %s', async (_, n, want) => {
+  const marked: string[] = []
+  server.use(
+    handleNotificationsUnreadCount({ body: { count: 1 } }),
+    handleNotificationsList({ body: [n] }),
+    handleNotificationsMarkRead(({ params }) => {
+      marked.push(params.id)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithApp(BellWithLocation)
+  useAuthStore().token = 'test-token'
+
+  await user.click(screen.getByRole('button', { name: 'Notifications' }))
+  await user.click((await screen.findByText(n.title)).closest('button')!)
+
+  await waitFor(() => expect(screen.getByLabelText('Location')).toHaveTextContent(want))
+  expect(screen.getByLabelText('Location').textContent).toBe(want)
+  await waitFor(() => expect(marked).toEqual([n.id]))
+  // The popover closes on the way out.
+  expect(screen.queryByText(n.title)).toBeNull()
+})
+
+test('tapping a resolved entry opens its target without marking it read', async () => {
+  server.use(
+    handleNotificationsUnreadCount({ body: { count: 0 } }),
+    handleNotificationsList({
+      body: [pendingRequest({ resolvedAt: new Date().toISOString(), resolution: 'approved' })],
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithApp(BellWithLocation)
+  useAuthStore().token = 'test-token'
+
+  await user.click(screen.getByRole('button', { name: 'Notifications' }))
+  await user.click((await screen.findByText('New request: Arrival')).closest('button')!)
+
+  // No mark-read handler is declared, so a mark-read call would fail the test.
+  await waitFor(() =>
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/requests?tab=queue'),
+  )
 })
