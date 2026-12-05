@@ -727,6 +727,11 @@ func (s *RequestService) mediaRefFor(ctx context.Context, req model.Request) (no
 // spawned request cascades into the tracking (below). Terminal states are
 // idempotent (already canceled) or a Conflict (already denied), and so is a
 // live request whose title is already available.
+//
+// The withdrawal is written as a compare-and-swap from the status checked here,
+// so a decision or spawn that lands in between is never overwritten: the
+// withdrawal then fails with a Conflict naming the request's new status (or
+// succeeds idempotently if a concurrent withdrawal got there first).
 func (s *RequestService) Cancel(ctx context.Context, userID, requestID uuid.UUID) (model.Request, error) {
 	const op = "RequestService.Cancel"
 
@@ -750,34 +755,57 @@ func (s *RequestService) Cancel(ctx context.Context, userID, requestID uuid.UUID
 		return req, nil // idempotent
 	case model.RequestDenied:
 		return model.Request{}, apperrors.Conflictf("request %s is already denied", requestID).Op(op)
+	case model.RequestSpawned:
+		return s.cancelSpawned(ctx, userID, req)
 	}
 
-	// Availability ends a request's life (REQ-CANCEL-008). Taking the title back
-	// out of the library is an operator action, not a withdrawal, so a request
-	// whose title is available is no longer the requester's to withdraw.
-	available, err := s.titles.Available(ctx, model.MediaType(req.Type), req.TmdbID)
+	// pending (nothing spawned) or the transient approved-without-tracking
+	// state: no download is in flight, so the title can't become available
+	// between this check and the write.
+	if err := s.refuseIfAvailable(ctx, s.repo, req); err != nil {
+		return model.Request{}, err
+	}
+	canceled, ok, err := s.repo.SetRequestCanceled(ctx, requestID, userID, []string{req.Status})
 	if err != nil {
 		return model.Request{}, err
 	}
-	if available {
-		return model.Request{}, apperrors.Conflictf("request %s can't be withdrawn: its title is already available", requestID).Op(op)
+	if !ok {
+		return lostWithdrawal(ctx, s.repo, requestID)
 	}
+	if req.Status == string(model.RequestPending) {
+		s.resolvePending(ctx, requestID)
+	}
+	return canceled, nil
+}
 
-	switch model.RequestStatus(req.Status) {
-	case model.RequestSpawned:
-		return s.cancelSpawned(ctx, userID, req)
-	default:
-		// pending (nothing spawned) or the transient approved-without-tracking
-		// state: just mark canceled.
-		canceled, err := s.repo.SetRequestCanceled(ctx, requestID, userID)
-		if err != nil {
-			return model.Request{}, err
-		}
-		if req.Status == string(model.RequestPending) {
-			s.resolvePending(ctx, requestID)
-		}
-		return canceled, nil
+// refuseIfAvailable is the Conflict for withdrawing a request whose title is
+// available. Availability ends a request's life (REQ-CANCEL-008): taking the
+// title back out of the library is an operator action, not a withdrawal, so a
+// request whose title is available is no longer the requester's to withdraw.
+func (s *RequestService) refuseIfAvailable(ctx context.Context, r *repo.Repository, req model.Request) error {
+	available, err := s.titles.AvailableIn(ctx, r, model.MediaType(req.Type), req.TmdbID)
+	if err != nil {
+		return err
 	}
+	if available {
+		return apperrors.Conflictf("request %s can't be withdrawn: its title is already available", req.ID).Op("RequestService.Cancel")
+	}
+	return nil
+}
+
+// lostWithdrawal settles a withdrawal whose compare-and-swap matched no row:
+// the request left the status Cancel checked before the write landed. A
+// concurrent withdrawal that won makes this one idempotent; anything else (a
+// decision, a spawn) stands and the withdrawal is a Conflict.
+func lostWithdrawal(ctx context.Context, r *repo.Repository, requestID uuid.UUID) (model.Request, error) {
+	current, err := r.GetRequest(ctx, requestID)
+	if err != nil {
+		return model.Request{}, err
+	}
+	if current.Status == string(model.RequestCanceled) {
+		return current, nil
+	}
+	return model.Request{}, apperrors.Conflictf("request %s can't be withdrawn: it is now %s", requestID, current.Status).Op("RequestService.Cancel")
 }
 
 // cancelSpawned withdraws a spawned request from its tracking. The requester
@@ -790,7 +818,9 @@ func (s *RequestService) Cancel(ctx context.Context, userID, requestID uuid.UUID
 //
 // The whole withdrawal is one transaction, opened by locking the tracking row:
 // a concurrent spawn onto the same tracking takes the same lock, so a requester
-// joining can't interleave with the last one leaving.
+// joining can't interleave with the last one leaving. The import worker takes
+// it too before recording a file, so the availability check below, read on the
+// transaction, sees an import either fully committed or not yet begun.
 func (s *RequestService) cancelSpawned(ctx context.Context, userID uuid.UUID, req model.Request) (model.Request, error) {
 	var canceled model.Request
 	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
@@ -799,10 +829,20 @@ func (s *RequestService) cancelSpawned(ctx context.Context, userID uuid.UUID, re
 				return err
 			}
 		}
+		if err := s.refuseIfAvailable(ctx, r, req); err != nil {
+			return err
+		}
 
+		var ok bool
 		var err error
-		canceled, err = r.SetRequestCanceled(ctx, req.ID, userID)
+		canceled, ok, err = r.SetRequestCanceled(ctx, req.ID, userID, []string{req.Status})
 		if err != nil {
+			return err
+		}
+		if !ok {
+			// Already withdrawn by a concurrent cancel, whose transaction did
+			// the cascade; otherwise a Conflict that rolls this one back.
+			canceled, err = lostWithdrawal(ctx, r, req.ID)
 			return err
 		}
 		if req.SpawnedTrackingID == nil {

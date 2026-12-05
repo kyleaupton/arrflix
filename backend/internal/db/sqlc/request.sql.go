@@ -347,18 +347,23 @@ SET status = 'canceled',
     decided_at = now(),
     updated_at = now()
 WHERE id = $2
+  AND status = ANY($3::text[])
 RETURNING id, requested_by, tmdb_id, type, tier, status, spawned_tracking_id, denied_reason, created_at, updated_at, scope_rule, decided_by, decided_at, decision_auto
 `
 
 type SetRequestCanceledParams struct {
-	DecidedBy pgtype.UUID `json:"decided_by"`
-	ID        pgtype.UUID `json:"id"`
+	DecidedBy    pgtype.UUID `json:"decided_by"`
+	ID           pgtype.UUID `json:"id"`
+	FromStatuses []string    `json:"from_statuses"`
 }
 
 // SetRequestCanceled records a withdrawal: decision_auto is left NULL (a cancel
-// is neither an auto nor a manual approve/deny decision).
+// is neither an auto nor a manual approve/deny decision). Like the decisions it
+// is a compare-and-swap, from the statuses the withdrawal checked: a request that
+// moved on in between (approved, denied, spawned) matches no row
+// (pgx.ErrNoRows), so the withdrawal can't overwrite it.
 func (q *Queries) SetRequestCanceled(ctx context.Context, arg SetRequestCanceledParams) (Request, error) {
-	row := q.db.QueryRow(ctx, setRequestCanceled, arg.DecidedBy, arg.ID)
+	row := q.db.QueryRow(ctx, setRequestCanceled, arg.DecidedBy, arg.ID, arg.FromStatuses)
 	var i Request
 	err := row.Scan(
 		&i.ID,
