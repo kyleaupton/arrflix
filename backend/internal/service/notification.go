@@ -236,10 +236,11 @@ func (s *NotificationService) MarkAllRead(ctx context.Context, userID uuid.UUID)
 	return s.repo.MarkAllInboxRead(ctx, userID)
 }
 
-// NotifyWantAvailable tells every requester of the want's tracking that it is
+// NotifyWantAvailable tells the requesters of the want's tracking that it is
 // ready. The import worker calls it when a want reaches its terminal
 // 'available' state (the file is on disk). A movie want enqueues want.available
-// to each requester. An episode want is classified per requester: an episode
+// to each requester. An episode want reaches only the requesters whose own
+// scope includes the episode, and is classified per requester: an episode
 // that aired after that requester asked for the series is announced on its own
 // at once (episode.available); any other is back catalogue and joins the
 // requester's pending group for its season, which FlushEpisodeGroups announces
@@ -276,8 +277,20 @@ func (s *NotificationService) NotifyWantAvailable(ctx context.Context, want mode
 	if err != nil {
 		return err
 	}
+	avail, err := s.repo.ListEpisodeAvailabilityForSeries(ctx, item.ID)
+	if err != nil {
+		return err
+	}
+	episodes := scopeEpisodes(avail)
 	now := s.now()
 	for _, req := range requesters {
+		rs, derr := decodeRequesterScope(req)
+		if derr != nil {
+			return derr.Op("NotificationService.NotifyWantAvailable")
+		}
+		if !scope.InScope(rs, episodes, now)[ep.ID] {
+			continue
+		}
 		if notifications.IsNewEpisode(ep.AirDate, req.CreatedAt) {
 			if err := s.Enqueue(ctx, episodeEvent(req.UserID, media, int(season.SeasonNumber), int(ep.EpisodeNumber), ep.Title)); err != nil {
 				return err
@@ -382,18 +395,9 @@ func (s *NotificationService) groupEvent(ctx context.Context, r *repo.Repository
 	if derr != nil {
 		return nil, false, derr.Op("NotificationService.FlushEpisodeGroups")
 	}
-	episodes := make([]scope.Episode, 0, len(avail))
+	episodes := scopeEpisodes(avail)
 	hasFile := make(map[uuid.UUID]bool, len(avail))
 	for _, ep := range avail {
-		if ep.Deprecated {
-			continue
-		}
-		episodes = append(episodes, scope.Episode{
-			ID:      ep.EpisodeID,
-			Season:  int(ep.SeasonNumber),
-			Number:  int(ep.EpisodeNumber),
-			AirDate: ep.AirDate,
-		})
 		hasFile[ep.EpisodeID] = ep.FileID != nil
 	}
 	inScope := scope.InScope(rs, episodes, now)
@@ -418,6 +422,24 @@ func (s *NotificationService) groupEvent(ctx context.Context, r *repo.Repository
 		ev.Count = seasonTotal
 	}
 	return ev, true, nil
+}
+
+// scopeEpisodes builds the scope resolver's input from a series' episodes,
+// leaving out deprecated ones.
+func scopeEpisodes(avail []model.SeriesEpisodeAvailability) []scope.Episode {
+	episodes := make([]scope.Episode, 0, len(avail))
+	for _, ep := range avail {
+		if ep.Deprecated {
+			continue
+		}
+		episodes = append(episodes, scope.Episode{
+			ID:      ep.EpisodeID,
+			Season:  int(ep.SeasonNumber),
+			Number:  int(ep.EpisodeNumber),
+			AirDate: ep.AirDate,
+		})
+	}
+	return episodes
 }
 
 // episodeEvent builds the single-episode notification.

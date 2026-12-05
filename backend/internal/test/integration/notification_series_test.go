@@ -119,10 +119,17 @@ func newSeriesNotif(t *testing.T, seasons map[int32]int, airDates map[string]tim
 // made requestedAgo before now.
 func (s *seriesNotif) requester(t *testing.T, name string, requestedAgo time.Duration) model.User {
 	t.Helper()
+	return s.scopedRequester(t, name, "all", requestedAgo)
+}
+
+// scopedRequester adds a user as a requester of the series under the given
+// scope rule, with their request made requestedAgo before now.
+func (s *seriesNotif) scopedRequester(t *testing.T, name, scopeRule string, requestedAgo time.Duration) model.User {
+	t.Helper()
 	ctx := context.Background()
 	u := newNotifUser(t, ctx, s.r, name+"@test.local")
 	if _, err := s.r.AddRequester(ctx, repo.AddRequesterParams{
-		TrackingID: s.tracking.ID, UserID: u.ID, Tier: "HD", ScopeRule: "all",
+		TrackingID: s.tracking.ID, UserID: u.ID, Tier: "HD", ScopeRule: scopeRule,
 	}); err != nil {
 		t.Fatalf("add requester %s: %v", name, err)
 	}
@@ -417,5 +424,66 @@ func TestNotification_PendingEpisodeGroupSurvivesRestart(t *testing.T) {
 	}
 	if len(inbox) != 1 || inbox[0].Title != "4 episodes of Severance Season 1 are ready" {
 		t.Fatalf("inbox after restart = %+v, want the one grouped notification", inbox)
+	}
+}
+
+// REQ-SERIES-009 — Back-catalogue episodes are grouped per recipient, and a
+// recipient is only a requester whose own scope includes the episode.
+//
+// Ana asked for future episodes only; Ben later asked for all of them, which
+// pulls in the back catalogue. A back-catalogue episode landing reaches Ben's
+// group and nothing of Ana's: no notification, no pending group.
+func TestReqSeries009_BackCatalogueReachesOnlyRequestersWhoseScopeIncludesIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newSeriesNotif(t, map[int32]int{1: 10}, nil)
+	ana := s.scopedRequester(t, "s009-scope-ana", "future_only", 30*24*time.Hour)
+	ben := s.scopedRequester(t, "s009-scope-ben", "all", 0)
+
+	s.land(t, "S01E03")
+
+	for _, u := range []model.User{ana, ben} {
+		if got := s.queued(t, u.ID, model.ChannelInApp); len(got) != 0 {
+			t.Fatalf("%s notifications right after a back-catalogue episode = %+v, want none before the group is sent", u.Username, got)
+		}
+	}
+	var anaPending int
+	if err := s.pool.QueryRow(ctx,
+		"SELECT count(*) FROM notification_episode_pending WHERE recipient_user_id = $1", ana.ID,
+	).Scan(&anaPending); err != nil {
+		t.Fatalf("count pending rows: %v", err)
+	}
+	if anaPending != 0 {
+		t.Fatalf("future-only requester has %d pending episode rows, want 0", anaPending)
+	}
+
+	s.now = s.now.Add(15 * time.Minute)
+	if n := s.flush(t); n != 1 {
+		t.Fatalf("flushed %d groups, want 1 (the all-episodes requester's)", n)
+	}
+	if got := s.queued(t, ben.ID, model.ChannelInApp); len(got) != 1 || got[0].title != "Severance S01E03 is ready" {
+		t.Fatalf("all-episodes requester notifications = %+v, want the grouped episode", got)
+	}
+	if got := s.queued(t, ana.ID, model.ChannelInApp); len(got) != 0 {
+		t.Fatalf("future-only requester notifications = %+v, want none", got)
+	}
+}
+
+// REQ-SERIES-010 — A newly-aired episode is notified at once to every requester
+// whose scope includes it, whatever the rest of their scope.
+func TestReqSeries010_NewEpisodeInEveryScopeReachesEachRequester(t *testing.T) {
+	t.Parallel()
+	aired := time.Now().AddDate(0, 0, -5)
+	s := newSeriesNotif(t, map[int32]int{1: 8}, map[string]time.Time{"S01E08": aired})
+	ana := s.scopedRequester(t, "s010-scope-ana", "future_only", 30*24*time.Hour)
+	ben := s.scopedRequester(t, "s010-scope-ben", "all", 30*24*time.Hour)
+
+	s.land(t, "S01E08")
+
+	want := rendered{eventType: "episode.available", title: "Severance S01E08 is ready", body: "Episode S01E08"}
+	for _, u := range []model.User{ana, ben} {
+		if got := s.queued(t, u.ID, model.ChannelInApp); len(got) != 1 || got[0] != want {
+			t.Fatalf("%s notifications = %+v, want [%+v]", u.Username, got, want)
+		}
 	}
 }
