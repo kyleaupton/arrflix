@@ -48,17 +48,21 @@ watch(
 // Layout-derived chrome — navbar opacity and content padding — is committed once
 // the outgoing page has been removed (on after-leave), so it flips in lockstep
 // with the incoming page rather than snapping to the new route's layout a frame
-// early. Two navigations never reach that hook and commit here instead: the
+// early. Three navigations never reach that hook and commit here instead: the
 // initial one, which has no outgoing page to leave (main.ts mounts before the
 // first navigation finalizes, so `route` is still START_LOCATION during setup
-// and the seed below reads empty meta), and pops, which have no transition to
-// stay in lockstep with.
+// and the seed below reads empty meta); one leaving a public page (login, the
+// Plex callback), whose page lives in a different <router-view>, so the
+// signed-in tree mounts fresh with nothing of its own to leave; and pops, which
+// have no transition to stay in lockstep with.
 const committedLayout = ref(route.meta.layout as string | undefined)
 const commitLayout = (layout: unknown) => {
   committedLayout.value = layout as string | undefined
 }
 router.afterEach((to, from) => {
-  if (from === START_LOCATION || isPopNavigation.value) commitLayout(to.meta.layout)
+  if (from === START_LOCATION || from.meta.public || isPopNavigation.value) {
+    commitLayout(to.meta.layout)
+  }
 })
 
 const navbarOpaque = computed(() => committedLayout.value !== 'immersive')
