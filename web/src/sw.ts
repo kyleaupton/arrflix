@@ -15,6 +15,7 @@ import {
 } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { clientsClaim } from 'workbox-core'
+import { notificationTarget } from './lib/notificationTarget'
 
 declare let self: ServiceWorkerGlobalScope & {
   // Injected by vite-plugin-pwa at build time (the precache manifest).
@@ -57,18 +58,6 @@ interface PushMessage {
   event?: string
 }
 
-// The app path a notification opens. The backend sends the event type and the
-// title's identity rather than a URL, so route shapes live here alongside the
-// router that defines them. Request-review events open the requests page (a
-// pending one, the review queue); anything else with media opens the title, and
-// anything without — a test send — opens the root.
-function pathFor(msg: PushMessage): string {
-  if (msg.event === 'request.pending') return '/requests?tab=queue'
-  if (msg.event === 'request.approved' || msg.event === 'request.denied') return '/requests'
-  if (!msg.media?.tmdbId) return '/'
-  return msg.media.type === 'series' ? `/series/${msg.media.tmdbId}` : `/movie/${msg.media.tmdbId}`
-}
-
 self.addEventListener('push', (event: PushEvent) => {
   if (!event.data) return
 
@@ -89,7 +78,7 @@ self.addEventListener('push', (event: PushEvent) => {
       // replaces its earlier self while unrelated titles stack. An absent tag
       // never collapses, which is the safe default for an unparsed payload.
       tag: msg.tag,
-      data: { url: pathFor(msg) },
+      data: { url: notificationTarget(msg.event, msg.media) },
     }),
   )
 })

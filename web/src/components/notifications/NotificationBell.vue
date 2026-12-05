@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Bell, BellOff, CheckCheck } from 'lucide-vue-next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNotifications } from '@/composables/useNotifications'
+import type { InboxNotification } from '@/client/types.gen'
+import { notificationTarget, type NotificationMedia } from '@/lib/notificationTarget'
 import NotificationItem from './NotificationItem.vue'
 
 // The list is only fetched while the bell is open (see useNotifications), so the
@@ -13,6 +16,17 @@ import NotificationItem from './NotificationItem.vue'
 const open = ref(false)
 const { unreadCount, notifications, isLoading, isError, markRead, markAllRead } =
   useNotifications(open)
+
+const router = useRouter()
+
+// A tap opens the same place the entry's push notification opens. The payload
+// is an opaque bag of template extras; the media ref is read defensively.
+function openNotification(n: InboxNotification) {
+  markRead(n.id)
+  const payload = n.payload as { media?: NotificationMedia } | null
+  open.value = false
+  void router.push(notificationTarget(n.eventType, payload?.media))
+}
 </script>
 
 <template>
@@ -84,7 +98,7 @@ const { unreadCount, notifications, isLoading, isError, markRead, markAllRead } 
             v-for="n in notifications"
             :key="n.id"
             :notification="n"
-            @read="markRead"
+            @open="openNotification"
           />
         </div>
       </ScrollArea>

@@ -83,10 +83,14 @@ func TestRequestEvents_Contract(t *testing.T) {
 }
 
 // TestRequestEvents_Render proves the spec copy on the text channels: the
-// pending title carries the year only when known, and the denial body is the
-// operator's reason.
+// pending title carries the year only when known, the denial body is the
+// operator's reason, and only the push for a pending request prompts a tap —
+// the bell entry outlives the decision, so it states who asked and no more.
 func TestRequestEvents_Render(t *testing.T) {
 	t.Parallel()
+	bodies := func(inApp, push string) map[model.NotificationChannel]string {
+		return map[model.NotificationChannel]string{model.ChannelInApp: inApp, model.ChannelPush: push}
+	}
 
 	r, err := NewRenderer()
 	if err != nil {
@@ -96,16 +100,16 @@ func TestRequestEvents_Render(t *testing.T) {
 		name      string
 		ev        Event
 		wantTitle string
-		wantBody  string
+		wantBody  map[model.NotificationChannel]string
 	}{
 		{"pending with year", RequestPending{Media: MediaRef{Title: "Dune", Year: 2021}, Requester: "alice"},
-			"New request: Dune (2021)", "From alice. Tap to review."},
+			"New request: Dune (2021)", bodies("From alice.", "From alice. Tap to review.")},
 		{"pending without year", RequestPending{Media: MediaRef{Title: "Dune"}, Requester: "alice"},
-			"New request: Dune", "From alice. Tap to review."},
+			"New request: Dune", bodies("From alice.", "From alice. Tap to review.")},
 		{"approved", RequestApproved{Media: MediaRef{Title: "Dune"}},
-			"Your request for Dune was approved", "We'll let you know when it's ready."},
+			"Your request for Dune was approved", bodies("We'll let you know when it's ready.", "We'll let you know when it's ready.")},
 		{"denied", RequestDenied{Media: MediaRef{Title: "Dune"}, Reason: "Already in 4K."},
-			"Your request for Dune was declined", "Already in 4K."},
+			"Your request for Dune was declined", bodies("Already in 4K.", "Already in 4K.")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -116,8 +120,8 @@ func TestRequestEvents_Render(t *testing.T) {
 				if err != nil {
 					t.Fatalf("render %s: %v", ch, err)
 				}
-				if title != c.wantTitle || body != c.wantBody {
-					t.Fatalf("%s = %q / %q, want %q / %q", ch, title, body, c.wantTitle, c.wantBody)
+				if title != c.wantTitle || body != c.wantBody[ch] {
+					t.Fatalf("%s = %q / %q, want %q / %q", ch, title, body, c.wantTitle, c.wantBody[ch])
 				}
 			}
 			if _, _, err := r.RenderEmail(c.ev.EventType(), payload); err != nil {
