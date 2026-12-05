@@ -2,15 +2,19 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { client } from '@/client/client.gen'
 import { authAcceptInvite, authLogin, authLogout, authMe, authPlexExchange } from '@/client/sdk.gen'
+import type { MeResponse } from '@/client/types.gen'
 import { problemMessage } from '@/lib/api'
 
 type Nullable<T> = T | null
+
+export type Perspective = MeResponse['perspective']
 
 interface AuthUser {
   sub?: string
   email?: string | null
   name?: string | null
   roles: string[]
+  perspective: Perspective
   permissions: string[]
 }
 
@@ -22,9 +26,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(token.value))
 
-  // The store is the one place that knows the permission-key grammar: /auth/me
-  // hands us the effective global allow-key list and everything else reads a
-  // named capability off it, never a role literal.
+  // What a screen shows and what a user can do are decided separately:
+  // - The perspective (operator or requester) comes from /auth/me, derived
+  //   server-side from the user's role. It picks the look of a screen both
+  //   audiences see, and grants nothing.
+  // - Every action, nav entry, route guard and query `enabled` flag reads a
+  //   named capability off the effective permission-key list.
+  // No component reads a role name. The store is the one place that knows the
+  // permission-key grammar.
+  const isOperatorPerspective = computed(() => user.value?.perspective === 'operator')
+
   const permissionSet = computed(() => new Set(user.value?.permissions ?? []))
   function can(key: string): boolean {
     return permissionSet.value.has(key)
@@ -84,6 +95,7 @@ export const useAuthStore = defineStore('auth', () => {
         email: res.data.email ?? null,
         name: res.data.name ?? null,
         roles: res.data.roles ?? [],
+        perspective: res.data.perspective,
         permissions: res.data.permissions ?? [],
       }
       return true
@@ -96,8 +108,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   /**
    * Set user state directly from bootstrap response data. Bootstrap carries
-   * only identity, so roles/permissions default empty here; callers that need
-   * them (capability gating, Add-vs-Request) follow with fetchMe to enrich.
+   * only identity, so roles/permissions default empty and the perspective to
+   * requester here; callers that need them (capability gating, Add-vs-Request,
+   * the operator look) follow with fetchMe to enrich.
    */
   function setUserFromBootstrap(u: {
     id: string
@@ -109,6 +122,7 @@ export const useAuthStore = defineStore('auth', () => {
       email: u.email,
       name: u.username,
       roles: [],
+      perspective: 'requester',
       permissions: [],
     }
   }
@@ -215,6 +229,8 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading,
     errorMessage,
     isAuthenticated,
+    // presentation
+    isOperatorPerspective,
     // capabilities
     can,
     canAutoApprove,

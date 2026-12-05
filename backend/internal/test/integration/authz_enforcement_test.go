@@ -23,6 +23,7 @@ import (
 type meWire struct {
 	Sub         string   `json:"sub"`
 	Roles       []string `json:"roles"`
+	Perspective string   `json:"perspective"`
 	Permissions []string `json:"permissions"`
 }
 
@@ -248,5 +249,30 @@ func TestAuthMe_EffectiveKeys(t *testing.T) {
 		if slices.Contains(reqMe.Permissions, absent) {
 			t.Errorf("requester /auth/me permissions should exclude %q; got %v", absent, reqMe.Permissions)
 		}
+	}
+}
+
+// REQ-ROLE-002 — any screen both audiences see renders for exactly two
+// perspectives, operator and requester, and the perspective comes from the
+// user's role rather than from individual permission keys. /auth/me carries it:
+// an admin is "operator", a requester is "requester".
+func TestReqRole002_AuthMeDerivesPerspectiveFromRole(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	app := testapp.New(t, pool)
+	ctx := context.Background()
+
+	_, requester := app.UserToken(t, ctx, "requester1", "requester")
+
+	var adminMe meWire
+	app.GET(t, "/api/v1/auth/me", &adminMe, http.StatusOK)
+	if adminMe.Perspective != "operator" {
+		t.Errorf("admin /auth/me perspective = %q, want %q", adminMe.Perspective, "operator")
+	}
+
+	var reqMe meWire
+	app.GETAs(t, requester, "/api/v1/auth/me", &reqMe, http.StatusOK)
+	if reqMe.Perspective != "requester" {
+		t.Errorf("requester /auth/me perspective = %q, want %q", reqMe.Perspective, "requester")
 	}
 }

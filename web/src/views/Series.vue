@@ -54,7 +54,7 @@
                 :tracking="tracking?.tracking ?? null"
                 :ongoing="hasOngoing"
               />
-              <AttentionCard v-if="auth.canManageJobs" :tmdb-id="id" type="series" />
+              <AttentionCard v-if="auth.isOperatorPerspective" :tmdb-id="id" type="series" />
               <NextEpisodeBanner v-if="data.nextEpisodeToAir" :episode="data.nextEpisodeToAir" />
               <div v-if="data.seasons?.length" class="space-y-4">
                 <h2 class="text-xl font-semibold">Seasons</h2>

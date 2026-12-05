@@ -28,3 +28,21 @@ const (
 func IsAssignableRole(name string) bool {
 	return name == RoleRequester || name == RoleAdmin
 }
+
+// The two looks a screen shared by both audiences can take. Perspective is
+// presentation only: every action is still enforced by permission key.
+const (
+	PerspectiveOperator  = "operator"
+	PerspectiveRequester = "requester"
+)
+
+// PerspectiveFor derives a user's perspective from their roles: an admin sees
+// the operator look, anyone else the requester look.
+func PerspectiveFor(roles []Role) string {
+	for _, r := range roles {
+		if r.Name == RoleAdmin {
+			return PerspectiveOperator
+		}
+	}
+	return PerspectiveRequester
+}

@@ -15,6 +15,7 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/http/middlewares"
 	"github.com/kyleaupton/arrflix/internal/logger"
+	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/plex"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
@@ -277,6 +278,7 @@ type MeResponse struct {
 	Email       *string  `json:"email,omitempty" doc:"Email from JWT claims"`
 	Name        *string  `json:"name,omitempty" doc:"Username from JWT claims"`
 	Roles       []string `json:"roles" doc:"Role names assigned to the user"`
+	Perspective string   `json:"perspective" enum:"operator,requester" doc:"Which look a screen shared by operators and requesters takes, derived from the user's role. Presentation only; actions are gated by permission keys."`
 	Permissions []string `json:"permissions" doc:"Effective global permission keys the user holds"`
 }
 
@@ -320,6 +322,7 @@ func (h *Auth) Me(ctx context.Context, _ *AuthMeInput) (*AuthMeOutput, error) {
 	for _, role := range user.Roles {
 		resp.Roles = append(resp.Roles, role.Name)
 	}
+	resp.Perspective = model.PerspectiveFor(user.Roles)
 
 	perms, err := h.svc.Authz.EffectiveKeys(ctx, userID)
 	if err != nil {

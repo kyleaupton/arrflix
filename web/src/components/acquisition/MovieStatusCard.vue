@@ -27,7 +27,7 @@ const headline = computed(() => headlineOf(state.value))
 // Once the movie is on disk the operator reads the Local Files table instead, so
 // their card would only repeat it. Requesters have no such table, so they keep a
 // plain confirmation that it landed.
-const hidden = computed(() => state.value === 'available' && auth.canViewJobs)
+const hidden = computed(() => state.value === 'available' && auth.isOperatorPerspective)
 
 const subline = computed(() => {
   switch (state.value) {
@@ -85,7 +85,7 @@ const downloadMeta = computed(() => {
   const p = progress.value
   if (!p) return ''
   const parts = [`${downloadPct.value}%`]
-  if (auth.canViewJobs) parts.push(formatSpeed(p.bytesPerSecond))
+  if (auth.isOperatorPerspective) parts.push(formatSpeed(p.bytesPerSecond))
   parts.push(formatEta(p.etaSeconds))
   return parts.filter(Boolean).join(' · ')
 })

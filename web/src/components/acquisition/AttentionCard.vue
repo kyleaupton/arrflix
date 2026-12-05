@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { formatBytes } from '@/lib/format'
 import { renderBinKey } from '@/composables/useQualityBins'
 import { problemMessage } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth'
 
 // What the tracking needs from an admin, in one place. Today that is release
 // suggestions (proposals parked by a 'propose'-mode segment); pending requests
@@ -28,6 +29,7 @@ const props = defineProps<{
 }>()
 
 const queryClient = useQueryClient()
+const auth = useAuthStore()
 
 // Match each page's own trackingByTmdb args exactly so this shares their cache
 // entry rather than issuing a second fetch: series keys on type, movie does not.
@@ -46,7 +48,7 @@ const trackingId = computed(() => tracking.value?.tracking?.id)
 const { data: proposals } = useQuery(
   computed(() => ({
     ...trackingProposalsOptions({ path: { id: trackingId.value! } }),
-    enabled: !!trackingId.value,
+    enabled: !!trackingId.value && auth.canManageJobs,
   })),
 )
 
@@ -108,7 +110,7 @@ const pending = computed(() => approve.isPending.value || decline.isPending.valu
             <span v-if="p.isPack"> covers {{ p.coveredEpisodeIds?.length ?? 0 }} episodes </span>
           </div>
         </div>
-        <div class="flex shrink-0 items-center gap-2">
+        <div v-if="auth.canManageJobs" class="flex shrink-0 items-center gap-2">
           <Button size="sm" :disabled="pending" @click="approve.mutate({ path: { id: p.id } })">
             <Check class="mr-1.5 size-4" />
             Approve
