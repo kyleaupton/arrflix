@@ -130,23 +130,25 @@ func (s *UsersService) Update(ctx context.Context, id uuid.UUID, email, username
 		revoked int64
 	)
 	err := s.withLastAdminGuard(ctx, "cannot deactivate the last active admin", "UsersService.Update", func(r *repo.Repository) error {
-		var err error
-		user, err = r.UpdateUser(ctx, repo.UpdateUserParams{
+		if _, err := r.UpdateUser(ctx, repo.UpdateUserParams{
 			ID:       id,
 			Email:    email,
 			Username: username,
 			IsActive: isActive,
-		})
-		if err != nil {
+		}); err != nil {
 			return err
 		}
 		if !isActive {
+			var err error
 			revoked, err = r.RevokeAllSessionsForUser(ctx, id)
 			if err != nil {
 				return err
 			}
 		}
-		return nil
+		// The response carries the same roles and request settings a get returns.
+		var err error
+		user, err = r.GetUser(ctx, id)
+		return err
 	})
 	if err != nil {
 		return model.User{}, err

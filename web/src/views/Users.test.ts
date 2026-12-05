@@ -222,3 +222,30 @@ test('the users list badges requesters who have auto-approve or 4K', async () =>
   expect(within(plainRow).queryByText('Auto-approve')).toBeNull()
   expect(within(plainRow).queryByText('4K')).toBeNull()
 })
+
+test('the users list colours admin and requester role badges distinctly', async () => {
+  server.use(
+    handleUsersList({
+      body: [
+        user({ id: 'a', username: 'boss', email: 'boss@example.com', roles: [role('admin')] }),
+        user({ id: 'b', username: 'asker', email: 'asker@example.com' }),
+        user({ id: 'c', username: 'stray', email: 'stray@example.com', roles: [role('viewer')] }),
+      ],
+    }),
+    handleInvitesList({ body: [] }),
+  )
+  renderWithApp(Users)
+
+  const badge = async (username: string, roleName: string) =>
+    within((await screen.findByText(username)).closest('tr')!).getByText(roleName)
+  const admin = await badge('boss', 'admin')
+  const requester = await badge('asker', 'requester')
+  const unknown = await badge('stray', 'viewer')
+
+  expect(admin).toHaveClass('bg-red-100')
+  expect(requester).toHaveClass('bg-blue-100')
+  expect(requester).not.toHaveClass('bg-gray-100')
+  expect(requester.className).not.toEqual(admin.className)
+  // A role outside the catalog falls back to the requester colour.
+  expect(unknown.className).toEqual(requester.className)
+})
