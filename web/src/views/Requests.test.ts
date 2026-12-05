@@ -1,8 +1,15 @@
+import { defineComponent, h } from 'vue'
 import { expect, test } from 'vitest'
 import { screen, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse } from 'msw'
-import { handleMediaGetMovie, handleRequestsList, handleTitleStatusGet } from '@/client/msw.gen'
+import {
+  handleMediaGetMovie,
+  handleRequestsCancel,
+  handleRequestsList,
+  handleTitleStatusGet,
+} from '@/client/msw.gen'
+import { Toaster } from '@/components/ui/sonner'
 import { server } from '@/test/server'
 import { operator, renderWithApp } from '@/test/render'
 import { notFound, request, titleStatus } from '@/test/fixtures'
@@ -23,7 +30,7 @@ test('REQ-CANCEL-009: the requests list withdraw confirmation does not promise a
   )
   renderWithApp(Requests)
 
-  await userEvent.click(await screen.findByRole('button', { name: /^(cancel|withdraw)/i }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Withdraw request' }))
 
   const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent(/\S/)
@@ -32,6 +39,30 @@ test('REQ-CANCEL-009: the requests list withdraw confirmation does not promise a
   for (const button of within(dialog).getAllByRole('button')) {
     expect(promisesAcquisitionStops(button.textContent ?? '')).toBe(false)
   }
+})
+
+test('withdrawing from My Requests is worded as a withdrawal, in the dialog and the toast', async () => {
+  const own = request({ status: 'pending' })
+  server.use(
+    handleRequestsList({ body: [own] }),
+    handleMediaGetMovie(notFound),
+    handleTitleStatusGet({
+      body: titleStatus({
+        viewer: { isRequester: true, requestId: own.id },
+        actions: [{ kind: 'cancel', enabled: true, requiresApproval: false }],
+      }),
+    }),
+    handleRequestsCancel({ body: { ...own, status: 'canceled' } }),
+  )
+  // The app mounts the toaster once, in App.vue; host one beside the page.
+  renderWithApp(defineComponent({ render: () => [h(Requests), h(Toaster)] }))
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Withdraw request' }))
+
+  const dialog = await screen.findByRole('dialog', { name: 'Withdraw request' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw' }))
+
+  expect(await screen.findByText('Request withdrawn')).toBeInTheDocument()
 })
 
 test('REQ-APPROVE-005: the review queue shows a reviewer only requests they can decide, and a requester none', async () => {

@@ -61,10 +61,10 @@ function isCancelable(status: string): boolean {
 const cancelRequest = useMutation({
   ...requestsCancelMutation(),
   onSuccess: () => {
-    toast.success('Request canceled')
+    toast.success('Request withdrawn')
     invalidateRequests()
   },
-  onError: (err) => toast.error(problemMessage(err, 'Failed to cancel request')),
+  onError: (err) => toast.error(problemMessage(err, 'Failed to withdraw request')),
 })
 
 const approveRequest = useMutation({
@@ -77,9 +77,9 @@ const approveRequest = useMutation({
   onError: (err) => toast.error(problemMessage(err, 'Failed to approve request')),
 })
 
-async function handleCancel(req: Request) {
+async function handleWithdraw(req: Request) {
   const ok = await modal.confirm({
-    title: 'Cancel request',
+    title: 'Withdraw request',
     message: 'Withdraw this request?',
     confirmLabel: 'Withdraw',
     severity: 'danger',
@@ -139,7 +139,7 @@ function handleDeny(req: Request) {
                 v-if="auth.canCancelRequests && isCancelable(req.status)"
                 :request="req"
                 :disabled="cancelRequest.isPending.value"
-                @withdraw="handleCancel(req)"
+                @withdraw="handleWithdraw(req)"
               />
             </template>
           </RequestCard>
