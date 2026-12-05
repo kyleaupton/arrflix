@@ -464,6 +464,10 @@ export type DownloaderPathCheck = {
 
 export type DownloaderWithStatus = {
     configJson: unknown;
+    /**
+     * Why Arrflix's last login to the downloader failed, worded for the operator; absent while it is connected or no login has failed
+     */
+    connectionError?: string;
     createdAt: string;
     default: boolean;
     enabled: boolean;

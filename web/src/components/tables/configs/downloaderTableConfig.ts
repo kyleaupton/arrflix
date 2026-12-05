@@ -4,9 +4,14 @@ import { PrimeIcons } from '@/icons'
 
 /**
  * A downloader row in the settings table. pathWarning, when set, is why
- * Arrflix can't see the downloader's downloads.
+ * Arrflix can't see the downloader's downloads; connectionError is why
+ * Arrflix's last login to it failed.
  */
-export type DownloaderRow = Downloader & { initialized?: boolean; pathWarning?: string }
+export type DownloaderRow = Downloader & {
+  initialized?: boolean
+  connectionError?: string
+  pathWarning?: string
+}
 
 function escapeHtml(s: string): string {
   return s
@@ -23,10 +28,15 @@ export const downloaderColumns: TableColumn<DownloaderRow>[] = [
     sortable: true,
     filterable: true,
     render: (value: string, row: DownloaderRow) => {
-      const name = escapeHtml(value)
-      if (!row.pathWarning) return name
-      const title = escapeHtml(row.pathWarning)
-      return `${name} <span class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200" title="${title}" aria-label="${title}" data-testid="downloader-path-warning">⚠ Can't see downloads</span>`
+      let html = escapeHtml(value)
+      if (row.pathWarning) {
+        const title = escapeHtml(row.pathWarning)
+        html += ` <span class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200" title="${title}" aria-label="${title}" data-testid="downloader-path-warning">⚠ Can't see downloads</span>`
+      }
+      if (row.connectionError) {
+        html += `<div class="mt-1 text-xs text-destructive whitespace-normal" data-testid="downloader-connection-error">${escapeHtml(row.connectionError)}</div>`
+      }
+      return html
     },
   },
   {

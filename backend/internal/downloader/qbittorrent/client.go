@@ -17,17 +17,33 @@ import (
 )
 
 // Client is a low-level HTTP client for the qBittorrent Web API.
-// Each instance manages its own SID (session cookie) and handles
-// transparent re-authentication when the session expires.
+// Each instance manages its own session cookie and handles transparent
+// re-authentication when the session expires.
+//
+// Once qBittorrent refuses a login (rejected credentials or a ban), the client
+// makes no further logins on its own: every request fails with that refusal
+// until Login is called explicitly. Logging in again with the same credentials
+// can't succeed, and qBittorrent bans the address after a few failures.
 type Client struct {
 	baseURL  string
 	username string
 	password string
 
-	sid  string       // SID cookie value; empty means not logged in
-	mu   sync.Mutex   // protects sid during login/re-auth
+	mu       sync.Mutex // protects the session fields below
+	loggedIn bool
+	cookie   string // "name=value" of the session cookie; empty when none was set
+	session  uint64 // counts successful logins, so concurrent re-auths log in once
+	refused  *downloader.LoginError
+
 	http *http.Client // plain client, no cookie jar
 }
+
+// Operator-facing login failure messages.
+const (
+	msgLoginRejected    = "qBittorrent rejected the username or password."
+	msgLoginBanned      = "qBittorrent has blocked Arrflix after too many failed logins. Wait for the ban to expire or restart qBittorrent, then click Test."
+	msgLoginUnreachable = "Couldn't reach qBittorrent. Check that it's running and the URL is correct."
+)
 
 // NewClient creates a new qBittorrent API client.
 func NewClient(baseURL, username, password string) *Client {
@@ -39,15 +55,33 @@ func NewClient(baseURL, username, password string) *Client {
 	}
 }
 
-// Login authenticates with qBittorrent and stores the session cookie.
+// Login authenticates with qBittorrent and stores the session cookie. It
+// always makes the attempt, even after an earlier refusal. A failure is a
+// *downloader.LoginError.
 func (c *Client) Login(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.refused = nil
 	return c.loginLocked(ctx)
 }
 
+// LoginRefusal returns the refusal that stopped automatic logins, if any.
+func (c *Client) LoginRefusal() *downloader.LoginError {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refused
+}
+
 // loginLocked performs login while the caller already holds c.mu.
+//
+// qBittorrent answers a login with 200 and body "Ok." on success, 200 and
+// "Fails." on bad credentials, and 403 once it has banned the client's address.
+// The session cookie is "SID" on older versions and "QBT_SID_<port>" on newer
+// ones, so whichever cookie a successful login sets is the session.
 func (c *Client) loginLocked(ctx context.Context) error {
+	c.loggedIn = false
+	c.cookie = ""
+
 	form := url.Values{
 		"username": {c.username},
 		"password": {c.password},
@@ -55,85 +89,113 @@ func (c *Client) loginLocked(ctx context.Context) error {
 
 	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/api/v2/auth/login", strings.NewReader(form.Encode()))
 	if err != nil {
-		return fmt.Errorf("create login request: %w", err)
+		return unreachableLogin(fmt.Errorf("create login request: %w", err))
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return downloader.MarkUnreachable(fmt.Errorf("login request: %w", err))
+		return unreachableLogin(fmt.Errorf("login request: %w", err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return unreachableLogin(fmt.Errorf("read login response: %w", err))
+	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		c.sid = ""
-		return &AuthError{StatusCode: resp.StatusCode, Body: "IP is banned for too many failed login attempts"}
+		c.refused = &downloader.LoginError{Cause: downloader.LoginBanned, Message: msgLoginBanned}
+		return c.refused
 	}
-
 	if resp.StatusCode != http.StatusOK {
-		c.sid = ""
-		return &APIError{StatusCode: resp.StatusCode, Body: "login failed"}
+		return unreachableLogin(&APIError{StatusCode: resp.StatusCode, Body: "login failed"})
 	}
 
-	// Extract SID from Set-Cookie header
-	for _, cookie := range resp.Cookies() {
-		if cookie.Name == "SID" {
-			c.sid = cookie.Value
-			return nil
+	switch strings.TrimSpace(string(body)) {
+	case "Ok.":
+		if cookies := resp.Cookies(); len(cookies) > 0 {
+			c.cookie = cookies[0].Name + "=" + cookies[0].Value
 		}
+		c.loggedIn = true
+		c.session++
+		return nil
+	case "Fails.":
+		c.refused = &downloader.LoginError{Cause: downloader.LoginRejected, Message: msgLoginRejected}
+		return c.refused
+	default:
+		return unreachableLogin(fmt.Errorf("unexpected login response %q", truncate(string(body), 100)))
 	}
+}
 
-	// qBittorrent returns 200 with body "Fails." on bad credentials (no SID set)
-	c.sid = ""
-	return &AuthError{StatusCode: http.StatusUnauthorized, Body: "login failed: invalid credentials (no SID returned)"}
+func unreachableLogin(err error) *downloader.LoginError {
+	return &downloader.LoginError{Cause: downloader.LoginUnreachable, Message: msgLoginUnreachable, Err: err}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }
 
 // do executes an API request with automatic session management.
 // It accepts body as []byte so the request can be safely retried on auth failure.
 // Returns the raw response body bytes.
 func (c *Client) do(ctx context.Context, method, path string, body []byte, contentType string) ([]byte, error) {
-	// Ensure we have a session before the first request
-	c.mu.Lock()
-	if c.sid == "" {
-		if err := c.loginLocked(ctx); err != nil {
-			c.mu.Unlock()
-			return nil, err
-		}
-	}
-	sid := c.sid
-	c.mu.Unlock()
-
-	// First attempt
-	respBody, err := c.doOnce(ctx, method, path, body, contentType, sid)
-	if err == nil {
-		return respBody, nil
+	cookie, session, err := c.ensureSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	// If it's an auth error, re-login and retry once
+	respBody, err := c.doOnce(ctx, method, path, body, contentType, cookie)
 	var authErr *AuthError
-	if errors.As(err, &authErr) {
-		c.mu.Lock()
-		// Only re-login if nobody else already did
-		if c.sid == sid || c.sid == "" {
-			c.sid = ""
-			if loginErr := c.loginLocked(ctx); loginErr != nil {
-				c.mu.Unlock()
-				return nil, loginErr
-			}
-		}
-		sid = c.sid
-		c.mu.Unlock()
-
-		return c.doOnce(ctx, method, path, body, contentType, sid)
+	if err == nil || !errors.As(err, &authErr) {
+		return respBody, err
 	}
 
-	return nil, err
+	// The session expired: log in again and retry once.
+	cookie, err = c.relogin(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+	return c.doOnce(ctx, method, path, body, contentType, cookie)
+}
+
+// ensureSession returns the session cookie, logging in first when there is no
+// session, along with the session's sequence number.
+func (c *Client) ensureSession(ctx context.Context) (string, uint64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.refused != nil {
+		return "", 0, c.refused
+	}
+	if !c.loggedIn {
+		if err := c.loginLocked(ctx); err != nil {
+			return "", 0, err
+		}
+	}
+	return c.cookie, c.session, nil
+}
+
+// relogin replaces the session numbered stale, unless a concurrent request
+// already has, and returns the cookie to retry with.
+func (c *Client) relogin(ctx context.Context, stale uint64) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.refused != nil {
+		return "", c.refused
+	}
+	if !c.loggedIn || c.session == stale {
+		if err := c.loginLocked(ctx); err != nil {
+			return "", err
+		}
+	}
+	return c.cookie, nil
 }
 
 // doOnce executes a single HTTP request without retry logic.
 // Returns the raw response body on success.
-func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, contentType string, sid string) ([]byte, error) {
+func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, contentType string, cookie string) ([]byte, error) {
 	reqURL := c.baseURL + path
 
 	var bodyReader io.Reader
@@ -146,8 +208,8 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, c
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 
-	if sid != "" {
-		req.Header.Set("Cookie", "SID="+sid)
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)

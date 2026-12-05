@@ -8,6 +8,7 @@ import {
   downloadersDeleteMutation,
   downloadersTestMutation,
   downloadersPathChecksOptions,
+  downloadersPathChecksQueryKey,
 } from '@/client/@tanstack/vue-query.gen'
 import { type Downloader } from '@/client/types.gen'
 import DataTable from '@/components/tables/DataTable.vue'
@@ -31,6 +32,13 @@ const modal = useModal()
 
 function invalidateDownloaders() {
   queryClient.invalidateQueries({ queryKey: downloadersListQueryKey() })
+}
+
+// A Test is a login attempt, so it can change the downloader's connection
+// state that the row and the path checks report.
+function invalidateConnectionState() {
+  invalidateDownloaders()
+  queryClient.invalidateQueries({ queryKey: downloadersPathChecksQueryKey() })
 }
 
 // Error state for table-level errors
@@ -59,6 +67,7 @@ const deleteDownloaderMutation = useMutation({
 const testDownloaderMutation = useMutation({
   ...downloadersTestMutation(),
   onSuccess: async (result) => {
+    invalidateConnectionState()
     if (result.success) {
       downloaderError.value = null
       await modal.alert({
@@ -72,6 +81,7 @@ const testDownloaderMutation = useMutation({
     }
   },
   onError: (err) => {
+    invalidateConnectionState()
     downloaderError.value = problemMessage(err, 'Connection test failed')
   },
 })

@@ -32,3 +32,60 @@ type unreachableError struct{ err error }
 func (e *unreachableError) Error() string     { return e.err.Error() }
 func (e *unreachableError) Unwrap() error     { return e.err }
 func (e *unreachableError) Unreachable() bool { return true }
+
+// LoginCause is how a client's login to its downloader failed.
+type LoginCause string
+
+const (
+	// LoginRejected: the downloader answered and turned the credentials down.
+	LoginRejected LoginCause = "rejected"
+	// LoginBanned: the downloader refuses to consider a login from Arrflix at
+	// all, typically after too many failed ones.
+	LoginBanned LoginCause = "banned"
+	// LoginUnreachable: no answer to judge — a transport failure or a
+	// response that isn't the downloader's login verdict.
+	LoginUnreachable LoginCause = "unreachable"
+)
+
+// LoginError is a client's failed login. Message is written for the operator
+// and is what the connection test, the downloader list and the path check show;
+// Err is the underlying failure, when there is one.
+type LoginError struct {
+	Cause   LoginCause
+	Message string
+	Err     error
+}
+
+func (e *LoginError) Error() string {
+	if e.Err != nil {
+		return e.Message + " (" + e.Err.Error() + ")"
+	}
+	return e.Message
+}
+
+func (e *LoginError) Unwrap() error { return e.Err }
+
+// Unreachable: a downloader Arrflix can't log in to is unusable, and says
+// nothing about any release, so jobs that hit it stay retryable.
+func (e *LoginError) Unreachable() bool { return true }
+
+// Refused reports whether the downloader turned the login away. Logging in
+// again with the same credentials can't succeed, and repeated failures are
+// what get Arrflix's address banned.
+func (e *LoginError) Refused() bool { return e.Cause == LoginRejected || e.Cause == LoginBanned }
+
+// AsLoginError returns the LoginError in err's chain, if any.
+func AsLoginError(err error) (*LoginError, bool) {
+	var le *LoginError
+	if errors.As(err, &le) {
+		return le, true
+	}
+	return nil, false
+}
+
+// LoginRefuser is implemented by clients that stop logging in on their own once
+// their downloader has refused them. LoginRefusal returns that refusal, or nil
+// while the client may still log in.
+type LoginRefuser interface {
+	LoginRefusal() *LoginError
+}

@@ -54,7 +54,7 @@ export function pathCheckSummary(check: PathCheck, name: string): PathCheckSumma
       return {
         tone: 'muted',
         headline: "Couldn't check paths",
-        details: check.message ? [capitalize(check.message) + '.'] : [],
+        details: check.message ? [sentence(check.message)] : [],
       }
   }
 }
@@ -97,6 +97,12 @@ export function libraryVerdictText(lib: PathCheckLibrary): string {
 
 function sizeNote(size: number): string {
   return size > 0 ? ` (${formatBytes(size)})` : ''
+}
+
+// A check's message is either a clause ("the downloader is disabled") or a
+// finished sentence from the downloader client's own login errors.
+function sentence(s: string): string {
+  return /[.!?]$/.test(s) ? s : capitalize(s) + '.'
 }
 
 function capitalize(s: string): string {
