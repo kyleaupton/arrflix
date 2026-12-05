@@ -159,6 +159,7 @@ func main() {
 	if err != nil {
 		logg.Fatal().Err(err).Msg("failed to build notification worker")
 	}
+	notifWorker.SetEpisodeGroupFlusher(services.Notifications)
 	sessWorker := sessionworker.New(services.Sessions, logg)
 	go titles.Run(workerCtx)
 	go dlWorker.Run(workerCtx)

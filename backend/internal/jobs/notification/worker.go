@@ -42,9 +42,17 @@ const (
 // adapter's own failure.
 const staleDeliveringError = "reset from stale 'delivering' (crash-window reaper)"
 
+// EpisodeGroupFlusher announces back-catalogue episode groups whose quiet
+// window has passed, turning each into outbox rows. NotificationService
+// implements it.
+type EpisodeGroupFlusher interface {
+	FlushEpisodeGroups(ctx context.Context) (int, error)
+}
+
 // Worker drains the outbox on a fixed cadence.
 type Worker struct {
 	repo         *repo.Repository
+	groups       EpisodeGroupFlusher
 	adapters     map[model.NotificationChannel]notifications.ChannelAdapter
 	log          *logger.Logger
 	pollInterval time.Duration
@@ -92,6 +100,12 @@ func New(r *repo.Repository, log *logger.Logger, adapters ...notifications.Chann
 	}, nil
 }
 
+// SetEpisodeGroupFlusher has each drain pass first announce due episode groups,
+// so their rows are delivered in the same pass.
+func (w *Worker) SetEpisodeGroupFlusher(f EpisodeGroupFlusher) {
+	w.groups = f
+}
+
 // Run polls the outbox until ctx is cancelled.
 func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(w.pollInterval)
@@ -120,6 +134,7 @@ func (w *Worker) Drain(ctx context.Context) (int, error) {
 	// 'queued', so nothing would ever look at it again. The reaper's WHERE makes
 	// it a cheap no-op when nothing is stale, so running it every pass is fine.
 	w.reap(ctx)
+	w.flushGroups(ctx)
 
 	rows, err := w.repo.ListDueOutbox(ctx, w.batchSize)
 	if err != nil {
@@ -154,6 +169,22 @@ func (w *Worker) reap(ctx context.Context) {
 			Str("channel", row.Channel).
 			Int32("attempts", row.Attempts).
 			Msg("reclaimed stale delivering notification")
+	}
+}
+
+// flushGroups announces due episode groups. A failure is logged and swallowed:
+// the failed group stays pending for the next pass, and the outbox rows already
+// due should still go out.
+func (w *Worker) flushGroups(ctx context.Context) {
+	if w.groups == nil {
+		return
+	}
+	n, err := w.groups.FlushEpisodeGroups(ctx)
+	if err != nil {
+		w.log.Error().Err(err).Msg("failed to flush episode notification groups")
+	}
+	if n > 0 {
+		w.log.Debug().Int("groups", n).Msg("announced episode notification groups")
 	}
 }
 

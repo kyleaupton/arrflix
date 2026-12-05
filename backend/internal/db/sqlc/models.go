@@ -567,6 +567,14 @@ type NameTemplate struct {
 	UpdatedAt            time.Time   `json:"updated_at"`
 }
 
+type NotificationEpisodePending struct {
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+	TrackingID      pgtype.UUID `json:"tracking_id"`
+	SeasonNumber    int32       `json:"season_number"`
+	EpisodeID       pgtype.UUID `json:"episode_id"`
+	AddedAt         time.Time   `json:"added_at"`
+}
+
 type NotificationOutbox struct {
 	ID              pgtype.UUID        `json:"id"`
 	EventType       string             `json:"event_type"`

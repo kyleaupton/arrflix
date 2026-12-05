@@ -12,6 +12,7 @@ import (
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/notifications"
 	"github.com/kyleaupton/arrflix/internal/repo"
+	"github.com/kyleaupton/arrflix/internal/scope"
 )
 
 // AwaitingConfigDrainWindow bounds how far back an email-provider save reaches
@@ -46,15 +47,24 @@ type NotificationService struct {
 	// authz answers "may this user decide requests?", which is who the
 	// admin-audience bundles and events belong to.
 	authz *AuthzService
+	// now is the clock episode grouping reads; tests replace it with SetClock.
+	now func() time.Time
 }
 
 func NewNotificationService(r *repo.Repository, az *AuthzService) *NotificationService {
 	return &NotificationService{
 		repo:             r,
 		authz:            az,
+		now:              time.Now,
 		outboundChannels: []model.NotificationChannel{model.ChannelEmail, model.ChannelPush},
 		renderer:         notifications.MustNewRenderer(),
 	}
+}
+
+// SetClock replaces the clock episode grouping reads, so a test can move time
+// past the grouping window without waiting for it.
+func (s *NotificationService) SetClock(now func() time.Time) {
+	s.now = now
 }
 
 // RegisterPushSubscription binds (or refreshes) a browser's Web Push subscription
@@ -226,12 +236,15 @@ func (s *NotificationService) MarkAllRead(ctx context.Context, userID uuid.UUID)
 	return s.repo.MarkAllInboxRead(ctx, userID)
 }
 
-// NotifyWantAvailable enqueues a want.available notification to every requester
-// of the want's tracking — the first user-facing producer. The import worker
-// calls it when a want reaches its terminal 'available' state (the file is on
-// disk). Each requester gets their own event (one outbox row per requester per
-// enabled channel); a requester who has muted the my_requests bundle's channel
-// is filtered by Enqueue's preference gate.
+// NotifyWantAvailable tells every requester of the want's tracking that it is
+// ready. The import worker calls it when a want reaches its terminal
+// 'available' state (the file is on disk). A movie want enqueues want.available
+// to each requester. An episode want is classified per requester: an episode
+// that aired after that requester asked for the series is announced on its own
+// at once (episode.available); any other is back catalogue and joins the
+// requester's pending group for its season, which FlushEpisodeGroups announces
+// once the group has been quiet for EpisodeGroupWindow. Enqueue's preference
+// gate filters requesters who muted the my_requests bundle.
 func (s *NotificationService) NotifyWantAvailable(ctx context.Context, want model.Want) error {
 	item, err := s.repo.GetMediaItem(ctx, want.MediaItemID)
 	if err != nil {
@@ -241,7 +254,189 @@ func (s *NotificationService) NotifyWantAvailable(ctx context.Context, want mode
 	if err != nil {
 		return err
 	}
+	media := mediaRefFor(item)
 
+	if want.EpisodeID == nil {
+		for _, req := range requesters {
+			if err := s.Enqueue(ctx, notifications.WantAvailable{
+				Recipient: req.UserID,
+				Media:     media,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	ep, err := s.repo.GetEpisode(ctx, *want.EpisodeID)
+	if err != nil {
+		return err
+	}
+	season, err := s.repo.GetSeason(ctx, ep.SeasonID)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	for _, req := range requesters {
+		if notifications.IsNewEpisode(ep.AirDate, req.CreatedAt) {
+			if err := s.Enqueue(ctx, episodeEvent(req.UserID, media, int(season.SeasonNumber), int(ep.EpisodeNumber), ep.Title)); err != nil {
+				return err
+			}
+			continue
+		}
+		group := repo.PendingEpisodeGroup{
+			RecipientUserID: req.UserID,
+			TrackingID:      want.TrackingID,
+			SeasonNumber:    season.SeasonNumber,
+		}
+		if err := s.repo.AddPendingEpisode(ctx, group, ep.ID, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FlushEpisodeGroups announces every pending back-catalogue group that no
+// episode has joined for EpisodeGroupWindow: one notification per group, and
+// the group's rows are removed in the same transaction. A group of one is
+// announced as episode.available; a larger one as season.available, marked
+// complete when every episode of the season in the recipient's scope has a
+// file. A group whose recipient is no longer a requester of the series is
+// dropped unannounced. Every due group is attempted; the first failure is
+// returned and the failed group stays pending for the next pass. Returns the
+// number of groups announced.
+func (s *NotificationService) FlushEpisodeGroups(ctx context.Context) (int, error) {
+	now := s.now()
+	cutoff := now.Add(-notifications.EpisodeGroupWindow)
+	groups, err := s.repo.ListDuePendingEpisodeGroups(ctx, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	sent := 0
+	var firstErr error
+	for _, g := range groups {
+		var announced bool
+		err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+			ids, err := r.TakePendingEpisodeGroup(ctx, g, cutoff)
+			if err != nil || len(ids) == 0 {
+				return err
+			}
+			ev, ok, err := s.groupEvent(ctx, r, g, ids, now)
+			if err != nil || !ok {
+				return err
+			}
+			announced = true
+			return s.enqueue(ctx, r, ev)
+		})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if announced {
+			sent++
+		}
+	}
+	return sent, firstErr
+}
+
+// groupEvent builds the notification for a taken group of episode ids. ok is
+// false when the recipient has stopped requesting the series.
+func (s *NotificationService) groupEvent(ctx context.Context, r *repo.Repository, g repo.PendingEpisodeGroup, ids []uuid.UUID, now time.Time) (notifications.Event, bool, error) {
+	req, err := r.FindRequester(ctx, g.TrackingID, g.RecipientUserID)
+	if apperrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	tracking, err := r.GetTracking(ctx, g.TrackingID)
+	if err != nil {
+		return nil, false, err
+	}
+	item, err := r.GetMediaItem(ctx, tracking.MediaItemID)
+	if err != nil {
+		return nil, false, err
+	}
+	media := mediaRefFor(item)
+	seasonNumber := int(g.SeasonNumber)
+
+	avail, err := r.ListEpisodeAvailabilityForSeries(ctx, item.ID)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if len(ids) == 1 {
+		for _, ep := range avail {
+			if ep.EpisodeID == ids[0] {
+				return episodeEvent(g.RecipientUserID, media, seasonNumber, int(ep.EpisodeNumber), ep.Title), true, nil
+			}
+		}
+		// The episode row is gone, so there is nothing to name; announce it
+		// as a group of one rather than drop it.
+		return notifications.SeasonAvailable{Recipient: g.RecipientUserID, Media: media, Season: seasonNumber, Count: 1}, true, nil
+	}
+
+	rs, derr := decodeRequesterScope(req)
+	if derr != nil {
+		return nil, false, derr.Op("NotificationService.FlushEpisodeGroups")
+	}
+	episodes := make([]scope.Episode, 0, len(avail))
+	hasFile := make(map[uuid.UUID]bool, len(avail))
+	for _, ep := range avail {
+		if ep.Deprecated {
+			continue
+		}
+		episodes = append(episodes, scope.Episode{
+			ID:      ep.EpisodeID,
+			Season:  int(ep.SeasonNumber),
+			Number:  int(ep.EpisodeNumber),
+			AirDate: ep.AirDate,
+		})
+		hasFile[ep.EpisodeID] = ep.FileID != nil
+	}
+	inScope := scope.InScope(rs, episodes, now)
+	seasonTotal, complete := 0, true
+	for _, ep := range episodes {
+		if ep.Season != seasonNumber || !inScope[ep.ID] {
+			continue
+		}
+		seasonTotal++
+		if !hasFile[ep.ID] {
+			complete = false
+		}
+	}
+	ev := notifications.SeasonAvailable{
+		Recipient: g.RecipientUserID,
+		Media:     media,
+		Season:    seasonNumber,
+		Count:     len(ids),
+	}
+	if complete && seasonTotal >= len(ids) {
+		ev.Complete = true
+		ev.Count = seasonTotal
+	}
+	return ev, true, nil
+}
+
+// episodeEvent builds the single-episode notification.
+func episodeEvent(recipient uuid.UUID, media notifications.MediaRef, season, episode int, title *string) notifications.EpisodeAvailable {
+	ev := notifications.EpisodeAvailable{
+		Recipient: recipient,
+		Media:     media,
+		Season:    season,
+		Episode:   episode,
+		Code:      notifications.EpisodeCode(season, episode),
+	}
+	if title != nil {
+		ev.EpisodeTitle = *title
+	}
+	return ev
+}
+
+// mediaRefFor builds the media envelope a notification about item embeds.
+func mediaRefFor(item model.MediaItem) notifications.MediaRef {
 	media := notifications.MediaRef{Title: item.Title, Type: model.MediaType(item.Type)}
 	if item.Year != nil {
 		media.Year = int(*item.Year)
@@ -252,16 +447,7 @@ func (s *NotificationService) NotifyWantAvailable(ctx context.Context, want mode
 	if item.PosterPath != nil {
 		media.PosterPath = *item.PosterPath
 	}
-
-	for _, req := range requesters {
-		if err := s.Enqueue(ctx, notifications.WantAvailable{
-			Recipient: req.UserID,
-			Media:     media,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return media
 }
 
 // NotifyRequestPending enqueues request.pending to every active user who may
@@ -483,6 +669,12 @@ func hasBundle(bundles []notifications.Bundle, name string) bool {
 // nothing. It is the single entry point producers use — there is no path to the
 // outbox that doesn't go through a typed Event.
 func (s *NotificationService) Enqueue(ctx context.Context, ev notifications.Event) error {
+	return s.enqueue(ctx, s.repo, ev)
+}
+
+// enqueue is Enqueue against a given repository, so a caller inside a
+// transaction writes its rows in that transaction.
+func (s *NotificationService) enqueue(ctx context.Context, r *repo.Repository, ev notifications.Event) error {
 	payload, err := json.Marshal(ev.Payload())
 	if err != nil {
 		return apperrors.Internalf("marshal %q payload: %v", ev.EventType(), err).
@@ -497,7 +689,7 @@ func (s *NotificationService) Enqueue(ctx context.Context, ev notifications.Even
 	// Recipients are carried on the event: the producer resolved them (for the
 	// admin audience, from permissions) before building it.
 	for _, recipient := range ev.Recipients() {
-		prefs, err := s.repo.ListPreferences(ctx, recipient)
+		prefs, err := r.ListPreferences(ctx, recipient)
 		if err != nil {
 			return err
 		}
@@ -507,7 +699,7 @@ func (s *NotificationService) Enqueue(ctx context.Context, ev notifications.Even
 		// Subscribed ⇒ the bell always gets it, plus each opted-in outbound channel.
 		channels := append([]model.NotificationChannel{model.ChannelInApp}, s.enabledOutbound(prefs, ev.Bundle())...)
 		for _, ch := range channels {
-			if _, err := s.repo.EnqueueOutbox(ctx, repo.EnqueueOutboxParams{
+			if _, err := r.EnqueueOutbox(ctx, repo.EnqueueOutboxParams{
 				EventType:       ev.EventType(),
 				Audience:        string(ev.Audience()),
 				RecipientUserID: &recipient,

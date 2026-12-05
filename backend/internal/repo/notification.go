@@ -269,3 +269,65 @@ func (r *Repository) ListPreferences(ctx context.Context, userID uuid.UUID) ([]m
 	}
 	return out, nil
 }
+
+// PendingEpisodeGroup identifies one recipient's pending back-catalogue
+// episodes for one season of a tracked series.
+type PendingEpisodeGroup struct {
+	RecipientUserID uuid.UUID
+	TrackingID      uuid.UUID
+	SeasonNumber    int32
+}
+
+// AddPendingEpisode files an episode into its recipient's pending group,
+// stamped with addedAt. Re-adding the same episode refreshes its stamp.
+func (r *Repository) AddPendingEpisode(ctx context.Context, g PendingEpisodeGroup, episodeID uuid.UUID, addedAt time.Time) error {
+	err := r.Q.AddPendingEpisode(ctx, dbgen.AddPendingEpisodeParams{
+		RecipientUserID: pgtypeFromUUID(g.RecipientUserID),
+		TrackingID:      pgtypeFromUUID(g.TrackingID),
+		SeasonNumber:    g.SeasonNumber,
+		EpisodeID:       pgtypeFromUUID(episodeID),
+		AddedAt:         addedAt,
+	})
+	if err != nil {
+		return apperrors.FromPg(err, "add pending episode %s", episodeID)
+	}
+	return nil
+}
+
+// ListDuePendingEpisodeGroups returns the groups whose newest episode was added
+// at or before cutoff.
+func (r *Repository) ListDuePendingEpisodeGroups(ctx context.Context, cutoff time.Time) ([]PendingEpisodeGroup, error) {
+	rows, err := r.Q.ListDuePendingEpisodeGroups(ctx, cutoff)
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list due pending episode groups")
+	}
+	out := make([]PendingEpisodeGroup, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, PendingEpisodeGroup{
+			RecipientUserID: uuidFromPgtype(row.RecipientUserID),
+			TrackingID:      uuidFromPgtype(row.TrackingID),
+			SeasonNumber:    row.SeasonNumber,
+		})
+	}
+	return out, nil
+}
+
+// TakePendingEpisodeGroup deletes a group that is still due at cutoff and
+// returns its episode ids. An empty result means the group is gone or an
+// episode has joined it since cutoff.
+func (r *Repository) TakePendingEpisodeGroup(ctx context.Context, g PendingEpisodeGroup, cutoff time.Time) ([]uuid.UUID, error) {
+	rows, err := r.Q.TakePendingEpisodeGroup(ctx, dbgen.TakePendingEpisodeGroupParams{
+		RecipientUserID: pgtypeFromUUID(g.RecipientUserID),
+		TrackingID:      pgtypeFromUUID(g.TrackingID),
+		SeasonNumber:    g.SeasonNumber,
+		Cutoff:          cutoff,
+	})
+	if err != nil {
+		return nil, apperrors.FromPg(err, "take pending episode group")
+	}
+	out := make([]uuid.UUID, 0, len(rows))
+	for _, id := range rows {
+		out = append(out, uuidFromPgtype(id))
+	}
+	return out, nil
+}

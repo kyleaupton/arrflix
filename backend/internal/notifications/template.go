@@ -23,6 +23,8 @@ var templateFS embed.FS
 // never rendering.
 var Registered = []Event{
 	WantAvailable{},
+	EpisodeAvailable{},
+	SeasonAvailable{},
 	RequestPending{},
 	RequestApproved{},
 	RequestDenied{},
