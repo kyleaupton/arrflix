@@ -109,16 +109,23 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 		}
 	}
 
-	// Create user without password. Repo translates unique violations to Conflict.
-	user, err := s.repo.CreateUserNoPassword(ctx, email, username, true)
+	// The user and their requester role are written together so a failed role
+	// assignment never leaves a user with no role. Repo translates unique
+	// violations to Conflict.
+	var user model.User
+	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		role, err := tx.GetRoleByName(ctx, model.RoleRequester)
+		if err != nil {
+			return err
+		}
+		user, err = tx.CreateUserNoPassword(ctx, email, username, true)
+		if err != nil {
+			return err
+		}
+		return tx.AssignRole(ctx, user.ID, role.ID)
+	})
 	if err != nil {
 		return model.User{}, err
-	}
-
-	// Assign default role
-	role, err := s.repo.GetRoleByName(ctx, "requester")
-	if err == nil {
-		_ = s.repo.AssignRole(ctx, user.ID, role.ID)
 	}
 
 	// Link Plex identity
