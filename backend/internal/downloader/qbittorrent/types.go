@@ -26,7 +26,9 @@ type TorrentFile struct {
 	Priority int     `json:"priority"`
 }
 
-// AuthError indicates a 401/403 response from qBittorrent (expired session or bad credentials).
+// AuthError indicates a 401/403 answer to an API request: the session is gone
+// and the client must log in again. A failed login itself is a
+// *downloader.LoginError.
 type AuthError struct {
 	StatusCode int
 	Body       string
@@ -37,8 +39,7 @@ func (e *AuthError) Error() string {
 }
 
 // Unreachable marks an auth failure as the downloader being unusable rather than
-// a verdict on the torrent: bad credentials or a banned IP never mean the
-// release is bad.
+// a verdict on the torrent: a lost session never means the release is bad.
 func (e *AuthError) Unreachable() bool { return true }
 
 // APIError indicates a non-2xx response from qBittorrent that isn't an auth error.

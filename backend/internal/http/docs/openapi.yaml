@@ -1297,6 +1297,9 @@ components:
       additionalProperties: false
       properties:
         configJson: {}
+        connectionError:
+          description: Why Arrflix's last login to the downloader failed, worded for the operator; absent while it is connected or no login has failed
+          type: string
         createdAt:
           format: date-time
           type: string

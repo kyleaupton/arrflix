@@ -24,6 +24,17 @@ type Manager struct {
 	// worker tick over many jobs on a down downloader doesn't test it per job.
 	lastConnectFailure map[InstanceID]time.Time
 
+	// connectErr is why the downloader's latest connection test failed, for
+	// reporting; it doesn't throttle anything.
+	connectErr map[InstanceID]error
+
+	// refused parks downloaders that turned Arrflix's login away (rejected
+	// credentials or a ban). A parked downloader gets no login attempts on
+	// Arrflix's own initiative: the same credentials can't succeed, and
+	// repeated failures get Arrflix's address banned. Only a settings save
+	// (InitializeDownloader) or an explicit Test lifts it. Kept in memory only.
+	refused map[InstanceID]*LoginError
+
 	// connecting holds a channel per downloader with a lazy connect in flight,
 	// closed when it finishes, so concurrent callers share one connection test.
 	connecting map[InstanceID]chan struct{}
@@ -47,6 +58,8 @@ func NewManager(registry *Registry, repo *repo.Repository, logg *logger.Logger) 
 		logger:   logg,
 
 		lastConnectFailure: make(map[InstanceID]time.Time),
+		connectErr:         make(map[InstanceID]error),
+		refused:            make(map[InstanceID]*LoginError),
 		connecting:         make(map[InstanceID]chan struct{}),
 	}
 }
@@ -111,6 +124,7 @@ func (m *Manager) Initialize(ctx context.Context) error {
 				Str("downloader_type", dl.Type).
 				Str("error", testResult.Error).
 				Msg("downloader connection test failed - not adding to active clients")
+			m.recordFailure(instanceID, testFailure(testResult))
 			continue
 		}
 
@@ -130,15 +144,78 @@ func (m *Manager) Initialize(ctx context.Context) error {
 // GetClient gets a client by instance ID. A downloader with no active client —
 // one that was unreachable when Initialize ran — is connected lazily here. Any
 // failure to produce a client satisfies IsUnreachable.
+//
+// A downloader that refused Arrflix's login is parked: GetClient makes no login
+// attempt for it and returns its refusal, until its settings are saved or it is
+// tested. That includes a cached client whose session re-login was refused.
 func (m *Manager) GetClient(ctx context.Context, instanceID InstanceID) (Client, error) {
 	m.mu.RLock()
 	client, ok := m.clients[instanceID]
 	m.mu.RUnlock()
 
 	if ok {
+		if refusal := loginRefusal(client); refusal != nil {
+			m.mu.Lock()
+			if m.clients[instanceID] == client {
+				m.epoch++
+				delete(m.clients, instanceID)
+				m.refused[instanceID] = refusal
+			}
+			m.mu.Unlock()
+			return nil, refusedError(instanceID, refusal)
+		}
 		return client, nil
 	}
 	return m.connect(ctx, instanceID)
+}
+
+func loginRefusal(client Client) *LoginError {
+	if r, ok := client.(LoginRefuser); ok {
+		return r.LoginRefusal()
+	}
+	return nil
+}
+
+func refusedError(instanceID InstanceID, refusal *LoginError) error {
+	return &unreachableError{fmt.Errorf("downloader %s: login refused, not retrying until its settings are saved or it is tested: %w", instanceID, refusal)}
+}
+
+// recordFailure notes a failed connection test, parking the downloader when
+// its login was refused. It reports whether it parked. The caller holds m.mu.
+func (m *Manager) recordFailure(instanceID InstanceID, err error) bool {
+	m.connectErr[instanceID] = err
+	if !isRefusal(err) {
+		return false
+	}
+	le, _ := AsLoginError(err)
+	m.refused[instanceID] = le
+	delete(m.lastConnectFailure, instanceID)
+	return true
+}
+
+// forget drops everything recorded about the downloader's connection. The
+// caller holds m.mu.
+func (m *Manager) forget(instanceID InstanceID) {
+	delete(m.lastConnectFailure, instanceID)
+	delete(m.connectErr, instanceID)
+	delete(m.refused, instanceID)
+}
+
+// LoginFailure is why the downloader's most recent login failed, while it has
+// no working client: nil when it is connected, or when no login has failed.
+func (m *Manager) LoginFailure(instanceID InstanceID) *LoginError {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if refusal, ok := m.refused[instanceID]; ok {
+		return refusal
+	}
+	if client, ok := m.clients[instanceID]; ok {
+		return loginRefusal(client)
+	}
+	if le, ok := AsLoginError(m.connectErr[instanceID]); ok {
+		return le
+	}
+	return nil
 }
 
 // connect builds, tests and caches the client for an enabled downloader that has
@@ -151,9 +228,13 @@ func (m *Manager) connect(ctx context.Context, instanceID InstanceID) (Client, e
 		m.mu.Unlock()
 		return client, nil
 	}
+	if refusal, ok := m.refused[instanceID]; ok {
+		m.mu.Unlock()
+		return nil, refusedError(instanceID, refusal)
+	}
 	if last, ok := m.lastConnectFailure[instanceID]; ok && time.Since(last) < reconnectInterval {
 		m.mu.Unlock()
-		return nil, &unreachableError{fmt.Errorf("downloader %s unreachable (last connect failed %s ago)", instanceID, time.Since(last).Round(time.Second))}
+		return nil, &unreachableError{fmt.Errorf("downloader %s unreachable (last connect failed %s ago): %w", instanceID, time.Since(last).Round(time.Second), m.connectErr[instanceID])}
 	}
 	if inflight, ok := m.connecting[instanceID]; ok {
 		m.mu.Unlock()
@@ -163,12 +244,17 @@ func (m *Manager) connect(ctx context.Context, instanceID InstanceID) (Client, e
 			return nil, &unreachableError{fmt.Errorf("downloader %s: waiting for connect: %w", instanceID, ctx.Err())}
 		}
 		m.mu.RLock()
-		client, ok := m.clients[instanceID]
-		m.mu.RUnlock()
-		if !ok {
-			return nil, &unreachableError{fmt.Errorf("downloader %s unreachable", instanceID)}
+		defer m.mu.RUnlock()
+		if client, ok := m.clients[instanceID]; ok {
+			return client, nil
 		}
-		return client, nil
+		if refusal, ok := m.refused[instanceID]; ok {
+			return nil, refusedError(instanceID, refusal)
+		}
+		if err, ok := m.connectErr[instanceID]; ok {
+			return nil, &unreachableError{fmt.Errorf("downloader %s unreachable: %w", instanceID, err)}
+		}
+		return nil, &unreachableError{fmt.Errorf("downloader %s unreachable", instanceID)}
 	}
 	done := make(chan struct{})
 	m.connecting[instanceID] = done
@@ -189,10 +275,12 @@ func (m *Manager) connect(ctx context.Context, instanceID InstanceID) (Client, e
 		return nil, &unreachableError{fmt.Errorf("downloader %s changed while connecting", instanceID)}
 	}
 	if err != nil {
-		m.lastConnectFailure[instanceID] = time.Now()
+		if !m.recordFailure(instanceID, err) {
+			m.lastConnectFailure[instanceID] = time.Now()
+		}
 		return nil, &unreachableError{err}
 	}
-	delete(m.lastConnectFailure, instanceID)
+	m.forget(instanceID)
 	m.clients[instanceID] = client
 	return client, nil
 }
@@ -229,6 +317,9 @@ func (m *Manager) buildAndTest(ctx context.Context, instanceID InstanceID) (Clie
 		return nil, fmt.Errorf("test connection: %w", err)
 	}
 	if !testResult.Success {
+		if testResult.Err != nil {
+			return nil, fmt.Errorf("connection test failed: %w", testResult.Err)
+		}
 		return nil, fmt.Errorf("connection test failed: %s", testResult.Error)
 	}
 
@@ -327,7 +418,7 @@ func (m *Manager) InitializeDownloader(ctx context.Context, id string) error {
 	// Remove existing client if it exists (for updates)
 	m.epoch++
 	delete(m.clients, instanceID)
-	delete(m.lastConnectFailure, instanceID)
+	m.forget(instanceID)
 
 	// Only initialize if enabled
 	if !dl.Enabled {
@@ -361,6 +452,7 @@ func (m *Manager) InitializeDownloader(ctx context.Context, id string) error {
 	}
 
 	if !testResult.Success {
+		m.recordFailure(instanceID, testFailure(testResult))
 		return fmt.Errorf("connection test failed: %s", testResult.Error)
 	}
 
@@ -373,6 +465,88 @@ func (m *Manager) InitializeDownloader(ctx context.Context, id string) error {
 
 	m.clients[instanceID] = client
 	return nil
+}
+
+// Test makes one connection test of a saved downloader with a fresh client,
+// whatever state the downloader is in; it is the operator's way to retry a
+// parked downloader. The outcome becomes the downloader's connection state: a
+// success connects and caches the client (when the downloader is enabled and
+// has no working one), a refusal parks it, and any other failure leaves it to
+// lazy reconnects.
+func (m *Manager) Test(ctx context.Context, id string) (TestResult, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return TestResult{}, fmt.Errorf("invalid UUID: %w", err)
+	}
+	dl, err := m.repo.GetDownloader(ctx, parsed)
+	if err != nil {
+		return TestResult{}, fmt.Errorf("get downloader: %w", err)
+	}
+	instanceID := InstanceID(dl.ID.String())
+	client, err := m.registry.Build(ConfigRecord{
+		ID:       instanceID,
+		Type:     Type(dl.Type),
+		URL:      dl.URL,
+		Username: dl.Username,
+		Password: dl.Password,
+		Config:   []byte(dl.ConfigJSON),
+	})
+	if err != nil {
+		return TestResult{}, fmt.Errorf("build client: %w", err)
+	}
+
+	m.mu.RLock()
+	epoch := m.epoch
+	m.mu.RUnlock()
+
+	result, err := client.Test(ctx)
+	if err != nil || !dl.Enabled {
+		return result, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.epoch != epoch {
+		// The settings changed while testing; the result is for stale ones.
+		return result, nil
+	}
+	cached, hasClient := m.clients[instanceID]
+	working := hasClient && loginRefusal(cached) == nil
+	switch {
+	case result.Success:
+		m.forget(instanceID)
+		if !working {
+			m.epoch++
+			m.clients[instanceID] = client
+		}
+	case isRefusal(result.Err):
+		m.epoch++
+		delete(m.clients, instanceID)
+		m.forget(instanceID)
+		m.recordFailure(instanceID, result.Err)
+	case working:
+		// An outage the cached client hasn't run into yet; it keeps serving,
+		// and falls back to lazy reconnects if the downloader is really down.
+	default:
+		m.epoch++
+		delete(m.clients, instanceID)
+		m.forget(instanceID)
+		m.recordFailure(instanceID, testFailure(result))
+		m.lastConnectFailure[instanceID] = time.Now()
+	}
+	return result, nil
+}
+
+func isRefusal(err error) bool {
+	le, ok := AsLoginError(err)
+	return ok && le.Refused()
+}
+
+func testFailure(result TestResult) error {
+	if result.Err != nil {
+		return result.Err
+	}
+	return fmt.Errorf("connection test failed: %s", result.Error)
 }
 
 // RemoveClient removes a client from active clients by ID
@@ -388,6 +562,7 @@ func (m *Manager) RemoveClient(ctx context.Context, id string) {
 	instanceID := InstanceID(parsed.String())
 	m.epoch++
 	delete(m.clients, instanceID)
+	m.forget(instanceID)
 
 	m.logger.Info().
 		Str("downloader_id", id).

@@ -92,6 +92,9 @@ type TestResult struct {
 	Version       string `json:"version,omitempty"`
 	WebAPIVersion string `json:"webApiVersion,omitempty"`
 	Error         string `json:"error,omitempty"`
+	// Err is the failure behind an unsuccessful result, for callers that act on
+	// its kind. It isn't sent.
+	Err error `json:"-"`
 }
 
 type Client interface {

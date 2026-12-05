@@ -6,9 +6,10 @@ import {
   handleDownloadersList,
   handleDownloadersPathCheck,
   handleDownloadersPathChecks,
+  handleDownloadersTest,
   handleDownloadersUpdate,
 } from '@/client/msw.gen'
-import type { DownloadersUpdateData, PathCheck } from '@/client/types.gen'
+import type { DownloadersUpdateData, PathCheck, TestResult } from '@/client/types.gen'
 import { server } from '@/test/server'
 import { renderWithApp, type Viewer } from '@/test/render'
 import { downloader, pathCheck } from '@/test/fixtures'
@@ -159,3 +160,96 @@ test("the downloader list flags a downloader whose downloads Arrflix can't see",
   )
   expect(screen.getAllByTestId('downloader-path-warning')).toHaveLength(1)
 })
+
+const loginFailures = {
+  rejected: 'qBittorrent rejected the username or password.',
+  banned:
+    'qBittorrent has blocked Arrflix after too many failed logins. Wait for the ban to expire or restart qBittorrent, then click Test.',
+  unreachable: "Couldn't reach qBittorrent. Check that it's running and the URL is correct.",
+}
+
+test.each(Object.entries(loginFailures))(
+  'the downloader list says why a %s login failed',
+  async (_cause, message) => {
+    const failing = downloader({ initialized: false, connectionError: message })
+    const other = downloader({ id: '40000000-0000-0000-0000-000000000002', name: 'Seedbox' })
+    server.use(
+      handleDownloadersList({ body: [failing, other] }),
+      handleDownloadersPathChecks({
+        body: [
+          { downloaderId: failing.id, check: pathCheck({ status: 'unavailable', message }) },
+          { downloaderId: other.id, check: pathCheck() },
+        ],
+      }),
+    )
+    renderWithApp(DownloaderSettings, { viewer: admin })
+
+    const shown = await screen.findByTestId('downloader-connection-error')
+    expect(shown).toHaveTextContent(message)
+    expect(screen.getAllByTestId('downloader-connection-error')).toHaveLength(1)
+  },
+)
+
+test("the dialog's path check shows a failed login in the client's words", async () => {
+  const message = loginFailures.banned
+  server.use(
+    handleDownloadersList({ body: [qbit] }),
+    handleDownloadersPathChecks({ body: [{ downloaderId: qbit.id, check: pathCheck() }] }),
+    handleDownloadersPathCheck({ body: pathCheck({ status: 'unavailable', message }) }),
+  )
+  renderWithApp(DownloaderSettings, { viewer: admin })
+
+  const dialog = await openEditDialog()
+  const result = await within(dialog).findByTestId('path-check-result')
+  await waitFor(() => expect(result).toHaveTextContent("Couldn't check paths"))
+  expect(result).toHaveTextContent(message)
+  expect(result).not.toHaveTextContent(message + '.')
+})
+
+test.each<[string, TestResult, string | undefined]>([
+  [
+    'a successful Test clears it',
+    { success: true, message: 'Connected', version: 'v5.0.0' },
+    undefined,
+  ],
+  [
+    'a failed Test replaces it with the new cause',
+    { success: false, message: 'Connection failed', error: loginFailures.banned },
+    loginFailures.banned,
+  ],
+])(
+  "the downloader's row refreshes its login failure after Test: %s",
+  async (_case, result, after) => {
+    const failing = downloader({
+      ...qbit,
+      initialized: false,
+      connectionError: loginFailures.rejected,
+    })
+    server.use(
+      handleDownloadersList({ body: [failing] }),
+      handleDownloadersPathChecks({ body: [{ downloaderId: qbit.id, check: pathCheck() }] }),
+    )
+    renderWithApp(DownloaderSettings, { viewer: admin })
+    expect(await screen.findByTestId('downloader-connection-error')).toHaveTextContent(
+      loginFailures.rejected,
+    )
+
+    const now = after
+      ? downloader({ ...qbit, initialized: false, connectionError: after })
+      : downloader({ ...qbit, initialized: true })
+    server.use(handleDownloadersList({ body: [now] }), handleDownloadersTest({ body: result }))
+    ;(await screen.findByRole('button', { name: /open menu/i })).focus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: /test/i }))
+
+    if (after) {
+      await waitFor(() =>
+        expect(screen.getByTestId('downloader-connection-error')).toHaveTextContent(after),
+      )
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByTestId('downloader-connection-error')).not.toBeInTheDocument(),
+      )
+    }
+  },
+)
