@@ -55,3 +55,14 @@ func (e *APIError) Error() string {
 // Unreachable reports a 5xx as qBittorrent failing, not rejecting the request.
 // A 4xx is qBittorrent's verdict on the request itself.
 func (e *APIError) Unreachable() bool { return e.StatusCode >= 500 }
+
+// AddNotConfirmedError reports a .torrent upload that qBittorrent answered but
+// that never appeared in its torrent list under the file's info hash. It is a
+// verdict on the upload, not an outage.
+type AddNotConfirmedError struct {
+	Hash string
+}
+
+func (e *AddNotConfirmedError) Error() string {
+	return fmt.Sprintf("qbittorrent accepted the torrent upload but no torrent with hash %s appeared", e.Hash)
+}

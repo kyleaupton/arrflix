@@ -23,6 +23,11 @@ import (
 type qBittorrentClient struct {
 	instanceID downloader.InstanceID
 	client     *Client
+
+	// confirmAttempts and confirmDelay pace the check that an uploaded
+	// .torrent appeared in qBittorrent.
+	confirmAttempts int
+	confirmDelay    time.Duration
 }
 
 // NewQBittorrentClient creates a new qBittorrent client wrapper.
@@ -30,6 +35,9 @@ func NewQBittorrentClient(instanceID downloader.InstanceID, baseURL, username, p
 	return &qBittorrentClient{
 		instanceID: instanceID,
 		client:     NewClient(baseURL, username, password),
+
+		confirmAttempts: 10,
+		confirmDelay:    500 * time.Millisecond,
 	}
 }
 
@@ -152,14 +160,11 @@ func (c *qBittorrentClient) addTorrentFile(ctx context.Context, torrentURL strin
 		return result, fmt.Errorf("fetch torrent file: %w", err)
 	}
 
-	// Snapshot existing torrents so we can identify the new one
-	existingTorrents, _ := c.client.ListTorrents(ctx)
-	existing := make(map[string]bool, len(existingTorrents))
-	for _, t := range existingTorrents {
-		existing[t.Hash] = true
+	hash, err := downloader.TorrentInfoHash(torrentBytes)
+	if err != nil {
+		return result, err
 	}
 
-	// Build multipart form body
 	body, contentType, err := buildTorrentUploadForm(torrentBytes, torrentFilename, opts)
 	if err != nil {
 		return result, fmt.Errorf("build upload form: %w", err)
@@ -169,48 +174,54 @@ func (c *qBittorrentClient) addTorrentFile(ctx context.Context, torrentURL strin
 		return result, fmt.Errorf("upload torrent: %w", err)
 	}
 
-	// Poll to find the newly-added torrent
-	const pollAttempts = 10
-	const pollDelay = 500 * time.Millisecond
-
-	var newest *TorrentInfo
-	for poll := 0; poll < pollAttempts; poll++ {
-		if poll > 0 {
-			time.Sleep(pollDelay)
-		}
-
-		torrents, err := c.client.ListTorrents(ctx)
-		if err != nil {
-			continue
-		}
-
-		for i := range torrents {
-			t := &torrents[i]
-			if existing[t.Hash] {
-				continue
-			}
-			if newest == nil || t.AddedOn > newest.AddedOn {
-				newest = t
-			}
-		}
-
-		if newest != nil {
-			break
-		}
+	added, err := c.confirmAdded(ctx, hash)
+	if err != nil {
+		return result, err
 	}
 
-	if newest == nil {
-		return result, fmt.Errorf("torrent was uploaded but could not be found in qBittorrent")
-	}
-
-	result.ExternalID = newest.Hash
-	result.Name = newest.Name
+	result.ExternalID = hash
+	result.Name = added.Name
 
 	if len(tags) > 0 {
-		_ = c.client.AddTags(ctx, []string{newest.Hash}, tags)
+		_ = c.client.AddTags(ctx, []string{hash}, tags)
 	}
 
 	return result, nil
+}
+
+// confirmAdded waits for the torrent with the given info hash to show up in
+// qBittorrent after an upload. qBittorrent may register an upload a moment
+// after answering it, and older versions answer a rejected file with 200
+// "Fails.", so a torrent that never appears is reported as an
+// AddNotConfirmedError.
+func (c *qBittorrentClient) confirmAdded(ctx context.Context, hash string) (TorrentInfo, error) {
+	var lastErr error
+	for attempt := 0; attempt < c.confirmAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return TorrentInfo{}, ctx.Err()
+			case <-time.After(c.confirmDelay):
+			}
+		}
+		torrents, err := c.client.ListTorrents(ctx, hash)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		lastErr = nil
+		for _, t := range torrents {
+			if strings.EqualFold(t.Hash, hash) {
+				return t, nil
+			}
+		}
+	}
+	// A downloader that went unreachable mid-confirm is an outage, not a
+	// verdict on the torrent.
+	if lastErr != nil && downloader.IsUnreachable(lastErr) {
+		return TorrentInfo{}, fmt.Errorf("confirm added torrent %s: %w", hash, lastErr)
+	}
+	return TorrentInfo{}, &AddNotConfirmedError{Hash: hash}
 }
 
 // Get gets a torrent by external ID (hash).
