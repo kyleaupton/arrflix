@@ -217,14 +217,19 @@ func (r *Repository) SetRequestDenied(ctx context.Context, id, approverID uuid.U
 
 // SetRequestCanceled transitions a request to 'canceled' and records who
 // withdrew it (decided_by). decision_auto is left NULL — a cancel is a
-// withdrawal, not an approve/deny decision.
-func (r *Repository) SetRequestCanceled(ctx context.Context, id, cancellerID uuid.UUID) (model.Request, error) {
+// withdrawal, not an approve/deny decision. It is a compare-and-swap from
+// fromStatuses: false means the request was in none of them.
+func (r *Repository) SetRequestCanceled(ctx context.Context, id, cancellerID uuid.UUID, fromStatuses []string) (model.Request, bool, error) {
 	row, err := r.Q.SetRequestCanceled(ctx, dbgen.SetRequestCanceledParams{
-		ID:        pgtypeFromUUID(id),
-		DecidedBy: pgtypeFromUUID(cancellerID),
+		ID:           pgtypeFromUUID(id),
+		DecidedBy:    pgtypeFromUUID(cancellerID),
+		FromStatuses: fromStatuses,
 	})
 	if err != nil {
-		return model.Request{}, apperrors.FromPg(err, "mark request %s canceled", id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.Request{}, false, nil
+		}
+		return model.Request{}, false, apperrors.FromPg(err, "mark request %s canceled", id)
 	}
-	return toModelRequest(row), nil
+	return toModelRequest(row), true, nil
 }

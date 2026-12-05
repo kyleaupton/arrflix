@@ -111,6 +111,15 @@ func (s *TitleStatusService) Available(ctx context.Context, mediaType model.Medi
 	return st.State == string(titlestatus.StateAvailable), nil
 }
 
+// AvailableIn is Available read through r. A caller inside a transaction passes
+// its transactional repo so the check sees the same snapshot, and the same
+// locks, as the rest of its work instead of reading on a second connection.
+func (s *TitleStatusService) AvailableIn(ctx context.Context, r *repo.Repository, mediaType model.MediaType, tmdbID int64) (bool, error) {
+	scoped := *s
+	scoped.repo = r
+	return scoped.Available(ctx, mediaType, tmdbID)
+}
+
 // finish runs the derivation and shapes the wire model. episodes is nil for
 // movies; when present it is index-aligned with in.Items so each cell picks up
 // its own derived state.

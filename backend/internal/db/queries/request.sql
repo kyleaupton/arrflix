@@ -90,7 +90,10 @@ WHERE id = sqlc.arg(id)
 RETURNING *;
 
 -- SetRequestCanceled records a withdrawal: decision_auto is left NULL (a cancel
--- is neither an auto nor a manual approve/deny decision).
+-- is neither an auto nor a manual approve/deny decision). Like the decisions it
+-- is a compare-and-swap, from the statuses the withdrawal checked: a request that
+-- moved on in between (approved, denied, spawned) matches no row
+-- (pgx.ErrNoRows), so the withdrawal can't overwrite it.
 -- name: SetRequestCanceled :one
 UPDATE request
 SET status = 'canceled',
@@ -98,6 +101,7 @@ SET status = 'canceled',
     decided_at = now(),
     updated_at = now()
 WHERE id = sqlc.arg(id)
+  AND status = ANY(sqlc.arg(from_statuses)::text[])
 RETURNING *;
 
 -- FindLatestRequestForUser returns the caller's most recent request for a title

@@ -253,6 +253,21 @@ func (w *Worker) processTask(ctx context.Context, task model.ImportTask) error {
 
 	// On tx failure the hardlink is left as an orphan; a future scan picks it up.
 	err = w.repo.InTx(ctx, func(r *repo.Repository) error {
+		// The file row is what makes the title available, so record it under
+		// the tracking lock a withdrawal takes: a concurrent withdrawal then
+		// sees this import either committed (and refuses) or not yet begun.
+		// Tracking before want, the lock order withdrawal uses. An untracked
+		// title has no spawned request to race.
+		tracking, terr := r.FindTrackingByMediaItem(ctx, task.MediaItemID)
+		switch {
+		case terr == nil:
+			if _, lerr := r.LockTracking(ctx, tracking.ID); lerr != nil {
+				return lerr
+			}
+		case !apperrors.IsNotFound(terr):
+			return terr
+		}
+
 		// Closed-world create: the import knows the identity up front, so
 		// the file row is born with media_item_id / episode_id set.
 		mediaItemID := task.MediaItemID
