@@ -9,7 +9,7 @@
     :disabled="disabled"
     @click="emit('withdraw')"
   >
-    Cancel
+    Withdraw request
   </Button>
 </template>
 
