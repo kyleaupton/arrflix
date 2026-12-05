@@ -62,6 +62,7 @@ New work doesn't grow these specs. It gets a short per-ticket spec, and the owni
 | [Sources](./modules/sources/README.md) | Metadata providers and how we depend on them |
 | [Title status](./modules/title-status/README.md) | The acquisition read model |
 | [Errors](./patterns/errors/README.md) | Typed errors and the wire model |
+| [Facts and decisions](./patterns/facts-and-decisions/README.md) | Where configuration lives: facts on entities, decisions in rules |
 | [Navigation](./patterns/navigation/README.md) | Navigation and information architecture |
 | [Rules](./patterns/rules/README.md) | The shared predicate substrate |
 
