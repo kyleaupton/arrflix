@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse } from 'msw'
 import { handleMediaGetMovie, handleRequestsList, handleTitleStatusGet } from '@/client/msw.gen'
 import { server } from '@/test/server'
-import { renderWithApp } from '@/test/render'
+import { operator, renderWithApp } from '@/test/render'
 import { notFound, request, titleStatus } from '@/test/fixtures'
 import { promisesAcquisitionStops } from '@/test/copy'
 import Requests from './Requests.vue'
@@ -97,4 +97,38 @@ test('REQ-CANCEL-008: the requests list offers no withdrawal for a title already
   expect(await within(row('HD')).findByRole('button', { name: withdraw })).toBeInTheDocument()
   expect(within(row('4K')).queryByRole('button', { name: withdraw })).toBeNull()
   expect(screen.getAllByRole('button', { name: withdraw })).toHaveLength(1)
+})
+
+test('REQ-ROLE-006: an operator lists their own live request under My Requests with Withdraw', async () => {
+  const own = request({ status: 'pending', requestedBy: operator.sub })
+  // An operator's list read returns everyone's requests; only theirs is "mine".
+  const someoneElses = request({
+    id: '10000000-0000-0000-0000-000000000031',
+    tmdbId: 1003,
+    tier: '4K',
+    status: 'pending',
+    requestedBy: '00000000-0000-0000-0000-000000000009',
+  })
+  server.use(
+    handleRequestsList({ body: [own, someoneElses] }),
+    handleMediaGetMovie(notFound),
+    handleTitleStatusGet({
+      body: titleStatus({
+        state: 'awaiting_approval',
+        active: false,
+        viewer: { isRequester: true, requestId: own.id, intent: { tier: 'HD' } },
+        actions: [{ kind: 'cancel', enabled: true, requiresApproval: false }],
+      }),
+    }),
+  )
+  renderWithApp(Requests, { viewer: operator })
+
+  expect(
+    await screen.findByRole('tab', { name: 'My Requests', selected: true }),
+  ).toBeInTheDocument()
+  const panel = await screen.findByRole('tabpanel')
+  const withdraw = await within(panel).findByRole('button', { name: /^(cancel|withdraw)/i })
+  expect(within(panel).getByText('HD')).toBeInTheDocument()
+  expect(within(panel).queryByText('4K')).not.toBeInTheDocument()
+  expect(withdraw).toBeEnabled()
 })

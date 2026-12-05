@@ -3507,6 +3507,12 @@ components:
           type:
             - array
             - "null"
+        perspective:
+          description: Which look a screen shared by operators and requesters takes, derived from the user's role. Presentation only; actions are gated by permission keys.
+          enum:
+            - operator
+            - requester
+          type: string
         roles:
           description: Role names assigned to the user
           items:
@@ -3520,6 +3526,7 @@ components:
       required:
         - sub
         - roles
+        - perspective
         - permissions
       type: object
     MediaFields:

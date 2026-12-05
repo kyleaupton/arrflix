@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest'
-import { screen } from '@testing-library/vue'
+import { defineComponent, h } from 'vue'
+import { screen, waitFor } from '@testing-library/vue'
 import { handleTitleStatusGet } from '@/client/msw.gen'
 import type { MovieDetail } from '@/client/types.gen'
+import { useTitleStatus } from '@/composables/useTitleStatus'
+import { recordTitleProgress } from '@/realtime/titleProgress'
 import { server } from '@/test/server'
-import { renderWithApp } from '@/test/render'
+import { operator, renderWithApp, requester, type Viewer } from '@/test/render'
 import { titleStatus } from '@/test/fixtures'
 import MovieStatusCard from './MovieStatusCard.vue'
 
@@ -93,4 +96,81 @@ test('a movie nobody requested that is in cinemas gives its cinema and digital d
   })
 
   expect(await screen.findByText('In cinemas 3 Jul · digital release 12 Sep')).toBeInTheDocument()
+})
+
+// The card next to a probe that prints the same title-status query's state, so
+// a test can wait for the status to land before asserting the card is absent.
+const CardWithProbe = defineComponent({
+  props: { movie: { type: Object as () => MovieDetail, required: true } },
+  setup(props) {
+    const { status } = useTitleStatus('movie', props.movie.tmdbId)
+    return () => [
+      h('output', { 'aria-label': 'loaded state' }, status.value?.state ?? ''),
+      h(MovieStatusCard, { movie: props.movie }),
+    ]
+  },
+})
+
+const available = titleStatus({
+  state: 'available',
+  active: false,
+  counts: { available: 1, total: 1, working: 0 },
+  library: { fileCount: 1, hasFiles: true },
+})
+
+const downloading = titleStatus({ state: 'downloading', phase: 'downloading', active: true })
+
+// 2 MB/s renders as "2 MB/s".
+const speed = /MB\/s/
+
+async function renderAvailable(viewer: Viewer) {
+  server.use(handleTitleStatusGet({ body: available }))
+  renderWithApp(CardWithProbe, { props: { movie: movie() }, viewer })
+  await waitFor(() => expect(screen.getByLabelText('loaded state')).toHaveTextContent('available'))
+}
+
+async function renderDownloading(viewer: Viewer) {
+  recordTitleProgress({
+    mediaType: 'movie',
+    tmdbId: movie().tmdbId,
+    progress: 0.42,
+    bytesPerSecond: 2_000_000,
+    etaSeconds: 600,
+  })
+  server.use(handleTitleStatusGet({ body: downloading }))
+  renderWithApp(MovieStatusCard, { props: { movie: movie() }, viewer })
+  return await screen.findByText(/^42%/)
+}
+
+test('REQ-ROLE-002: the operator perspective hides the card once the movie is available', async () => {
+  await renderAvailable(operator)
+  expect(screen.queryByText('Available to watch')).not.toBeInTheDocument()
+})
+
+test('REQ-ROLE-002: the operator perspective shows download speed while downloading', async () => {
+  expect(await renderDownloading(operator)).toHaveTextContent(speed)
+})
+
+test('REQ-ROLE-002: the requester perspective keeps the card once the movie is available', async () => {
+  await renderAvailable(requester)
+  expect(screen.getByText('Available to watch')).toBeInTheDocument()
+})
+
+test('REQ-ROLE-002: the requester perspective shows no download speed while downloading', async () => {
+  expect(await renderDownloading(requester)).not.toHaveTextContent(speed)
+})
+
+// A requester-perspective viewer who happens to hold the operator's job keys.
+const requesterWithJobKeys: Viewer = {
+  ...requester,
+  permissions: [...requester.permissions, 'jobs.read', 'jobs.manage'],
+}
+
+test('REQ-ROLE-002: job keys without the operator role keep the card once the movie is available', async () => {
+  await renderAvailable(requesterWithJobKeys)
+  expect(screen.getByText('Available to watch')).toBeInTheDocument()
+})
+
+test('REQ-ROLE-002: job keys without the operator role show no download speed', async () => {
+  expect(await renderDownloading(requesterWithJobKeys)).not.toHaveTextContent(speed)
 })

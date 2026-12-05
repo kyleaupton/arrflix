@@ -1526,6 +1526,10 @@ export type MeResponse = {
      */
     permissions: Array<string> | null;
     /**
+     * Which look a screen shared by operators and requesters takes, derived from the user's role. Presentation only; actions are gated by permission keys.
+     */
+    perspective: 'operator' | 'requester';
+    /**
      * Role names assigned to the user
      */
     roles: Array<string> | null;
@@ -3668,6 +3672,10 @@ export type MeResponseWritable = {
      * Effective global permission keys the user holds
      */
     permissions: Array<string> | null;
+    /**
+     * Which look a screen shared by operators and requesters takes, derived from the user's role. Presentation only; actions are gated by permission keys.
+     */
+    perspective: 'operator' | 'requester';
     /**
      * Role names assigned to the user
      */

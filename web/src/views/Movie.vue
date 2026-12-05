@@ -44,10 +44,10 @@
             <div class="flex min-w-0 flex-col gap-10">
               <MovieStatusCard :movie="data" />
 
-              <AttentionCard v-if="auth.canManageJobs" :tmdb-id="id" type="movie" />
+              <AttentionCard v-if="auth.isOperatorPerspective" :tmdb-id="id" type="movie" />
 
               <div
-                v-if="auth.canViewJobs && data.files?.length"
+                v-if="auth.isOperatorPerspective && data.files?.length"
                 class="bg-card rounded-lg border p-4 sm:p-6 space-y-4"
               >
                 <h2 class="text-xl font-semibold">Local Files</h2>
