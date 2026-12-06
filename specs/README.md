@@ -43,6 +43,8 @@ New work doesn't grow these specs. It gets a short per-ticket spec, and the owni
 | [Story 4: Failed search recovery](./stories/04-failed-search-recovery.md) | The indexers don't have it yet |
 | [Story 7: Requester cancels](./stories/07-requester-cancels.md) | Withdrawing a request |
 | [Story 9: Not out yet](./stories/09-not-out-yet.md) | Asking for something that isn't released |
+| [Activity](./patterns/audit/README.md) | Events, evidence, and the story of the library (V1: configuration history) |
+| [Config manifest](./patterns/config-manifest/README.md) | What counts as configuration (V1: classification and secret fields) |
 
 ### as-built
 
@@ -72,7 +74,6 @@ New work doesn't grow these specs. It gets a short per-ticket spec, and the owni
 | --- | --- |
 | [Hygiene](./modules/hygiene/README.md) | Finding and fixing entropy over time |
 | [Media-server](./modules/media-server/README.md) | Surfacing the library in Plex / Jellyfin (V1.1 starts here) |
-| [Audit](./patterns/audit/README.md) | The system-wide decision-artifact pattern (V1.1 search history is its first producer) |
 | [Connectivity health](./patterns/connectivity-health/README.md) | The runtime-liveness pattern |
 | [Work dispatch](./patterns/work-dispatch/README.md) | Non-poll worker wake-ups over a durable queue |
 | [Story 5: Multi-requester scope union](./stories/05-multi-requester-scope-union.md) | Two requesters, one series |

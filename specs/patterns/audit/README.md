@@ -1,179 +1,209 @@
 ---
-status: deferred
+status: v1
 ---
 
-# Audit — the system-wide decision-artifact pattern
+# Activity — events, evidence, and the story of the library
 
-This doc defines a **cross-cutting pattern**: every consequential automated decision Arrflix makes leaves a row that explains *what was decided* and *why*. The pattern shows up in [acquisition](../../modules/acquisition/README.md) (which release got picked / rejected), [routing](../../modules/routing/README.md) (where a release was dispatched), [matching](../../modules/matching/README.md) (what identity a file resolved to), and [hygiene](../../modules/hygiene/README.md) (what problems were detected).
+Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-The producers each own their own table — the shapes diverge — but three things are centralized here: the *principle*, the *retention configuration*, and the *Activity view* that aggregates across producers.
+> **Beyond what's built:** all of it. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, `auth_audit` records session lifecycle only, and a request row keeps only its latest decision. Nothing writes `activity_event`, and there is no Activity view or entity timeline. V1 builds the event store, configuration-change events (`REQ-ACT-*` in [V1.md](../../V1.md)) and session events in place of `auth_audit`. Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
 
 ## TL;DR
 
-- **Principle:** every consequential automated decision writes an audit row. Append-only at the producer side. Subsystems own their tables; the pattern is shared.
-- **Why separate tables:** producers have genuinely different shapes (per-(want, release) vs per-file-with-supersession vs per-rule-with-lifecycle). Collapsing into one table would either lose information or grow giant JSONB columns. The shared principle is sufficient; shared storage is not.
-- **Centralized retention.** One settings page (`System → Retention`) configures TTLs per audit-trail type. No per-subsystem retention config.
-- **Activity view.** A unified chronological feed reading across producers. The library has a *story*, not just a state.
-- **Common conceptual fields** every audit row has: target, decision/outcome, reason, decider, timestamp. Subsystem-specific fields layer on top.
+- **One shared event store, many evidence tables.** Every story beat is one row in `activity_event`: when, what kind, who (or the system), through what, about which entities, a summary, and a pointer to its evidence. What explains an automated choice in depth (per-release rejections, match candidates) stays in the producer's own table.
+- **Who acted is a field, not a stream.** A person's change, an agent's change and an automated decision are all events. The *action log* ("what did Kyle do?") is a filter over events, not a separate table.
+- **Every event records `via`.** The credential that authenticated, the door it came through (web, API, MCP), and the client's self-reported name. "Kyle · via Claude (MCP)" is a first-class answer.
+- **Events are about entities, plural.** A link table attaches each event to every entity it concerns. Any entity's timeline, and any user's page, is one indexed query.
+- **Written with the change, in the same transaction.** No change without its event; no event for a change that rolled back. Services and workers write them, from the request's Principal.
+- **Retention is per kind, and evidence expires before the story.** "Searched; 47 releases considered" outlives the 47 per-release rows.
+- **Configuration changes carry before/after snapshots**, secrets redacted. That is what makes undo possible later, and what makes agent-driven writes safe to allow.
 
-## Why this is a cross-cutting pattern, not a module
+## Vocabulary
 
-Three subsystems all face the same operational need ("audit my decisions") with the same UX requirements (look at one row, scan a timeline, set retention). If we put that logic in one of the modules, the other two would either duplicate it or awkwardly depend on a peer. If we built a shared library, we'd over-design for code reuse that has minimal payoff (the producers' schemas are too different to share storage code).
+| Term | Means |
+| --- | --- |
+| **Event** | One story beat, in `activity_event`. Small, uniform, browsable. |
+| **Evidence** | A producer's own record that explains an automated choice in depth: a search run's per-release verdicts, a match's ranked candidates. Linked from its event. Optional — most events need none. |
+| **Actor** | The user an event is attributed to, or the system. |
+| **Via** | How the actor reached Arrflix: credential, door, client hint. |
+| **Subject** | An entity an event is about. An event has one or more. |
+| **Activity** | The read surfaces over events: the global feed, an entity's timeline, a user's page. |
+| **Action log** | Activity filtered to events with a user as actor. A view, not a store. |
 
-The right shape is: **producers share a principle and the operational surfaces; they don't share an implementation.** Same pattern as [errors](../errors/README.md) — typed errors are a contract every layer honors; there's no "errors service."
+"Audit" is not used as a term: it was carrying three meanings (explaining automated choices, recording who did what, and hygiene's nightly check). Hygiene's job is a *check*, not an audit.
 
-## The shape
+## Why one event store with separate evidence
 
-Every audit row has, conceptually:
+Producers have genuinely different evidence. A search run's per-release gate trace, a match's supersession chain and a hygiene finding's lifecycle don't share a schema, and forcing them into one table either loses information or buries it in JSONB. That evidence stays with its producer.
 
-| Field          | Meaning                                                                  |
-| -------------- | ------------------------------------------------------------------------ |
-| `timestamp`    | When the decision was made                                               |
-| `target`       | What the decision was about (media item / file / want / etc.)            |
-| `outcome`      | What was decided (`grabbed`, `confident_match`, `detected`, ...)         |
-| `reason`       | Structured + human-readable explanation                                  |
-| `decider`      | `auto` / `user:<id>` / `rule:<id>`                                       |
-| Subsystem fields | Whatever else that producer needs                                      |
+The *story* is uniform, though. Every beat has a time, a kind, an actor, subjects and a sentence. Browsing it — newest first, paginated, filtered by entity, actor or kind, scoped by what the reader may see — needs one indexed table. Reading it as a union over every producer's table makes each new producer a change to the feed query, its pagination and its scoping.
 
-The subsystem-specific fields are what differentiate. They diverge because the producers answer different questions:
+So the split is by *granularity*, not by producer: events are the story, evidence is what you drill into.
 
-| Producer                                      | Question answered                                          | Distinctive fields                                                       |
-| --------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| [Acquisition](../../modules/acquisition/README.md) | "Every release we looked at, what we did with it, why" | `(want, search_run, release)`; score; gate trace; runner-up vs rejected   |
-| [Routing](../../modules/routing/README.md)    | "Where did this grabbed release go and per which rule"     | `download_job`; firing rule (denormalized snapshot); applied action set   |
-| [Matching](../../modules/matching/README.md)  | "The journey of identifying this file"                     | Per-file with supersession chain; resolver evidence; confidence           |
-| [Hygiene](../../modules/hygiene/README.md)    | "What's wrong now, what's been wrong before"               | `(rule, target)`; lifecycle (detected → resolved/dismissed); severity     |
+## The event
 
-We deliberately do not collapse them. The producers, consumers, and read patterns are too different — and the cost of duplication is small (a few hundred lines of producer-side write code each).
+Conceptually (exact columns are pinned in the implementing ticket):
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `occurred_at` | Identity and time of the beat. |
+| `kind` | Typed dotted name, owned by the producer: `search.completed`, `routing_rule.updated`, `request.approved`, `download.grabbed`, `session.created`. Determines renderer and retention. |
+| `actor_user_id` | The user it is attributed to. NULL means the system. The FK is `ON DELETE SET NULL`; the actor's name is also snapshotted in `data` so the story survives account deletion. |
+| `via_credential` | `session` / `token` / `oauth` / none, plus the credential's id and a **snapshot of its label** ("Claude", "Kyle's iPhone"), so renaming or revoking a token doesn't rewrite history. |
+| `via_door` | `web` / `api` / `mcp` / `system`. |
+| `via_client` | Self-reported client name and version (MCP `clientInfo`, user agent). Display only. |
+| `summary` | A plain-text sentence, written at event time, with names as they were then. The fallback for any reader without a renderer for this kind, including agents. |
+| `data` | Small JSONB the renderer needs: name snapshots, outcome, counts, and for configuration changes the before/after snapshot. Bounded; anything large is evidence. |
+| `evidence_ref` | Optional `(type, id)` pointing at the producer's evidence row, for drill-down. |
+
+And, one-to-many:
+
+| Field | Meaning |
+| --- | --- |
+| `subject_type`, `subject_id` | An entity the event is about: `media_item`, `want`, `request`, `user`, `routing_rule`, `library`, `downloader`, … |
+| `role` | `primary` (exactly one — what the summary is about) or `related`. |
+
+Indexed on `(subject_type, subject_id, occurred_at)`, which is the entity timeline query.
+
+### Actor and via are trustworthy in different degrees
+
+The credential and the door are verified: they are what authenticated and where the request entered. They are the only parts of `via` that may affect authorization or be treated as fact. The client hint is whatever the client says it is; OAuth client names are self-declared too. Rendered as "Kyle · via Claude (MCP)" with the detail on hover.
+
+### Rules are subjects, not actors
+
+An automated choice made because a rule matched has the system as actor and the rule as a `related` subject. "This rule fired 47 times this week" is then the rule's timeline. A user who bulk-applies a rule is the actor; the rule is still a subject.
+
+## What becomes an event
+
+> An event is something a person would want to see when reading the story of a title, a user or a setting.
+
+- **State changes a user would notice**: a request decided, a want grabbed or failed, an import completed, a file matched or re-matched.
+- **Every change a person makes** to configuration, users, requests or the library, through any door.
+- **Completed automated decisions**: a search run (with its outcome), a routing dispatch, a hygiene finding opened or resolved.
+- **Security-relevant authentication**: session created, revoked, reuse detected; token created and revoked.
+
+Not events: polling ticks, progress percentages, retries in flight, and transient upstream failures that recovered. Those are logs, or [connectivity health](../connectivity-health/README.md) when they're about an upstream. A failure becomes an event when it changes what a user sees ("import failed").
+
+**Granularity:** one event per beat, not per item considered. A search run is one `search.completed` event; its 47 candidates are evidence.
+
+## Writing events
+
+- **Services and workers write events**, through a repo helper, inside the transaction that makes the change. Handlers don't (they don't know the diff or the subjects); domain modules don't (they're pure).
+- **Actor and via come from the Principal** in the context. A background job runs as the explicit system principal; a write with no principal at all is a bug, not a system event.
+- **Secrets never enter an event.** Snapshots go through the same redaction as API responses: a downloader's password is recorded as changed, never as a value.
+- **Events are append-only.** Corrections are new events. Only retention deletes.
 
 ## Retention
 
-One settings page: `System → Retention`. Default policies (configurable):
+Each kind declares a retention class. Evidence has its own retention and typically expires first; an event whose evidence is gone still renders, with "details expired".
 
-| Audit type                                    | Default retention                          |
-| --------------------------------------------- | ------------------------------------------ |
-| Acquisition decisions — `grabbed`             | Forever (until the want is canceled)       |
-| Acquisition decisions — `manual_override`     | Forever                                    |
-| Acquisition decisions — `runner_up`           | 90 days                                    |
-| Acquisition decisions — `rejected`            | 30 days                                    |
-| Routing evaluations                           | Forever for active jobs; 90 days post-job  |
-| Match decisions — current (non-superseded)    | Forever                                    |
-| Match decisions — superseded                  | Forever (the supersession chain *is* the story) |
-| Hygiene findings — `open`                     | Until resolved                             |
-| Hygiene findings — `resolved`                 | 90 days                                    |
-| Hygiene findings — `dismissed`                | Forever (we don't want to re-surface dismissed findings) |
-| Scan history (`scan_run`)                     | 1 year                                     |
+Defaults, configurable on one `System → Retention` page:
 
-Knobs are per audit type, not per-subsystem-as-a-whole — because different *kinds* of rows within one producer need different retention (e.g., grabbed vs rejected acquisition decisions).
+| Class | Examples | Default |
+| --- | --- | --- |
+| Actions by a person | configuration changes, request decisions, user management, token lifecycle | Forever |
+| Milestones | grabbed, imported, available, matched, finding opened/resolved | 1 year |
+| Routine automated outcomes | `search.completed` with nothing acceptable | 90 days |
+| Authentication | session created / revoked | 1 year |
 
-**Enforcement** is a background pruner that runs daily. Bulk delete from the settings UI is a one-click action with a destructive preflight (count + estimated bytes freed).
+| Evidence | Default |
+| --- | --- |
+| Search candidates — grabbed, manual override | As long as their event |
+| Search candidates — runner-up | 90 days |
+| Search candidates — rejected | 30 days |
+| Match decisions | Forever (the supersession chain is the story) |
+| Hygiene findings — dismissed | Forever (so they don't re-surface) |
 
-**Why centralized:**
+A daily pruner enforces both. Bulk-delete from the settings page shows a count first.
 
-- A user shouldn't have to hunt across four settings pages to set "keep my decision logs for 90 days."
-- Retention defaults are part of the install's character; per-subsystem retention drift is operational sprawl.
-- The retention UI is the natural home for related affordances: "export everything before pruning," "bulk-delete now," "show me how much storage decisions consume."
+## Reading
 
-## The Activity view
+One list operation with filters, used by every surface and by MCP:
 
-A unified chronological view that reads across producers. URL: `/activity` (or similar). Read-only.
+- **Subject** — an entity's timeline (title focus page, user page, rule, library, downloader).
+- **Actor** — what a user did. A user page shows both: things they did (actor) and things done to them (subject).
+- **Kind** prefix, **door**, **time range**, cursor pagination, newest first.
 
-Shape:
+| Surface | Query |
+| --- | --- |
+| `/activity` | All events the reader may see. |
+| Entity timeline | `subject = X`. A component every focus page can embed. |
+| User page | `actor = U` ∪ `subject = U`. |
+| Drill-down | Follows `evidence_ref` to the producer's own detail view. |
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│  Activity                                          [filters]  [export]│
-├──────────────────────────────────────────────────────────────────────┤
-│  2026-05-22  14:38   ✅  Dune Part Two — available on Plex            │
-│              14:35   📥  Dune Part Two — imported (45 GB → movies-4k) │
-│              14:33   🎯  Dune Part Two — matched as TMDB 693134 (0.98)│
-│              14:21   ⬇   Dune Part Two — grabbed (2160p WEB-DL, 47 GB)│
-│              14:21   ▶   Dune Part Two — routed via "4K → bigdisk"    │
-│                                                                       │
-│  2026-05-22  09:12   ⚠   /movies/old/The Old Man.mkv — broken hardlink│
-│              03:00   🧹  Nightly audit completed — 4 new findings     │
-└──────────────────────────────────────────────────────────────────────┘
-```
+Activity is history; [title status](../../modules/title-status/README.md) is state. A title page renders its current state from the projection and its story from events. New events may be published over [realtime](../../modules/realtime/README.md) so open timelines grow live.
 
-Each row is a clickable narrative summary. Clicking opens the source subsystem's drill-down: an acquisition decision goes to the decision detail; a match goes to the match-decision chain; a hygiene finding goes to the finding story view.
+**Visibility.** Admins see every event. Requester visibility is a predicate over subjects (an event about their own request, want or tracking), defined in the [users spec](../../modules/users/README.md#activity-visibility-scoping). Scoping by subject is one more reason subjects are tabular.
 
-**Filters:**
+## Producer contract
 
-- By target (this media item / file / library)
-- By kind (acquisitions / routing / matches / findings)
-- By decider (auto vs manual)
-- By time range
-- Free-text search across reasons
+A producer:
 
-**Drill-down semantics:**
+1. Declares its event kinds, each with a retention class and a `summary` template.
+2. Writes its events in the same transaction as the change, with subjects, and actor and via from the Principal.
+3. Owns evidence tables if its decisions need explaining in depth, sets `evidence_ref`, and declares their retention.
+4. Registers a frontend renderer per kind (icon, sentence, link), and a drill-down route if it has evidence.
 
-- The Activity view is *additive* over the per-subsystem dashboards. Hygiene's dashboard, the matcher inbox, the decision-log detail page — all stay. Activity is the cross-cutting timeline; they're the focused workspaces.
+## First producers
 
-**Scope:**
+The event shape is designed against two producers at opposite ends — if it fits both, it fits the rest. Configuration changes ship in V1; search history in V1.1.
 
-- Admins see everything.
-- Requesters (when those exist) see activity related to their own requests/wants only. Defined in the users-permissions-approval spec when it lands.
+### Search history (automated, high volume, with evidence)
 
-## What this pattern enables
+Owned by [acquisition](../../modules/acquisition/README.md#decision-logging); satisfies `REQ-SEARCH-004` and `REQ-SEARCH-005`.
 
-- **"Why did this happen?"** is answerable for every automated decision. Same approach across the system, not a one-off per subsystem.
-- **The library has a story.** "What happened on 2026-04-12?" is a useful question; the Activity view answers it.
-- **New audit-shaped data fits without re-inventing UX.** Future subsystems (notifications? imports? scan? approval?) that want to leave decision trails just declare their table + retention type and register a row renderer for the Activity view. No new settings page; no new dashboard concept.
+- **Event:** `search.completed`, one per search run. `data.outcome` is `grabbed`, `nothing_acceptable`, `nothing_found` or `indexers_unavailable`, with counts and which indexers answered.
+- **Subjects:** the want (primary), the media item, the quality profile.
+- **Evidence:** the search run and one row per release considered, with its verdict (`grabbed`, `runner_up`, `rejected`, `excluded`) and structured reason. Shape owned by acquisition.
+- A grab also produces `download.grabbed`, with the routing rule that fired, the library and the downloader as related subjects.
 
-## What this pattern does NOT do
+### Configuration changes (human, low volume, with a diff)
 
-- **Enforce a shared schema.** Subsystems own their tables.
-- **Replace per-subsystem dashboards.** Drill-down UIs stay; Activity is additive.
-- **Provide compliance-grade audit trail.** Rows are observable, not signed; tamper-evident audit is out of scope.
-- **Unify the *configuration* engines.** Quality, routing, hygiene, matching — all have different evaluation models and different config surfaces. This pattern unifies the *observability* of their outputs, not their inputs.
+Which entities are configuration, which of their fields are secret, and how they reference each other is defined once, in the [config manifest](../config-manifest/README.md). This producer covers every entity the manifest lists; nothing here keeps its own list.
 
-## Producer responsibilities
+- **Events:** `<entity>.created`, `.updated`, `.deleted` for each manifest entity, plus operations that change several at once (`routing_rules.reordered`).
+- **Subjects:** the changed entity (primary), plus entities it references (a routing rule's target library).
+- **Data:** the before and after snapshot of **that one entity** — one routing rule, one quality profile with its format scores — never the whole configuration. A few hundred bytes to a few KB. Secret fields are redacted per the manifest. Snapshots, not patches: the diff is computed when read, and a snapshot is what undo restores.
+- No evidence table; the snapshot is the evidence.
 
-Each producer subsystem must:
+Change history is not a backup. Retention can prune it, and rebuilding the whole configuration at a past moment would mean replaying every event. Export, import and whole-configuration versions are the manifest's concern.
 
-1. Define a table that captures its decision shape (subsystem-specific fields + the common conceptual fields above).
-2. Write rows synchronously with the decision (or in a tightly-coupled async batch — see the [acquisition spec](../../modules/acquisition/README.md#decision-logging) for the bulk-insert-at-end-of-Pick pattern).
-3. Declare its retention type(s) — the audit-pattern config drives the actual pruning.
-4. Implement a single drill-down route that takes a row ID and renders the subsystem-native detail page.
-5. Implement a row renderer for the Activity view (icon, summary line, link target).
+## Existing tables
 
-That's the full contract. No shared library, no shared base class, no shared schema — just the contract and the consumers.
+| Table | Becomes |
+| --- | --- |
+| `match_decision` | Evidence. Each decision also writes a `match.decided` event. `decided_by` (`'auto'` / `'user:<id>'` text) becomes a nullable `decided_by_user_id` FK with `ON DELETE SET NULL`, so the matcher's own views keep working after the actor is deleted. |
+| `download_job_event`, `import_task_event` | Evidence: the per-job operational log, unchanged. Milestones (grabbed, completed, failed, imported) write events, and so does a person's action on a job (requesting a reimport), with its actor. Deleting a job cascades its log away; the events survive and render "details expired". |
+| `auth_audit` | Dropped. Session lifecycle becomes `session.*` events with the user as actor and subject; admin actions become events with an actor and a user subject. Only state lives in `user_session`; its history is events. |
+| Request `decided_by` / `decided_at` | Stay as current state. Each transition also writes a `request.*` event, which is the history the [requests spec](../../modules/requests/README.md#audit) asks for. |
 
-## Interactions
+Evidence tables need no pointer back to their event; the event's `evidence_ref` carries the link. `match_decision` is keyed by `BIGSERIAL` and the rest by UUID, so `evidence_ref` holds an id of either form.
 
-| Neighbor                                          | How it interacts                                                              |
-| ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [Acquisition](../../modules/acquisition/README.md) | Producer; writes per-`(want, search_run, release)` rows                       |
-| [Routing](../../modules/routing/README.md)         | Producer; writes per-`download_job` rows                                      |
-| [Matching](../../modules/matching/README.md)       | Producer; writes per-file rows with supersession chains                       |
-| [Hygiene](../../modules/hygiene/README.md)         | Producer; writes per-`(rule, target)` rows with lifecycle                     |
-| [Errors](../errors/README.md)                      | Sibling cross-cutting pattern. An error is observability for the failure path; an audit row is observability for the decision path. They're complementary; an audit row can reference an error's `Op` for failed decisions. |
-| [Notifications](../../modules/notifications/README.md) | Subscribes to audit-row creation for push-notification triggers ("upgrade proposed", "match needs review"). |
+Existing rows are not backfilled into events; timelines start when their producer starts writing.
+
+## What this does not do
+
+- **Compliance-grade audit.** Rows are not signed or tamper-evident.
+- **Replace logs.** Operational and runtime detail stays in logs.
+- **Replace per-subsystem workspaces.** The matcher inbox, the hygiene dashboard and the request queue stay; Activity links into them.
+- **Undo.** Snapshots make it possible; the operation is unbuilt design (see open questions).
 
 ## Open questions
 
-1. **Decider granularity.** `auto` is fine for most rows; for rule-driven decisions, do we link back to the rule ID? Lean: yes — enables "this rule fired 47 times this week" analytics.
-2. **Activity-view scope for requesters.** Admin sees all; requester sees their own. What counts as "theirs" — only their request → want chain? Or also matches against media they requested? Defer to users/permissions spec.
-3. **Cross-subsystem correlation.** Acquisition grabs X → matcher identifies the resulting file as Y. There's a natural causal chain. Worth storing as explicit links? Lean: no for v1; the Activity view's chronological adjacency is usually enough. Add explicit links if and when a real query needs them.
-4. **Storage volume.** Busy libraries could generate thousands of decision rows per day. Retention defaults above are conservative; we may want aggressive defaults (or compression) once we see real volume.
-5. **Export.** CSV/JSON export for the Activity view? Lean: yes for power users / debugging. The settings page's "before-prune export" is a related affordance.
-6. **Per-target activity feed.** A "show me everything that ever happened to this media item" view is the same query shape, scoped. Probably part of the media focus page rather than the Activity view itself. Pin in the UI iteration.
-7. **What about failed jobs / errored decisions?** A failed search, a routing error, an import failure — are those audit rows or just operational logs? Lean: audit rows where there's an intentional decision (e.g., "tried to route, no rule matched"); operational logs where it's a runtime failure (e.g., "indexer returned 500"). Don't conflate.
-8. **Renderer registration mechanism.** The Activity view aggregates by reading from each producer table. How is the renderer registered — code-level interface, config-driven, or something else? Pin in implementation; the spec is renderer-agnostic.
+1. **Coalescing repeats.** A want searched every few hours writes many identical `nothing_acceptable` events. Collapse consecutive identical outcomes into one event with a count and last-seen time ("searched 14 times since Tuesday, nothing acceptable")? Lean: yes for `search.completed` only, as an explicit exception to append-only; it also gives `REQ-SEARCH-006` a real cumulative count.
+2. **Grouping for undo.** An agent session that changes six rules is one intent. Record a group id on events made in one batch, so "revert this batch" is possible? Lean: yes, decided with undo.
+3. **Permission to read.** A new `activity.read` key for the admin perspective, alongside the permission-key split for rules? Decided with the key split.
+4. **Directory name.** This doc lives at `patterns/audit/`, linked from many specs. Rename to `patterns/activity/` and update links?
+5. **Hygiene for configuration.** Contradictory or never-matching rules are configuration entropy. A hygiene category, or something else? Raised here because the evidence would be events; owned by [hygiene](../../modules/hygiene/README.md).
 
-## What we're explicitly not deciding here
+## Neighbors
 
-- Exact table shapes (those live in each producer's spec)
-- The Activity view's exact UI layout, beyond the sketch above
-- Export formats
-- Retention enforcement implementation (pruner cadence, batch sizes)
-- Cross-subsystem causal-link modeling
-- A formal "auditable decision" interface in code
-
-## Doc neighbors
-
-- [Acquisition](../../modules/acquisition/README.md) — producer
-- [Routing](../../modules/routing/README.md) — producer
-- [Matching](../../modules/matching/README.md) — producer
-- [Hygiene](../../modules/hygiene/README.md) — producer
+- [Acquisition](../../modules/acquisition/README.md) — search history producer
+- [Matching](../../modules/matching/README.md) — `match_decision` evidence
+- [Requests](../../modules/requests/README.md) — request lifecycle events
+- [Users](../../modules/users/README.md) — actors, `auth_audit`, visibility scoping
+- [Hygiene](../../modules/hygiene/README.md) — findings as events and evidence
+- [Title status](../../modules/title-status/README.md) — state, where this is history
+- [Config manifest](../config-manifest/README.md) — which entities config-change events cover, and which fields are secret
+- [Facts and decisions](../facts-and-decisions/README.md) — configuration that config-change events record
 - [Errors](../errors/README.md) — sibling cross-cutting pattern
