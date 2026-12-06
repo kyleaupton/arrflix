@@ -25,7 +25,9 @@ test('REQ-TOKEN-007: the API access switch saves auth.api_tokens_enabled', async
 
   const toggle = await screen.findByRole('switch', { name: 'API access' })
   expect(
-    screen.getByText('Let scripts and AI agents (MCP) act as you with an access token.'),
+    screen.getByText(
+      'Let people use access tokens for scripts and AI agents (MCP). Turning this off stops every token at once.',
+    ),
   ).toBeInTheDocument()
   expect(toggle).toHaveAttribute('aria-checked', 'true')
 

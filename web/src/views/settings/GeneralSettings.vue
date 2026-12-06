@@ -190,7 +190,8 @@ async function setApiTokensEnabled(on: boolean) {
             <div class="flex flex-col gap-0.5">
               <Label for="api-access" class="text-sm font-medium">API access</Label>
               <span id="api-access-help" class="text-xs text-muted-foreground">
-                Let scripts and AI agents (MCP) act as you with an access token.
+                Let people use access tokens for scripts and AI agents (MCP). Turning this off stops
+                every token at once.
               </span>
             </div>
             <Switch

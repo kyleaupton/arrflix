@@ -19,6 +19,7 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/http/handlers"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/service"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
@@ -190,7 +191,10 @@ func TestReqToken002_TokenLimitedToUserAndPreset(t *testing.T) {
 	// auth-me through a read_only token lists only read keys.
 	var me handlers.MeResponse
 	app.GETAs(t, readOnly.Token, "/api/v1/auth/me", &me, http.StatusOK)
-	want := []string{authz.LibraryRead, authz.RequestViewOwn, authz.RequestViewAny, authz.JobsRead, authz.HygieneRead, authz.AdminSettingsRead}
+	want := []string{
+		authz.LibraryRead, authz.RequestViewOwn, authz.RequestViewAny, authz.JobsRead, authz.HygieneRead,
+		authz.AdminSettingsRead, authz.AdminRulesRead, authz.AdminDownloadersRead, authz.AdminIndexersRead, authz.ActivityRead,
+	}
 	got := slices.Clone(me.Permissions)
 	slices.Sort(got)
 	slices.Sort(want)
@@ -516,4 +520,108 @@ func rawBodyWith(t *testing.T, app *testapp.App, token, method, path string, bod
 		t.Fatalf("%s %s = %d: %s", method, path, resp.StatusCode, b)
 	}
 	return string(b)
+}
+
+// evaluateBody is a routing-evaluate body for a movie release title.
+func evaluateBody(title string) map[string]any {
+	return map[string]any{
+		"mediaType": "movie",
+		"candidate": map[string]any{
+			"title": title, "filename": "", "link": "", "guid": "test-guid",
+			"indexer": "Test Indexer", "indexerId": 1, "indexerFlags": []string{},
+			"categories": []string{"Movies"}, "protocol": "torrent",
+			"publishDate": "2024-01-01T00:00:00Z",
+			"size":        1, "seeders": 1, "peers": 0, "age": 0, "ageHours": 0, "grabs": 0,
+		},
+	}
+}
+
+// TestAPIToken_ReadOnlySimulatesAndSeesEnvironment: a read_only token can run
+// the two dry runs and see downloaders, and still can't change rules,
+// settings or downloaders.
+func TestAPIToken_ReadOnlySimulatesAndSeesEnvironment(t *testing.T) {
+	t.Parallel()
+	app := testapp.New(t, dbtest.New(t))
+
+	dl, _, _ := seedDefaults(t, app)
+	profile := qaCreateProfile(t, app, "Test HD", nil)
+	tok := createAPIToken(t, app, app.Token, "reader", "read_only", "")
+
+	app.POSTAs(t, tok.Token, "/api/v1/quality-profiles/"+profile.ID.String()+"/test",
+		map[string]any{"title": "Movie.2020.1080p.BluRay.x264-GRP"}, nil, http.StatusOK)
+	app.POSTAs(t, tok.Token, "/api/v1/routing/evaluate",
+		evaluateBody("Movie.2020.1080p.BluRay.x264-GRP"), nil, http.StatusOK)
+	var dls []model.Downloader
+	app.GETAs(t, tok.Token, "/api/v1/downloaders", &dls, http.StatusOK)
+	if len(dls) != 1 {
+		t.Errorf("downloaders through read_only = %d, want 1", len(dls))
+	}
+	app.GETAs(t, tok.Token, "/api/v1/downloaders/path-checks", nil, http.StatusOK)
+
+	_ = refusal(t, app, tok.Token, http.MethodPost, "/api/v1/routing/rules",
+		makeRoutingRuleBody("ro", resolutionCondition("2160p")), http.StatusForbidden)
+	_ = refusal(t, app, tok.Token, http.MethodPatch, "/api/v1/settings",
+		patchSetting("site.title", "RO"), http.StatusForbidden)
+	_ = refusal(t, app, tok.Token, http.MethodPut, "/api/v1/downloaders/"+dl.ID.String(),
+		map[string]any{"name": "renamed"}, http.StatusForbidden)
+}
+
+// TestAPIToken_RulesPresetChangesOnlyRules: a rules token can create, update
+// and delete routing rules and quality profiles, and is refused every other
+// change.
+func TestAPIToken_RulesPresetChangesOnlyRules(t *testing.T) {
+	t.Parallel()
+	app := testapp.New(t, dbtest.New(t))
+
+	dl, _, _ := seedDefaults(t, app)
+	tok := createAPIToken(t, app, app.Token, "rules agent", "rules", "")
+	if tok.Preset != model.APITokenPresetRules {
+		t.Fatalf("created preset = %q, want rules", tok.Preset)
+	}
+
+	var rule model.RoutingRule
+	app.POSTAs(t, tok.Token, "/api/v1/routing/rules", makeRoutingRuleBody("4K", resolutionCondition("2160p")), &rule, http.StatusCreated)
+	app.DoAs(t, tok.Token, http.MethodPut, "/api/v1/routing/rules/"+rule.ID.String(),
+		makeRoutingRuleBody("4K renamed", resolutionCondition("2160p")), nil, http.StatusOK)
+	app.DoAs(t, tok.Token, http.MethodDelete, "/api/v1/routing/rules/"+rule.ID.String(), nil, nil, http.StatusNoContent)
+
+	var profile service.QualityProfileDetail
+	bins := []parsing.BinKey{qaBluray1080, qaWebdl1080}
+	app.POSTAs(t, tok.Token, "/api/v1/quality-profiles", qaProfileBody("Agent HD", bins, nil, nil), &profile, http.StatusCreated)
+	app.DoAs(t, tok.Token, http.MethodPut, "/api/v1/quality-profiles/"+profile.ID.String(),
+		qaProfileBody("Agent HD renamed", bins, nil, nil), nil, http.StatusOK)
+	app.DoAs(t, tok.Token, http.MethodDelete, "/api/v1/quality-profiles/"+profile.ID.String(), nil, nil, http.StatusNoContent)
+
+	const nilUUID = "00000000-0000-0000-0000-000000000000"
+	for _, c := range []struct {
+		id, method, path string
+		body             any
+	}{
+		{"settings-patch", http.MethodPatch, "/api/v1/settings", patchSetting("site.title", "rules")},
+		{"email-provider-save", http.MethodPut, "/api/v1/settings/email", map[string]any{}},
+		{"downloaders-update", http.MethodPut, "/api/v1/downloaders/" + dl.ID.String(), map[string]any{"name": "renamed"}},
+		{"indexers-save", http.MethodPost, "/api/v1/indexer", map[string]any{}},
+		{"wants-cancel", http.MethodPost, "/api/v1/wants/" + nilUUID + "/cancel", nil},
+	} {
+		if got := app.Status(t, tok.Token, c.method, c.path, c.body); got != http.StatusForbidden {
+			t.Errorf("%s through a rules token = %d, want 403", c.id, got)
+		}
+	}
+
+	// auth-me lists every read key plus admin.rules.write.
+	var me handlers.MeResponse
+	app.GETAs(t, tok.Token, "/api/v1/auth/me", &me, http.StatusOK)
+	var want []string
+	for _, k := range authz.AllKeys() {
+		if a, _ := authz.AccessOf(k); a == authz.AccessRead {
+			want = append(want, k)
+		}
+	}
+	want = append(want, authz.AdminRulesWrite)
+	got := slices.Clone(me.Permissions)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("auth-me permissions through rules = %v, want %v", got, want)
+	}
 }

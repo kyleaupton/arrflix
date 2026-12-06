@@ -42,9 +42,18 @@ type Expiry = NonNullable<ApiTokensCreateInputBody['expiresIn']>
 
 const NAME_MAX = 64
 
-const PRESETS: { value: Preset; label: string }[] = [
-  { value: 'read_only', label: 'Read-only' },
-  { value: 'full', label: 'Full' },
+const PRESETS: { value: Preset; label: string; description: string }[] = [
+  { value: 'read_only', label: 'Read-only', description: 'Can see everything, change nothing.' },
+  {
+    value: 'rules',
+    label: 'Rules',
+    description: 'Can see everything, and change quality, routing and naming rules.',
+  },
+  {
+    value: 'full',
+    label: 'Full',
+    description: 'Can do everything you can, except manage tokens and passwords.',
+  },
 ]
 
 const EXPIRIES: { value: Expiry; label: string }[] = [
@@ -81,6 +90,10 @@ function invalidateTokens() {
 
 function presetLabel(preset: Preset): string {
   return PRESETS.find((p) => p.value === preset)?.label ?? preset
+}
+
+function presetDescription(preset: Preset): string {
+  return PRESETS.find((p) => p.value === preset)?.description ?? ''
 }
 
 function formatDate(value: string | null): string {
@@ -395,7 +408,11 @@ async function confirmRevokeAll() {
           <div class="flex flex-col gap-2">
             <Label for="token-preset">Preset</Label>
             <Select v-model="createPreset">
-              <SelectTrigger id="token-preset" class="w-full">
+              <SelectTrigger
+                id="token-preset"
+                class="w-full"
+                aria-describedby="token-preset-description"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -405,6 +422,12 @@ async function confirmRevokeAll() {
               </SelectContent>
             </Select>
           </div>
+          <p
+            id="token-preset-description"
+            class="-mt-2 text-sm text-muted-foreground sm:order-last sm:col-span-2"
+          >
+            {{ presetDescription(createPreset) }}
+          </p>
           <div class="flex flex-col gap-2">
             <Label for="token-expiry">Expires</Label>
             <Select v-model="createExpiry">

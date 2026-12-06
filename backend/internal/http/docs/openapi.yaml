@@ -30,6 +30,7 @@ components:
         preset:
           enum:
             - read_only
+            - rules
             - full
           type: string
         revokedAt:
@@ -83,6 +84,7 @@ components:
         preset:
           enum:
             - read_only
+            - rules
             - full
           type: string
         revokedAt:
@@ -138,6 +140,7 @@ components:
           description: What the token may do, within what its user may do
           enum:
             - read_only
+            - rules
             - full
           type: string
       required:
