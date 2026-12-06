@@ -66,6 +66,10 @@ export const operator: Viewer = {
  * `useModal()` dialogs render into. Every API call goes through MSW, so declare
  * the responses the component needs with `server.use(...)` first.
  *
+ * The render is signed in: the viewer is set and the auth store holds an access
+ * token, which is what gates signed-in-only queries. `signedIn: false` renders
+ * with the viewer but no token.
+ *
  * `realtime` installs the app's realtime bindings on this render's query
  * client, as `main.ts` does. Pair it with `@/test/realtime` to deliver events.
  * The bindings register on the realtime module's listener registry, which lives
@@ -81,6 +85,7 @@ export function renderWithApp(
   options: {
     props?: Record<string, unknown>
     viewer?: Viewer
+    signedIn?: boolean
     realtime?: boolean
     route?: { path: string; at: string }
   } = {},
@@ -95,6 +100,7 @@ export function renderWithApp(
     perspective: viewer.perspective ?? 'requester',
     permissions: viewer.permissions,
   }
+  if (options.signedIn ?? true) auth.token = 'test-token'
 
   // The dialog list is module state shared by every test in the file.
   useDialogStore().closeAll()

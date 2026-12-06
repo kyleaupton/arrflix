@@ -7,7 +7,7 @@ import {
   usersUpdateRequestSettingsMutation,
   usersListQueryKey,
 } from '@/client/@tanstack/vue-query.gen'
-import type { User } from '@/components/tables/configs/userTableConfig'
+import type { User } from '@/client/types.gen'
 import BaseDialog from './BaseDialog.vue'
 import RequestSettingsFields from '@/components/users/RequestSettingsFields.vue'
 import { Button } from '@/components/ui/button'
@@ -55,18 +55,9 @@ const userForm = ref<{
 
 const userError = ref<string | null>(null)
 
-// The name of the user's role, read from the roles JSONB; null when they hold none.
+// The name of the user's role; null when they hold none.
 function currentRoleName(user: User): string | null {
-  if (!user.roles) return null
-  try {
-    const rolesArray = typeof user.roles === 'string' ? JSON.parse(user.roles) : user.roles
-    if (Array.isArray(rolesArray) && rolesArray.length > 0) {
-      return rolesArray[0].name || null
-    }
-  } catch {
-    // Unparseable roles read as no role.
-  }
-  return null
+  return user.roles?.[0]?.name ?? null
 }
 
 // Initialize form when user changes

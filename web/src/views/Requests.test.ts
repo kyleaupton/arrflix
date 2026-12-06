@@ -121,7 +121,7 @@ test('REQ-CANCEL-008: the requests list offers no withdrawal for a title already
   renderWithApp(Requests)
 
   const row = (tier: string) => screen.getByText(tier).closest('.rounded-lg') as HTMLElement
-  const withdraw = /^(cancel|withdraw)/i
+  const withdraw = 'Withdraw request'
 
   // Once the still-searching row offers withdrawal, both titles' status has loaded.
   await screen.findByText('HD')
@@ -158,7 +158,7 @@ test('REQ-ROLE-006: an operator lists their own live request under My Requests w
     await screen.findByRole('tab', { name: 'My Requests', selected: true }),
   ).toBeInTheDocument()
   const panel = await screen.findByRole('tabpanel')
-  const withdraw = await within(panel).findByRole('button', { name: /^(cancel|withdraw)/i })
+  const withdraw = await within(panel).findByRole('button', { name: 'Withdraw request' })
   expect(within(panel).getByText('HD')).toBeInTheDocument()
   expect(within(panel).queryByText('4K')).not.toBeInTheDocument()
   expect(withdraw).toBeEnabled()
