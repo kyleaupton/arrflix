@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
+	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
 	pw "github.com/kyleaupton/arrflix/internal/password"
 	"github.com/kyleaupton/arrflix/internal/repo"
@@ -16,10 +17,11 @@ type AuthService struct {
 	jwtSecret string
 	settings  *SettingsService
 	invites   *InvitesService
+	log       *logger.Logger
 }
 
-func NewAuthService(r *repo.Repository, cfg *cfg, settings *SettingsService, invites *InvitesService) *AuthService {
-	return &AuthService{repo: r, jwtSecret: cfg.jwtSecret, settings: settings, invites: invites}
+func NewAuthService(r *repo.Repository, l *logger.Logger, cfg *cfg, settings *SettingsService, invites *InvitesService) *AuthService {
+	return &AuthService{repo: r, log: l, jwtSecret: cfg.jwtSecret, settings: settings, invites: invites}
 }
 
 // Login verifies credentials and returns the authenticated user. The caller opens
@@ -39,10 +41,15 @@ func (s *AuthService) Login(ctx context.Context, login, password string) (model.
 			Op("AuthService.Login")
 	}
 
-	// Opportunistically upgrade hash format/cost
+	// Opportunistically upgrade hash format/cost. A failed upgrade never fails
+	// the login; it's logged so a hash that never upgrades is visible.
 	if pw.NeedsRehash(deref(user.PasswordHash)) {
-		if newHash, err := pw.Hash(password); err == nil {
-			_ = s.repo.UpdateUserPassword(ctx, user.ID, newHash)
+		newHash, err := pw.Hash(password)
+		if err == nil {
+			err = s.repo.UpdateUserPassword(ctx, user.ID, newHash)
+		}
+		if err != nil {
+			s.log.Warn().Err(err).Str("user_id", user.ID.String()).Msg("password rehash failed; login continues with the old hash")
 		}
 	}
 
@@ -94,18 +101,17 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 		strategy = "invite_only"
 	}
 
-	if strategy == "invite_only" {
-		if err := s.invites.CheckAndClaim(ctx, email); err != nil {
-			// CheckAndClaim already returns a typed error.
-			return model.User{}, err
-		}
-	}
-
-	// The user, their requester role and their Plex identity are written
-	// together so a failed write never leaves a user with no role or an
-	// unlinked Plex account. Repo translates unique violations to Conflict.
+	// The invite claim (under invite_only), the user, their requester role and
+	// their Plex identity are written together so a failed write never uses up
+	// the invite, leaves a user with no role, or leaves an unlinked Plex account.
+	// Repo translates unique violations to Conflict.
 	var user model.User
 	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		if strategy == "invite_only" {
+			if err := s.invites.ClaimByEmailTx(ctx, tx, email); err != nil {
+				return err
+			}
+		}
 		role, err := tx.GetRoleByName(ctx, model.RoleRequester)
 		if err != nil {
 			return err

@@ -135,7 +135,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	return &Services{
 		Activity:           activity,
 		Acquisition:        NewAcquisitionService(r, l, indexerSource, routingSvc, quality, proposals),
-		Auth:               NewAuthService(r, cfg, settings, invites),
+		Auth:               NewAuthService(r, l, cfg, settings, invites),
 		Authz:              authz,
 		Downloaders:        NewDownloadersService(r, activity),
 		DownloadCandidates: NewDownloadCandidatesService(r, l, indexerSource, media, routingSvc),

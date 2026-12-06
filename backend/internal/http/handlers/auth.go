@@ -178,23 +178,12 @@ type AcceptInviteOutput struct {
 	SetCookie http.Cookie `header:"Set-Cookie"`
 }
 
-// AcceptInvite redeems an invite link: it validates the token, provisions the
-// account with the invited email, role and request settings, consumes the invite, and opens a session
-// so the invitee lands logged-in. The token is validated before the account is
-// created and consumed only after — so a failed create (weak password, taken
-// username/email) leaves the link live to retry.
+// AcceptInvite redeems an invite link (InvitesService.Accept creates the account
+// and claims the invite together) and opens a session so the invitee lands
+// logged-in.
 func (h *Auth) AcceptInvite(ctx context.Context, input *AcceptInviteInput) (*AcceptInviteOutput, error) {
-	invite, err := h.svc.Invites.ValidateToken(ctx, input.Body.Token)
+	user, err := h.svc.Invites.Accept(ctx, input.Body.Token, input.Body.Username, input.Body.Password)
 	if err != nil {
-		return nil, err
-	}
-
-	user, err := h.svc.Users.CreateFromInvite(ctx, invite, input.Body.Username, input.Body.Password)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := h.svc.Invites.Claim(ctx, invite.ID); err != nil {
 		return nil, err
 	}
 

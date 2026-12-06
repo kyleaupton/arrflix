@@ -11,15 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const claimInvite = `-- name: ClaimInvite :exec
+const claimInvite = `-- name: ClaimInvite :execrows
 UPDATE user_invite
 SET claimed_at = now()
 WHERE id = $1 AND claimed_at IS NULL
 `
 
-func (q *Queries) ClaimInvite(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, claimInvite, id)
-	return err
+func (q *Queries) ClaimInvite(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimInvite, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteInvite = `-- name: DeleteInvite :exec

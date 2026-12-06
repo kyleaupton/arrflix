@@ -23,7 +23,7 @@ WHERE lower(email) = lower($1) AND claimed_at IS NULL;
 SELECT * FROM user_invite
 WHERE token_hash = $1 AND claimed_at IS NULL AND expires_at > now();
 
--- name: ClaimInvite :exec
+-- name: ClaimInvite :execrows
 UPDATE user_invite
 SET claimed_at = now()
 WHERE id = $1 AND claimed_at IS NULL;
