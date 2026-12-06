@@ -10,7 +10,7 @@ import {
   downloadersPathChecksOptions,
   downloadersPathChecksQueryKey,
 } from '@/client/@tanstack/vue-query.gen'
-import { type Downloader } from '@/client/types.gen'
+import { type DownloaderResponse } from '@/client/types.gen'
 import DataTable from '@/components/tables/DataTable.vue'
 import {
   downloaderColumns,
@@ -105,7 +105,7 @@ const handleEditDownloader = (downloader: DownloaderRow) => {
   })
 }
 
-const handleDeleteDownloader = async (downloader: Downloader) => {
+const handleDeleteDownloader = async (downloader: DownloaderResponse) => {
   if (!downloader.id) return
   const confirmed = await modal.confirm({
     title: 'Delete Downloader',
@@ -116,7 +116,7 @@ const handleDeleteDownloader = async (downloader: Downloader) => {
   deleteDownloaderMutation.mutate({ path: { id: downloader.id } })
 }
 
-const handleTestDownloader = (downloader: Downloader) => {
+const handleTestDownloader = (downloader: DownloaderResponse) => {
   if (!downloader.id) return
   testDownloaderMutation.mutate({ path: { id: downloader.id } })
 }

@@ -9,9 +9,8 @@ import (
 
 // Downloader is the domain shape for a downloader row.
 //
-// Password is on the wire (not redacted) — the FE settings UI re-displays
-// it on edit. Tightening this would need a parallel "set new password"
-// flow on the FE before the field can be redacted on read.
+// Password is held for building the downloader client and is never
+// serialized: the API is write-only for it and reports hasPassword instead.
 type Downloader struct {
 	ID         uuid.UUID       `json:"id"`
 	Name       string          `json:"name"`
@@ -19,7 +18,7 @@ type Downloader struct {
 	Protocol   string          `json:"protocol"`
 	URL        string          `json:"url"`
 	Username   *string         `json:"username"`
-	Password   *string         `json:"password"`
+	Password   *string         `json:"-"`
 	ConfigJSON json.RawMessage `json:"configJson" swaggertype:"object"`
 	Enabled    bool            `json:"enabled"`
 	Default    bool            `json:"default"`
@@ -31,11 +30,12 @@ type Downloader struct {
 }
 
 // DownloaderWithStatus is the list-endpoint shape: Downloader embedded
-// alongside a runtime Initialized flag indicating whether the manager
-// currently has an initialized client for this downloader, and why its last
-// login failed while it has none.
+// alongside whether a password is stored, a runtime Initialized flag
+// indicating whether the manager currently has an initialized client for this
+// downloader, and why its last login failed while it has none.
 type DownloaderWithStatus struct {
 	Downloader
+	HasPassword     bool   `json:"hasPassword" doc:"Whether a password is stored; the password itself is never returned"`
 	Initialized     bool   `json:"initialized"`
 	ConnectionError string `json:"connectionError,omitempty" doc:"Why Arrflix's last login to the downloader failed, worded for the operator; absent while it is connected or no login has failed"`
 }

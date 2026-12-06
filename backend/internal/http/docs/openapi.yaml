@@ -1222,13 +1222,24 @@ components:
         - totalSize
         - errorKind
       type: object
-    Downloader:
+    DownloaderPathCheck:
+      additionalProperties: false
+      properties:
+        check:
+          $ref: "#/components/schemas/PathCheck"
+        downloaderId:
+          type: string
+      required:
+        - downloaderId
+        - check
+      type: object
+    DownloaderResponse:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - https://example.com/schemas/Downloader.json
+            - https://example.com/schemas/DownloaderResponse.json
           format: uri
           readOnly: true
           type: string
@@ -1240,14 +1251,13 @@ components:
           type: boolean
         enabled:
           type: boolean
+        hasPassword:
+          description: Whether a password is stored; the password itself is never returned
+          type: boolean
         id:
           type: string
         name:
           type: string
-        password:
-          type:
-            - string
-            - "null"
         pathMappings:
           items:
             $ref: "#/components/schemas/PathMapping"
@@ -1268,30 +1278,19 @@ components:
             - string
             - "null"
       required:
+        - hasPassword
         - id
         - name
         - type
         - protocol
         - url
         - username
-        - password
         - configJson
         - enabled
         - default
         - pathMappings
         - createdAt
         - updatedAt
-      type: object
-    DownloaderPathCheck:
-      additionalProperties: false
-      properties:
-        check:
-          $ref: "#/components/schemas/PathCheck"
-        downloaderId:
-          type: string
-      required:
-        - downloaderId
-        - check
       type: object
     DownloaderWithStatus:
       additionalProperties: false
@@ -1307,16 +1306,15 @@ components:
           type: boolean
         enabled:
           type: boolean
+        hasPassword:
+          description: Whether a password is stored; the password itself is never returned
+          type: boolean
         id:
           type: string
         initialized:
           type: boolean
         name:
           type: string
-        password:
-          type:
-            - string
-            - "null"
         pathMappings:
           items:
             $ref: "#/components/schemas/PathMapping"
@@ -1337,6 +1335,7 @@ components:
             - string
             - "null"
       required:
+        - hasPassword
         - initialized
         - id
         - name
@@ -1344,7 +1343,6 @@ components:
         - protocol
         - url
         - username
-        - password
         - configJson
         - enabled
         - default
@@ -7679,7 +7677,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Downloader"
+                $ref: "#/components/schemas/DownloaderResponse"
           description: Created
         "400":
           content:
@@ -7727,7 +7725,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Downloader"
+                $ref: "#/components/schemas/DownloaderResponse"
           description: OK
         "404":
           content:
@@ -7931,7 +7929,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Downloader"
+                $ref: "#/components/schemas/DownloaderResponse"
           description: OK
         "404":
           content:
@@ -7976,7 +7974,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Downloader"
+                $ref: "#/components/schemas/DownloaderResponse"
           description: OK
         "400":
           content:

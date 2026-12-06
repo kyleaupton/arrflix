@@ -10,7 +10,7 @@ import {
   downloadersPathCheckMutation,
   downloadersPathChecksQueryKey,
 } from '@/client/@tanstack/vue-query.gen'
-import type { Downloader, DownloaderWriteBody, PathCheck } from '@/client/types.gen'
+import type { DownloaderResponse, DownloaderWriteBody, PathCheck } from '@/client/types.gen'
 import { problemMessage } from '@/lib/api'
 import BaseDialog from '@/components/modals/BaseDialog.vue'
 import { Button } from '@/components/ui/button'
@@ -28,7 +28,7 @@ import { useModal } from '@/composables/useModal'
 import PathCheckResult from './PathCheckResult.vue'
 
 interface Props {
-  downloader?: Downloader | null
+  downloader?: DownloaderResponse | null
 }
 
 const props = defineProps<Props>()

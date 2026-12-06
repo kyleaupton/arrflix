@@ -10,7 +10,7 @@ import {
 import type {
   RoutingRule,
   FieldDefinition,
-  Downloader,
+  DownloaderResponse,
   Library,
   NameTemplate,
 } from '@/client/types.gen'
@@ -37,7 +37,7 @@ interface Props {
   fields: FieldDefinition[]
   libraries: Library[]
   nameTemplates: NameTemplate[]
-  downloaders: Downloader[]
+  downloaders: DownloaderResponse[]
   isNew?: boolean
   canMoveUp?: boolean
   canMoveDown?: boolean
