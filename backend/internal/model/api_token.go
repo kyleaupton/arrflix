@@ -13,12 +13,13 @@ type APITokenPreset string
 
 const (
 	APITokenPresetReadOnly APITokenPreset = "read_only"
+	APITokenPresetRules    APITokenPreset = "rules"
 	APITokenPresetFull     APITokenPreset = "full"
 )
 
 // Valid reports whether p is a declared preset.
 func (p APITokenPreset) Valid() bool {
-	return p == APITokenPresetReadOnly || p == APITokenPresetFull
+	return p == APITokenPresetReadOnly || p == APITokenPresetRules || p == APITokenPresetFull
 }
 
 // APITokenStatus is a token's state as of when it was read.
@@ -37,7 +38,7 @@ type APIToken struct {
 	ID         uuid.UUID      `json:"id"`
 	UserID     uuid.UUID      `json:"-"`
 	Name       string         `json:"name"`
-	Preset     APITokenPreset `json:"preset" enum:"read_only,full"`
+	Preset     APITokenPreset `json:"preset" enum:"read_only,rules,full"`
 	SecretHash []byte         `json:"-"`
 	CreatedAt  time.Time      `json:"createdAt"`
 	LastUsedAt *time.Time     `json:"lastUsedAt"`

@@ -154,66 +154,87 @@ var operationPerms = map[string]requirement{
 	"wants-cancel":                        perm(authz.JobsManage),
 
 	// ----- admin.settings.read -----
-	"settings-list":               perm(authz.AdminSettingsRead),
-	"quality-list-profiles":       perm(authz.AdminSettingsRead),
-	"quality-get-profile":         perm(authz.AdminSettingsRead),
-	"quality-list-custom-formats": perm(authz.AdminSettingsRead),
-	"quality-get-custom-format":   perm(authz.AdminSettingsRead),
-	"quality-list-tiers":          perm(authz.AdminSettingsRead),
-	"quality-list-bins":           perm(authz.AdminSettingsRead),
-	"quality-list-size-defaults":  perm(authz.AdminSettingsRead),
-	"routing-list-rules":          perm(authz.AdminSettingsRead),
-	"routing-get-rule":            perm(authz.AdminSettingsRead),
-	"routing-get-fields":          perm(authz.AdminSettingsRead),
-	"name-templates-list":         perm(authz.AdminSettingsRead),
-	"name-templates-get":          perm(authz.AdminSettingsRead),
-	"name-templates-get-default":  perm(authz.AdminSettingsRead),
-	"email-provider-get":          perm(authz.AdminSettingsRead),
+	"settings-list":      perm(authz.AdminSettingsRead),
+	"email-provider-get": perm(authz.AdminSettingsRead),
 
 	// ----- admin.settings.write -----
-	"settings-patch":               perm(authz.AdminSettingsWrite),
-	"quality-create-profile":       perm(authz.AdminSettingsWrite),
-	"quality-update-profile":       perm(authz.AdminSettingsWrite),
-	"quality-delete-profile":       perm(authz.AdminSettingsWrite),
-	"quality-test-profile":         perm(authz.AdminSettingsWrite),
-	"quality-create-custom-format": perm(authz.AdminSettingsWrite),
-	"quality-update-custom-format": perm(authz.AdminSettingsWrite),
-	"quality-delete-custom-format": perm(authz.AdminSettingsWrite),
-	"quality-bind-tier":            perm(authz.AdminSettingsWrite),
-	"routing-create-rule":          perm(authz.AdminSettingsWrite),
-	"routing-update-rule":          perm(authz.AdminSettingsWrite),
-	"routing-delete-rule":          perm(authz.AdminSettingsWrite),
-	"routing-reorder-rules":        perm(authz.AdminSettingsWrite),
-	"routing-evaluate":             perm(authz.AdminSettingsWrite),
-	"name-templates-create":        perm(authz.AdminSettingsWrite),
-	"name-templates-update":        perm(authz.AdminSettingsWrite),
-	"name-templates-delete":        perm(authz.AdminSettingsWrite),
-	"email-provider-save":          perm(authz.AdminSettingsWrite),
-	"email-provider-test":          perm(authz.AdminSettingsWrite),
-	"email-provider-test-config":   perm(authz.AdminSettingsWrite),
+	// The email tests send mail, and -test-config connects to an unsaved host.
+	"settings-patch":             perm(authz.AdminSettingsWrite),
+	"email-provider-save":        perm(authz.AdminSettingsWrite),
+	"email-provider-test":        perm(authz.AdminSettingsWrite),
+	"email-provider-test-config": perm(authz.AdminSettingsWrite),
+
+	// ----- admin.rules.read -----
+	// quality-test-profile and routing-evaluate are dry runs: they evaluate the
+	// saved rules and return, writing nothing and calling nothing outside
+	// Arrflix.
+	"quality-list-profiles":       perm(authz.AdminRulesRead),
+	"quality-get-profile":         perm(authz.AdminRulesRead),
+	"quality-list-custom-formats": perm(authz.AdminRulesRead),
+	"quality-get-custom-format":   perm(authz.AdminRulesRead),
+	"quality-list-tiers":          perm(authz.AdminRulesRead),
+	"quality-list-bins":           perm(authz.AdminRulesRead),
+	"quality-list-size-defaults":  perm(authz.AdminRulesRead),
+	"quality-test-profile":        perm(authz.AdminRulesRead),
+	"routing-list-rules":          perm(authz.AdminRulesRead),
+	"routing-get-rule":            perm(authz.AdminRulesRead),
+	"routing-get-fields":          perm(authz.AdminRulesRead),
+	"routing-evaluate":            perm(authz.AdminRulesRead),
+	"name-templates-list":         perm(authz.AdminRulesRead),
+	"name-templates-get":          perm(authz.AdminRulesRead),
+	"name-templates-get-default":  perm(authz.AdminRulesRead),
+
+	// ----- admin.rules.write -----
+	"quality-create-profile":       perm(authz.AdminRulesWrite),
+	"quality-update-profile":       perm(authz.AdminRulesWrite),
+	"quality-delete-profile":       perm(authz.AdminRulesWrite),
+	"quality-create-custom-format": perm(authz.AdminRulesWrite),
+	"quality-update-custom-format": perm(authz.AdminRulesWrite),
+	"quality-delete-custom-format": perm(authz.AdminRulesWrite),
+	"quality-bind-tier":            perm(authz.AdminRulesWrite),
+	"routing-create-rule":          perm(authz.AdminRulesWrite),
+	"routing-update-rule":          perm(authz.AdminRulesWrite),
+	"routing-delete-rule":          perm(authz.AdminRulesWrite),
+	"routing-reorder-rules":        perm(authz.AdminRulesWrite),
+	"name-templates-create":        perm(authz.AdminRulesWrite),
+	"name-templates-update":        perm(authz.AdminRulesWrite),
+	"name-templates-delete":        perm(authz.AdminRulesWrite),
+
+	// ----- admin.indexers.read -----
+	// Prowlarr returns private indexer fields (passwords, API keys, cookies)
+	// masked, so these reads expose no secret.
+	"indexers-list-configured": perm(authz.AdminIndexersRead),
+	"indexers-get":             perm(authz.AdminIndexersRead),
+	"indexers-get-schema":      perm(authz.AdminIndexersRead),
 
 	// ----- admin.indexers.manage -----
-	"indexers-list-configured": perm(authz.AdminIndexersManage),
-	"indexers-get":             perm(authz.AdminIndexersManage),
-	"indexers-get-schema":      perm(authz.AdminIndexersManage),
-	"indexers-save":            perm(authz.AdminIndexersManage),
-	"indexers-delete":          perm(authz.AdminIndexersManage),
-	"indexers-toggle":          perm(authz.AdminIndexersManage),
-	"indexers-action":          perm(authz.AdminIndexersManage),
-	"indexers-test-all":        perm(authz.AdminIndexersManage),
-	"indexers-test-saved":      perm(authz.AdminIndexersManage),
-	"indexers-test-unsaved":    perm(authz.AdminIndexersManage),
+	// Tests reach the indexer sites and can put an indexer into Prowlarr's
+	// back-off; indexers-action is an opaque Prowlarr pass-through.
+	"indexers-save":         perm(authz.AdminIndexersManage),
+	"indexers-delete":       perm(authz.AdminIndexersManage),
+	"indexers-toggle":       perm(authz.AdminIndexersManage),
+	"indexers-action":       perm(authz.AdminIndexersManage),
+	"indexers-test-all":     perm(authz.AdminIndexersManage),
+	"indexers-test-saved":   perm(authz.AdminIndexersManage),
+	"indexers-test-unsaved": perm(authz.AdminIndexersManage),
+
+	// ----- admin.downloaders.read -----
+	// downloaders-path-checks checks the saved downloaders' mappings and
+	// persists nothing.
+	"downloaders-list":        perm(authz.AdminDownloadersRead),
+	"downloaders-get":         perm(authz.AdminDownloadersRead),
+	"downloaders-get-default": perm(authz.AdminDownloadersRead),
+	"downloaders-path-checks": perm(authz.AdminDownloadersRead),
 
 	// ----- admin.downloaders.manage -----
-	"downloaders-list":        perm(authz.AdminDownloadersManage),
-	"downloaders-get":         perm(authz.AdminDownloadersManage),
-	"downloaders-get-default": perm(authz.AdminDownloadersManage),
+	// Anything taking a draft configuration (-test-config, the POST
+	// -path-check) can point Arrflix at an arbitrary host or folder, so it is
+	// not a read.
 	"downloaders-create":      perm(authz.AdminDownloadersManage),
 	"downloaders-update":      perm(authz.AdminDownloadersManage),
 	"downloaders-delete":      perm(authz.AdminDownloadersManage),
 	"downloaders-test":        perm(authz.AdminDownloadersManage),
 	"downloaders-test-config": perm(authz.AdminDownloadersManage),
-	"downloaders-path-checks": perm(authz.AdminDownloadersManage),
 	"downloaders-path-check":  perm(authz.AdminDownloadersManage),
 
 	// ----- requests.view.any (see header) -----

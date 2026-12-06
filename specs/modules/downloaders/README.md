@@ -149,7 +149,7 @@ CRUD, two connection-test verbs, and two path checks. All routes are JWT-gated; 
 | `downloaders-path-check`       | POST   | `/api/v1/downloaders/path-check`              | Checks whether Arrflix can see a draft downloader's downloads ([path-mapping](../path-mapping/README.md#the-check)). Takes the dialog's unsaved config and mappings, plus `id` to reuse a stored password. |
 | `downloaders-path-checks`      | GET    | `/api/v1/downloaders/path-checks`             | The same check for every saved downloader, for the list's warning.               |
 
-Permissions (defined in [users](../users/README.md)): every downloader endpoint is gated on the single `admin.downloaders.manage` key. A read / write / test split (so connection-testing could be delegated without CRUD) is not in the frozen catalog.
+Permissions (defined in [users](../users/README.md)): `downloaders-list`, `downloaders-get`, `downloaders-get-default` and `downloaders-path-checks` (the saved downloaders) are gated on `admin.downloaders.read`. Create, update, delete, both tests and `downloaders-path-check` (draft mappings) stay on `admin.downloaders.manage`: anything that takes a draft configuration can point Arrflix at an arbitrary host or folder, so it is not a read.
 
 ## Validation
 
@@ -226,7 +226,7 @@ The system is already multi-downloader-aware. Documented for completeness:
 | **[Routing](../routing/README.md)**               | Rules reference downloaders by ID. The action set on a fired rule (or the protocol default) fills `download_job.downloader_id`. Health gating the dispatch is unbuilt. |
 | **[Acquisition](../acquisition/README.md)**       | The download-job worker fetches the right client per job and drives the state machine via `Add` / `Get`.                             |
 | **[Importer](../importer/README.md)**             | `ListFiles` (joined onto `Item.SavePath` / `ContentPath`) at import-task spawn, and again when the import worker re-derives a source path. |
-| **[Users](../users/README.md)**                   | `admin.downloaders.manage` gates API access.                                                                                          |
+| **[Users](../users/README.md)**                   | `admin.downloaders.read` / `.manage` gate API access.                                                                                       |
 | **[Audit pattern](../../patterns/audit/README.md)** | Health transitions, manual test invocations, and credential changes are audit-worthy admin actions.                                |
 | **[Path-mapping](../path-mapping/README.md)**     | Each downloader carries its path mappings (`pathMappings`), saved with it. The import worker resolves the downloader's paths through them. |
 | **Frontend (`views/settings/downloader/DownloaderSettings.vue`)** | CRUD + test UI. The dialog edits the mappings and shows the path check; the list marks a downloader whose downloads Arrflix can't see. Unbuilt: live health badge. |

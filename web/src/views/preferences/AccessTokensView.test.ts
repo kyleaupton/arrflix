@@ -76,6 +76,60 @@ test('REQ-TOKEN-007: create shows the token once, and it is gone after the dialo
   expect(document.body.textContent).not.toContain(SECRET)
 })
 
+test('REQ-TOKEN-007: the dialog offers three presets and creates a rules token', async () => {
+  const tokens: ApiToken[] = []
+  const sent: ApiTokensCreateInputBody[] = []
+  serveTokens(tokens)
+  server.use(
+    handleApiTokensCreate(async ({ request }) => {
+      const body = await request.json()
+      sent.push(body)
+      const made = apiToken({
+        id: '50000000-0000-0000-0000-000000000009',
+        name: body.name,
+        preset: body.preset,
+      })
+      tokens.push(made)
+      return HttpResponse.json({ ...made, token: SECRET }, { status: 201 })
+    }),
+  )
+  renderWithApp(AccessTokensView, { viewer: owner })
+
+  await screen.findByText('You have no access tokens.')
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'Rules agent')
+
+  const preset = within(dialog).getByRole('combobox', { name: 'Preset' })
+  expect(preset).toHaveTextContent('Read-only')
+  expect(within(dialog).getByText('Can see everything, change nothing.')).toBeInTheDocument()
+
+  // Opened from the keyboard: jsdom lacks the pointer-capture API Reka's
+  // pointer path calls.
+  preset.focus()
+  await userEvent.keyboard('{Enter}')
+  const listbox = await screen.findByRole('listbox')
+  expect(
+    within(listbox)
+      .getAllByRole('option')
+      .map((o) => o.textContent?.trim()),
+  ).toEqual(['Read-only', 'Rules', 'Full'])
+  ;(await screen.findByRole('option', { name: 'Rules' })).focus()
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(preset).toHaveTextContent('Rules'))
+  expect(
+    within(dialog).getByText('Can see everything, and change quality, routing and naming rules.'),
+  ).toBeInTheDocument()
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  expect(await within(dialog).findByRole('textbox', { name: 'Access token' })).toHaveValue(SECRET)
+  expect(sent).toEqual([{ name: 'Rules agent', preset: 'rules', expiresIn: 'never' }])
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(within(row('Rules agent')).getByText('Rules')).toBeInTheDocument()
+})
+
 test('REQ-TOKEN-007: the list renders active, revoked and expired tokens', async () => {
   serveTokens([
     apiToken({

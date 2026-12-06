@@ -108,7 +108,7 @@ This answers the **predictive, single-folder** question ("will imports from here
 | [Libraries](../libraries/README.md) | Library roots are compared against the downloader's folder for the hardlink verdict. |
 | [Hardlinks](../hardlinks/README.md) | Shares the device facts; owns the retrospective graph. |
 | [Errors](../../patterns/errors/README.md) | An unresolvable path at import is a retryable error naming both paths. |
-| [Users](../users/README.md) | Editing and checking mappings needs `admin.downloaders.manage`, like the rest of the downloader. |
+| [Users](../users/README.md) | Editing mappings and checking draft ones needs `admin.downloaders.manage`, like the rest of the downloader; checking the saved downloaders' paths needs `admin.downloaders.read`. |
 
 ## Tables
 

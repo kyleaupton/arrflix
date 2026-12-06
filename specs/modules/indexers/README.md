@@ -193,7 +193,9 @@ CRUD proxies to Prowlarr; search (and, by design, stats) are Arrflix-native. All
 | `indexers-test-all`        | POST   | `/api/v1/indexers/testall`                  | Test all indexers (heavy; operator-triggered only, never on cadence).     |
 | `indexer-override` *(unbuilt)* | PUT | `/api/v1/indexer/{id}/health-override`     | Set/clear `manual_override`. Admin-action audited.                        |
 
-Permissions (defined in [users](../users/README.md)): every indexer endpoint is gated on the single `admin.indexers.manage` key. (A read / write / test split is not in the frozen catalog.)
+Permissions (defined in [users](../users/README.md)): `indexers-list-configured`, `indexers-get` and `indexers-get-schema` are gated on `admin.indexers.read`; every save, delete, toggle, action and test stays on `admin.indexers.manage`, because tests reach the indexer sites and can put an indexer into Prowlarr's back-off.
+
+**Private fields.** Prowlarr marks secret indexer settings with a `privacy` of `password`, `apiKey` or `userName`. Its API returns `password` and `apiKey` fields masked as `********` on both the single read and the list, and a save carrying `********` keeps the stored value. Checked against the bundled Prowlarr 2.3.0: an indexer saved with a password, a pid (both `password` privacy), an API key and an RSS key (both `apiKey` privacy) read back masked, and re-saving the masked read left the real values in Prowlarr's database. Arrflix passes these responses through unchanged, so `admin.indexers.read` (and the `read_only` token preset) exposes no secret, and the edit form round-trips the mask without wiping a secret. `userName` fields are returned in clear.
 
 Search itself is not a public indexer endpoint — it is reached through the download-candidates surface (`/api/v1/movie/{id}/candidates`, `/api/v1/series/{id}/candidates`, gated on `jobs.manage`) and the AcquisitionWorker, both of which call `IndexerSource.Search`.
 

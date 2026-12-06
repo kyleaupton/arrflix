@@ -216,8 +216,8 @@ CRUD only. No verbs. `name_template_id` is `RESTRICT` on `download_job` and `imp
 
 Permissions (defined in [users](../users/README.md)):
 
-- `admin.settings.read` — list / get / get-default (and preview, when built)
-- `admin.settings.write` — create / update / delete
+- `admin.rules.read` — list / get / get-default (and preview, when built)
+- `admin.rules.write` — create / update / delete
 
 ## Validation
 
@@ -260,7 +260,7 @@ A season-pack download is matched per-file to its episodes by the import matcher
 | **[Parsing](../parsing/README.md)** | Produces the advertised `Identity`/`Quality`/`Encode` the templates read; the parse is persisted per file on `file_origin`.          |
 | **[Quality profiles](../quality-profiles/README.md)** | The re-gate validates a grabbed file's quality before placement; it does not mutate `Quality`, which renders from the persisted advertised parse. |
 | **[Acquisition](../acquisition/README.md)**       | The pipeline assembles the `Subject` for both routing and import — the template just reads it.                                |
-| **[Users](../users/README.md)**                   | `admin.settings.read` / `admin.settings.write` gate the API.                                                                            |
+| **[Users](../users/README.md)**                   | `admin.rules.read` / `admin.rules.write` gate the API.                                                                                    |
 | **Frontend (`views/settings/NameTemplateSettings.vue`)** | CRUD. The live preview is unbuilt.                                                                                               |
 
 ## What name templates does NOT own
@@ -310,4 +310,4 @@ A season-pack download is matched per-file to its episodes by the import matcher
 - [Quality profiles](../quality-profiles/README.md) — produces `Quality.*` via the same parser the templates read
 - [Metadata](../metadata/README.md) — produces `Media.*`
 - [Matching](../matching/README.md) — determines which template runs per file (movie vs episode, season pack split)
-- [Users](../users/README.md) — `admin.settings.*` permissions
+- [Users](../users/README.md) — `admin.rules.*` permissions
