@@ -16,8 +16,6 @@ import (
 // example in Snapshots, with why.
 var withoutSnapshot = map[Kind]string{
 	KindSizeDefaults: "no writer",
-	KindRoutingRule:  "not yet recorded",
-	KindNameTemplate: "not yet recorded",
 }
 
 func TestSnapshots_OneExamplePerWritableKind(t *testing.T) {
@@ -149,5 +147,19 @@ func TestSnapshotTierBindings_EmptyGridIsNotNil(t *testing.T) {
 	t.Parallel()
 	if got := SnapshotTierBindings(nil); got == nil || len(got) != 0 {
 		t.Errorf("empty grid = %#v, want an empty snapshot", got)
+	}
+}
+
+func TestSnapshotRoutingRule_PositionLeftOut(t *testing.T) {
+	t.Parallel()
+	rule := model.RoutingRule{Name: "r", Conditions: json.RawMessage(`{"op":"=="}`), Position: 1}
+	moved := rule
+	moved.Position = 7
+	a, b := SnapshotRoutingRule(rule), SnapshotRoutingRule(moved)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("position changes the snapshot:\n%v\n%v", a, b)
+	}
+	if _, ok := a["position"]; ok {
+		t.Error("snapshot holds position")
 	}
 }

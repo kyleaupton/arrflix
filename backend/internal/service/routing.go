@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/activity"
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/pathmapping"
@@ -23,12 +25,13 @@ import (
 // dispatch (pure routing.Dispatch plus default fallbacks from config), and
 // the editor's field catalog.
 type RoutingService struct {
-	repo *repo.Repository
-	reg  *rules.Registry
+	repo     *repo.Repository
+	reg      *rules.Registry
+	activity *ActivityService
 }
 
-func NewRoutingService(r *repo.Repository) *RoutingService {
-	return &RoutingService{repo: r, reg: rules.NewRegistry()}
+func NewRoutingService(r *repo.Repository, act *ActivityService) *RoutingService {
+	return &RoutingService{repo: r, reg: rules.NewRegistry(), activity: act}
 }
 
 // RoutingRuleInput is the writeable shape for rule create/update. Conditions
@@ -53,21 +56,37 @@ func (s *RoutingService) Get(ctx context.Context, id uuid.UUID) (model.RoutingRu
 	return s.repo.GetRoutingRule(ctx, id)
 }
 
+// Create appends a rule to the end of the list. The rule table is locked for
+// the transaction, since the new position depends on every other rule.
 func (s *RoutingService) Create(ctx context.Context, in RoutingRuleInput) (model.RoutingRule, error) {
 	conditions, saveTo, err := s.validateInput(ctx, in, "RoutingService.Create")
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
-	return s.repo.CreateRoutingRule(ctx, repo.CreateRoutingRuleParams{
-		Name:           in.Name,
-		Enabled:        in.Enabled,
-		Conditions:     conditions,
-		DownloaderID:   in.DownloaderID,
-		LibraryID:      in.LibraryID,
-		NameTemplateID: in.NameTemplateID,
-		SaveTo:         saveTo,
-		Continue:       in.Continue,
+	var out model.RoutingRule
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		if err := r.LockRoutingRules(ctx); err != nil {
+			return err
+		}
+		created, err := r.CreateRoutingRule(ctx, repo.CreateRoutingRuleParams{
+			Name:           in.Name,
+			Enabled:        in.Enabled,
+			Conditions:     conditions,
+			DownloaderID:   in.DownloaderID,
+			LibraryID:      in.LibraryID,
+			NameTemplateID: in.NameTemplateID,
+			SaveTo:         saveTo,
+			Continue:       in.Continue,
+		})
+		if err != nil {
+			return err
+		}
+		if out, err = r.GetRoutingRule(ctx, created.ID); err != nil {
+			return err
+		}
+		return recordRoutingRuleChange(ctx, s.activity, r, out.ID, nil, &out, nil)
 	})
+	return out, err
 }
 
 func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRuleInput) (model.RoutingRule, error) {
@@ -75,31 +94,98 @@ func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRul
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
-	return s.repo.UpdateRoutingRule(ctx, repo.UpdateRoutingRuleParams{
-		ID:             id,
-		Name:           in.Name,
-		Enabled:        in.Enabled,
-		Conditions:     conditions,
-		DownloaderID:   in.DownloaderID,
-		LibraryID:      in.LibraryID,
-		NameTemplateID: in.NameTemplateID,
-		SaveTo:         saveTo,
-		Continue:       in.Continue,
+	var out model.RoutingRule
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := r.GetRoutingRuleForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := r.UpdateRoutingRule(ctx, repo.UpdateRoutingRuleParams{
+			ID:             id,
+			Name:           in.Name,
+			Enabled:        in.Enabled,
+			Conditions:     conditions,
+			DownloaderID:   in.DownloaderID,
+			LibraryID:      in.LibraryID,
+			NameTemplateID: in.NameTemplateID,
+			SaveTo:         saveTo,
+			Continue:       in.Continue,
+		}); err != nil {
+			return err
+		}
+		if out, err = r.GetRoutingRule(ctx, id); err != nil {
+			return err
+		}
+		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, &out, nil)
 	})
+	return out, err
 }
 
+// Delete removes the rule. Deleting one that doesn't exist succeeds and
+// records nothing.
 func (s *RoutingService) Delete(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteRoutingRule(ctx, id)
+	return s.repo.InTx(ctx, func(r *repo.Repository) error {
+		if err := r.LockRoutingRules(ctx); err != nil {
+			return err
+		}
+		before, err := r.GetRoutingRuleForUpdate(ctx, id)
+		if apperrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := r.DeleteRoutingRule(ctx, id); err != nil {
+			return err
+		}
+		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, nil, nil)
+	})
 }
 
 // Reorder reassigns positions from the full ordered id list. The list must be
 // a permutation of every existing rule — reordering is a list-level
-// operation, not a per-rule patch.
+// operation, not a per-rule patch. Submitting the current order writes and
+// records nothing.
 func (s *RoutingService) Reorder(ctx context.Context, ids []uuid.UUID) ([]model.RoutingRule, error) {
-	existing, err := s.repo.ListRoutingRules(ctx)
-	if err != nil {
-		return nil, err
-	}
+	var out []model.RoutingRule
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		if err := r.LockRoutingRules(ctx); err != nil {
+			return err
+		}
+		existing, err := r.ListRoutingRules(ctx)
+		if err != nil {
+			return err
+		}
+		if err := validateRuleOrder(existing, ids); err != nil {
+			return err
+		}
+		unchanged := true
+		for i, rule := range existing {
+			if rule.ID != ids[i] {
+				unchanged = false
+				break
+			}
+		}
+		if unchanged {
+			out = existing
+			return nil
+		}
+
+		if err := r.UpdateRoutingRulePositions(ctx, ids); err != nil {
+			return err
+		}
+		if out, err = r.ListRoutingRules(ctx); err != nil {
+			return err
+		}
+		return s.activity.Record(ctx, r, activity.RoutingRulesReordered{
+			Before: ruleRefs(existing),
+			After:  ruleRefs(out),
+		})
+	})
+	return out, err
+}
+
+func validateRuleOrder(existing []model.RoutingRule, ids []uuid.UUID) error {
 	current := make(map[uuid.UUID]bool, len(existing))
 	for _, r := range existing {
 		current[r.ID] = true
@@ -119,13 +205,73 @@ func (s *RoutingService) Reorder(ctx context.Context, ids []uuid.UUID) ([]model.
 		fields = append(fields, apperrors.Field("body.ids", fmt.Sprintf("must list all %d rules, got %d", len(existing), len(ids))))
 	}
 	if len(fields) > 0 {
-		return nil, apperrors.Validation("invalid rule order", fields...).Op("RoutingService.Reorder")
+		return apperrors.Validation("invalid rule order", fields...).Op("RoutingService.Reorder")
 	}
+	return nil
+}
 
-	if err := s.repo.UpdateRoutingRulePositions(ctx, ids); err != nil {
-		return nil, err
+func ruleRefs(rules []model.RoutingRule) []activity.RuleRef {
+	out := make([]activity.RuleRef, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, activity.RuleRef{ID: r.ID, Name: r.Name})
 	}
-	return s.repo.ListRoutingRules(ctx)
+	return out
+}
+
+// recordRoutingRuleChange records a rule's change through r; a nil before is a
+// create and a nil after a delete. The downloader, library and name template
+// the rule references before or after the change are related subjects.
+func recordRoutingRuleChange(ctx context.Context, act *ActivityService, r *repo.Repository, id uuid.UUID, before, after *model.RoutingRule, cause *activity.ConfigCause) error {
+	c := configChange{kind: configmanifest.KindRoutingRule, id: id.String(), cause: cause}
+	var related []model.ActivitySubject
+	seen := map[model.ActivitySubject]bool{}
+	addRefs := func(rule model.RoutingRule) {
+		for _, ref := range []struct {
+			typ model.ActivitySubjectType
+			id  *uuid.UUID
+		}{
+			{activity.SubjectDownloader, rule.DownloaderID},
+			{activity.SubjectLibrary, rule.LibraryID},
+			{activity.SubjectNameTemplate, rule.NameTemplateID},
+		} {
+			if ref.id == nil {
+				continue
+			}
+			sub := activity.Related(ref.typ, ref.id.String())
+			if !seen[sub] {
+				seen[sub] = true
+				related = append(related, sub)
+			}
+		}
+	}
+	if before != nil {
+		c.before, c.name = configmanifest.SnapshotRoutingRule(*before), before.Name
+		addRefs(*before)
+	}
+	if after != nil {
+		c.after, c.name = configmanifest.SnapshotRoutingRule(*after), after.Name
+		addRefs(*after)
+	}
+	c.related = related
+	return act.recordConfigChange(ctx, r, c)
+}
+
+// recordRuleCascade records what deleting the entity named by cause did to
+// the rules that referenced it. Those references are ON DELETE SET NULL, so
+// the caller reads and locks the rules (ListRoutingRulesReferencingForUpdate)
+// before the delete; each is re-read here, so the event records what the
+// database actually did.
+func recordRuleCascade(ctx context.Context, act *ActivityService, r *repo.Repository, before []model.RoutingRule, cause activity.ConfigCause) error {
+	for i := range before {
+		after, err := r.GetRoutingRule(ctx, before[i].ID)
+		if err != nil {
+			return err
+		}
+		if err := recordRoutingRuleChange(ctx, act, r, after.ID, &before[i], &after, &cause); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateSaveTo checks a save-to path at save time. Empty or nil is unset

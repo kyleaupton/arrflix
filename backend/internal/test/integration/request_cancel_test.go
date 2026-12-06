@@ -59,7 +59,7 @@ func grabTrackedMovieRelease(t *testing.T, ctx context.Context, app *testapp.App
 		},
 	}
 	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
-	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality,
+	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 	if _, outcome, err := svc.ProcessWant(ctx, claimed); err != nil {
 		t.Fatalf("ProcessWant: %v", err)

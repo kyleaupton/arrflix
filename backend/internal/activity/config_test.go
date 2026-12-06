@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/model"
 )
 
@@ -67,5 +68,41 @@ func TestConfigChange_Data(t *testing.T) {
 	b, _ = json.Marshal(c.Data())
 	if want := `{"before":{},"after":{"name":"Movies"},"cause":{"kind":"downloader","id":"d2"}}`; string(b) != want {
 		t.Errorf("data = %s, want %s", b, want)
+	}
+}
+
+func TestRoutingRulesReordered(t *testing.T) {
+	t.Parallel()
+	a := RuleRef{ID: uuid.MustParse("00000000-0000-4000-8000-00000000000a"), Name: "a"}
+	b := RuleRef{ID: uuid.MustParse("00000000-0000-4000-8000-00000000000b"), Name: "b"}
+	c := RuleRef{ID: uuid.MustParse("00000000-0000-4000-8000-00000000000c"), Name: "c"}
+	e := RoutingRulesReordered{Before: []RuleRef{a, b, c}, After: []RuleRef{b, a, c}}
+
+	subjects := e.Subjects()
+	if err := CheckSubjects(subjects); err != nil {
+		t.Fatal(err)
+	}
+	want := []model.ActivitySubject{
+		Primary(SubjectRoutingRule, "all"),
+		Related(SubjectRoutingRule, b.ID.String()),
+		Related(SubjectRoutingRule, a.ID.String()),
+	}
+	if len(subjects) != len(want) {
+		t.Fatalf("subjects = %+v, want %+v", subjects, want)
+	}
+	for i := range want {
+		if subjects[i] != want[i] {
+			t.Errorf("subject %d = %+v, want %+v (an unmoved rule is not related)", i, subjects[i], want[i])
+		}
+	}
+
+	raw, err := json.Marshal(e.Data())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantData := `{"before":[{"id":"` + a.ID.String() + `","name":"a"},{"id":"` + b.ID.String() + `","name":"b"},{"id":"` + c.ID.String() + `","name":"c"}],` +
+		`"after":[{"id":"` + b.ID.String() + `","name":"b"},{"id":"` + a.ID.String() + `","name":"a"},{"id":"` + c.ID.String() + `","name":"c"}]}`
+	if string(raw) != wantData {
+		t.Errorf("data = %s, want %s", raw, wantData)
 	}
 }

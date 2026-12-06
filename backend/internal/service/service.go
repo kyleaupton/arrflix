@@ -97,7 +97,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	indexer := NewIndexerService(r, l, prowlarrURL, c.ProwlarrAPIKey)
 	indexerSource := prowlarradapter.New(indexer.Client(), l)
 	media := NewMediaService(r, l, tmdb, settings)
-	routingSvc := NewRoutingService(r)
+	routingSvc := NewRoutingService(r, activity)
 	quality := NewQualityProfileService(r, activity)
 	authz := NewAuthzService(r)
 	notifications := NewNotificationService(r, authz)
@@ -152,7 +152,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Matcher:            matcherSvc,
 		MatchDecisions:     matchDecisionsSvc,
 		Media:              media,
-		NameTemplates:      NewNameTemplatesService(r),
+		NameTemplates:      NewNameTemplatesService(r, activity),
 		PathMapping:        NewPathMappingService(r, cfg.downloaders),
 		Notifications:      notifications,
 		Proposals:          proposals,

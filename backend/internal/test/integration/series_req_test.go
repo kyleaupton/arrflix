@@ -52,7 +52,7 @@ func newSeriesReqApp(t *testing.T) seriesReqApp {
 	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed quality profiles: %v", err)
 	}
-	if err := app.Services.NameTemplates.SeedDefaults(ctx); err != nil {
+	if err := app.Services.NameTemplates.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed name templates: %v", err)
 	}
 	app.POST(t, "/api/v1/downloaders", map[string]any{

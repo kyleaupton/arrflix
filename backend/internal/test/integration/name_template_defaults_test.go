@@ -40,7 +40,7 @@ func TestReqHard001_FreshInstallRoutesMovieAndSeries(t *testing.T) {
 	app := testapp.New(t, dbtest.New(t))
 
 	// Startup seeding, as cmd/api runs it.
-	if err := app.Services.NameTemplates.SeedDefaults(ctx); err != nil {
+	if err := app.Services.NameTemplates.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("SeedDefaults: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestReqHard001_SeedKeepsExactlyOneDefaultPerType(t *testing.T) {
 	}, &custom, http.StatusCreated)
 
 	for range 2 {
-		if err := app.Services.NameTemplates.SeedDefaults(ctx); err != nil {
+		if err := app.Services.NameTemplates.SeedDefaults(asStartup(ctx)); err != nil {
 			t.Fatalf("SeedDefaults: %v", err)
 		}
 	}
@@ -104,7 +104,7 @@ func TestReqHard001_DefaultTemplatesRenderWithoutDoubleSpaces(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	app := testapp.New(t, dbtest.New(t))
-	if err := app.Services.NameTemplates.SeedDefaults(ctx); err != nil {
+	if err := app.Services.NameTemplates.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("SeedDefaults: %v", err)
 	}
 

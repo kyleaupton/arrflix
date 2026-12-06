@@ -190,7 +190,7 @@ func TestRouting_SaveToFilledThroughContinue(t *testing.T) {
 	if eval.DownloaderSavePath != "" {
 		t.Errorf("1080p: DownloaderSavePath = %q, want empty", eval.DownloaderSavePath)
 	}
-	routingSvc := service.NewRoutingService(app.Repo)
+	routingSvc := service.NewRoutingService(app.Repo, service.NewActivityService(app.Repo))
 	savePath, err := routingSvc.SavePath(context.Background(), eval.Final)
 	if err != nil {
 		t.Fatalf("SavePath: %v", err)
@@ -256,7 +256,7 @@ func TestRouting_SaveToDeletedFailsGrab(t *testing.T) {
 		},
 	}
 	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
-	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality,
+	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 
 	_, outcome, err := svc.ProcessWant(ctx, claimed)
@@ -292,13 +292,13 @@ func TestRouting_SaveToDeletedFailsManualGrabVisibly(t *testing.T) {
 	tmdbSrv.OnMovieDetails(603, tmdb.MovieDetails{ID: 603, Title: "The Matrix", ReleaseDate: "1999-03-31"})
 	seedRoutingDefaults(t, ctx, r)
 
-	routingSvc := service.NewRoutingService(r)
+	routingSvc := service.NewRoutingService(r, service.NewActivityService(r))
 	saveTo := mkdir(t, filepath.Join(t.TempDir(), "movies"))
 	conditions, err := json.Marshal(resolutionCondition("1080p"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := routingSvc.Create(ctx, service.RoutingRuleInput{
+	if _, err := routingSvc.Create(asStartup(ctx), service.RoutingRuleInput{
 		Name: "1080p save location", Enabled: true, Conditions: conditions, SaveTo: &saveTo,
 	}); err != nil {
 		t.Fatalf("create routing rule: %v", err)
@@ -348,7 +348,7 @@ func TestRouting_SaveToProposalApproveHandsPathToJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.NewRoutingService(r).Create(ctx, service.RoutingRuleInput{
+	if _, err := service.NewRoutingService(r, service.NewActivityService(r)).Create(asStartup(ctx), service.RoutingRuleInput{
 		Name: "1080p save location", Enabled: true, Conditions: conditions, SaveTo: &saveTo,
 	}); err != nil {
 		t.Fatalf("create routing rule: %v", err)

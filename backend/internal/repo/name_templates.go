@@ -2,8 +2,10 @@ package repo
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	dbgen "github.com/kyleaupton/arrflix/internal/db/sqlc"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
@@ -86,6 +88,29 @@ func (r *Repository) GetDefaultNameTemplate(ctx context.Context, typ string) (mo
 		return model.NameTemplate{}, apperrors.FromPg(err, "default %s name template not found", typ)
 	}
 	return toModelNameTemplate(row), nil
+}
+
+// GetNameTemplateForUpdate returns the template and locks its row until the
+// surrounding transaction ends.
+func (r *Repository) GetNameTemplateForUpdate(ctx context.Context, id uuid.UUID) (model.NameTemplate, error) {
+	row, err := r.Q.GetNameTemplateForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.NameTemplate{}, apperrors.FromPg(err, "name template %s not found", id)
+	}
+	return toModelNameTemplate(row), nil
+}
+
+// GetDefaultNameTemplateForUpdate returns the type's default template, if it
+// has one, and locks its row until the surrounding transaction ends.
+func (r *Repository) GetDefaultNameTemplateForUpdate(ctx context.Context, typ string) (model.NameTemplate, bool, error) {
+	row, err := r.Q.GetDefaultNameTemplateForUpdate(ctx, typ)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.NameTemplate{}, false, nil
+		}
+		return model.NameTemplate{}, false, apperrors.FromPg(err, "get default %s name template", typ)
+	}
+	return toModelNameTemplate(row), true, nil
 }
 
 func (r *Repository) CreateNameTemplate(ctx context.Context, params CreateNameTemplateParams) (model.NameTemplate, error) {

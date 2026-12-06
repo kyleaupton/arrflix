@@ -410,7 +410,7 @@ func TestReqFulfil004_TitleStateChangeEmitsTitleStatusKick(t *testing.T) {
 
 	_, dm := fulfilmentDownloader(t, ctx, app)
 	quality := service.NewQualityProfileService(app.Repo, service.NewActivityService(app.Repo))
-	acqSvc := service.NewAcquisitionService(app.Repo, log, fulfilmentSource("guid-kick"), service.NewRoutingService(app.Repo), quality,
+	acqSvc := service.NewAcquisitionService(app.Repo, log, fulfilmentSource("guid-kick"), service.NewRoutingService(app.Repo, service.NewActivityService(app.Repo)), quality,
 		service.NewProposalService(app.Repo, quality, broker, titles, log))
 	defer runWorker(t, ctx, acquisitionworker.NewWithConfig(app.Repo, acqSvc, service.NewSchedulerService(app.Repo, log), log, broker, titles, retryTestConfig()))()
 	defer runWorker(t, ctx, downloadworker.NewWithConfig(app.Repo, dm, log, broker, titles, downloadworker.Config{

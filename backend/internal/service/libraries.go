@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/logger"
@@ -84,8 +85,9 @@ func (s *LibrariesService) Update(ctx context.Context, id uuid.UUID, name, typ, 
 	return out, err
 }
 
-// Delete removes the library. Deleting one that doesn't exist succeeds and
-// records nothing.
+// Delete removes the library, clearing it from every routing rule that used
+// it; each of those rules records the change. Deleting one that doesn't exist
+// succeeds and records nothing.
 func (s *LibrariesService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.repo.InTx(ctx, func(r *repo.Repository) error {
 		before, err := r.GetLibraryForUpdate(ctx, id)
@@ -95,7 +97,15 @@ func (s *LibrariesService) Delete(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		rules, err := r.ListRoutingRulesReferencingForUpdate(ctx, repo.RoutingRuleRefs{LibraryID: &id})
+		if err != nil {
+			return err
+		}
 		if err := r.DeleteLibrary(ctx, id); err != nil {
+			return err
+		}
+		cause := activity.ConfigCause{Kind: activity.SubjectLibrary, ID: id.String()}
+		if err := recordRuleCascade(ctx, s.activity, r, rules, cause); err != nil {
 			return err
 		}
 		return s.recordChange(ctx, r, id, &before, nil)
