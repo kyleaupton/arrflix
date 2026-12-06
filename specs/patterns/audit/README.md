@@ -172,7 +172,7 @@ Change history is not a backup. Retention can prune it, and rebuilding the whole
 
 | Table | Becomes |
 | --- | --- |
-| `match_decision` | Evidence. Each decision also writes a `match.decided` event. `decided_by` (`'auto'` / `'user:<id>'` text) becomes a nullable `decided_by_user_id` FK with `ON DELETE SET NULL`, so the matcher's own views keep working after the actor is deleted. |
+| `match_decision` | Evidence. Each decision also writes a `match.decided` event. `decided_by` is a nullable FK to `app_user` with `ON DELETE SET NULL`, plus a `decision_auto` flag (as on `request`), so the matcher's own views keep working after the actor is deleted. |
 | `download_job_event`, `import_task_event` | Evidence: the per-job operational log, unchanged. Milestones (grabbed, completed, failed, imported) write events, and so does a person's action on a job (requesting a reimport), with its actor. Deleting a job cascades its log away; the events survive and render "details expired". |
 | `auth_audit` | Dropped. Session lifecycle becomes `session.*` events with the user as actor and subject; admin actions become events with an actor and a user subject. Only state lives in `user_session`; its history is events. |
 | Request `decided_by` / `decided_at` | Stay as current state. Each transition also writes a `request.*` event, which is the history the [requests spec](../../modules/requests/README.md#audit) asks for. |

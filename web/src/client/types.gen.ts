@@ -1443,13 +1443,17 @@ export type MatchDecisionResponse = {
     confidence: number;
     decidedAt: string;
     /**
-     * 'auto' | 'user:<uuid>' | 'rule:<uuid>'
+     * The user who made a manual decision; null for an automatic one or once that user is deleted
      */
-    decidedBy: string;
+    decidedBy: string | null;
     /**
      * The threshold band this decision ran under
      */
     decidedWith?: DecidedWithDto;
+    /**
+     * True when the matcher decided on its own, false when a person did
+     */
+    decisionAuto: boolean;
     /**
      * Per-resolver raw evidence (capped at 8KB)
      */
@@ -3606,13 +3610,17 @@ export type MatchDecisionResponseWritable = {
     confidence: number;
     decidedAt: string;
     /**
-     * 'auto' | 'user:<uuid>' | 'rule:<uuid>'
+     * The user who made a manual decision; null for an automatic one or once that user is deleted
      */
-    decidedBy: string;
+    decidedBy: string | null;
     /**
      * The threshold band this decision ran under
      */
     decidedWith?: DecidedWithDto;
+    /**
+     * True when the matcher decided on its own, false when a person did
+     */
+    decisionAuto: boolean;
     /**
      * Per-resolver raw evidence (capped at 8KB)
      */

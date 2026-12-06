@@ -15,8 +15,8 @@ const getCurrentMatchDecision = `-- name: GetCurrentMatchDecision :one
 select id, file_id, outcome, chosen_source, chosen_external_id,
        chosen_season, chosen_episode, chosen_edition, confidence,
        ranked_candidates, resolvers_consulted, evidence, evidence_truncated,
-       decided_by, decided_at, superseded_at, superseded_by,
-       parsed_snapshot, decided_with
+       decided_at, superseded_at, superseded_by,
+       parsed_snapshot, decided_with, decision_auto, decided_by
 from match_decision
 where file_id = $1
   and superseded_at is null
@@ -42,12 +42,13 @@ func (q *Queries) GetCurrentMatchDecision(ctx context.Context, fileID pgtype.UUI
 		&i.ResolversConsulted,
 		&i.Evidence,
 		&i.EvidenceTruncated,
-		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.SupersededAt,
 		&i.SupersededBy,
 		&i.ParsedSnapshot,
 		&i.DecidedWith,
+		&i.DecisionAuto,
+		&i.DecidedBy,
 	)
 	return i, err
 }
@@ -68,6 +69,7 @@ insert into match_decision (
     evidence,
     evidence_truncated,
     decided_by,
+    decision_auto,
     parsed_snapshot,
     decided_with
 )
@@ -86,7 +88,8 @@ values (
     $12,
     $13,
     $14,
-    $15
+    $15,
+    $16
 )
 returning id
 `
@@ -104,7 +107,8 @@ type InsertMatchDecisionParams struct {
 	ResolversConsulted []byte       `json:"resolvers_consulted"`
 	Evidence           []byte       `json:"evidence"`
 	EvidenceTruncated  bool         `json:"evidence_truncated"`
-	DecidedBy          string       `json:"decided_by"`
+	DecidedBy          pgtype.UUID  `json:"decided_by"`
+	DecisionAuto       bool         `json:"decision_auto"`
 	ParsedSnapshot     []byte       `json:"parsed_snapshot"`
 	DecidedWith        []byte       `json:"decided_with"`
 }
@@ -126,6 +130,7 @@ func (q *Queries) InsertMatchDecision(ctx context.Context, arg InsertMatchDecisi
 		arg.Evidence,
 		arg.EvidenceTruncated,
 		arg.DecidedBy,
+		arg.DecisionAuto,
 		arg.ParsedSnapshot,
 		arg.DecidedWith,
 	)
@@ -138,8 +143,8 @@ const listMatchDecisionHistoryForFile = `-- name: ListMatchDecisionHistoryForFil
 select id, file_id, outcome, chosen_source, chosen_external_id,
        chosen_season, chosen_episode, chosen_edition, confidence,
        ranked_candidates, resolvers_consulted, evidence, evidence_truncated,
-       decided_by, decided_at, superseded_at, superseded_by,
-       parsed_snapshot, decided_with
+       decided_at, superseded_at, superseded_by,
+       parsed_snapshot, decided_with, decision_auto, decided_by
 from match_decision
 where file_id = $1
 order by decided_at desc
@@ -171,12 +176,13 @@ func (q *Queries) ListMatchDecisionHistoryForFile(ctx context.Context, fileID pg
 			&i.ResolversConsulted,
 			&i.Evidence,
 			&i.EvidenceTruncated,
-			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.SupersededAt,
 			&i.SupersededBy,
 			&i.ParsedSnapshot,
 			&i.DecidedWith,
+			&i.DecisionAuto,
+			&i.DecidedBy,
 		); err != nil {
 			return nil, err
 		}

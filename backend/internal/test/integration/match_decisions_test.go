@@ -36,7 +36,8 @@ type matchDecisionWire struct {
 	ResolversConsulted json.RawMessage `json:"resolversConsulted"`
 	Evidence           json.RawMessage `json:"evidence"`
 	EvidenceTruncated  bool            `json:"evidenceTruncated"`
-	DecidedBy          string          `json:"decidedBy"`
+	DecidedBy          *uuid.UUID      `json:"decidedBy"`
+	DecisionAuto       bool            `json:"decisionAuto"`
 	DecidedAt          string          `json:"decidedAt"`
 	SupersededAt       *string         `json:"supersededAt,omitempty"`
 	SupersededBy       *int64          `json:"supersededBy,omitempty"`

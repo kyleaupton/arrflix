@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/matcher"
@@ -85,7 +86,7 @@ func (s *MatcherService) MatchBatch(ctx context.Context, files []matcher.FileRef
 	for _, f := range files {
 		rec := s.agg.Aggregate(ctx, f)
 		if s.repo != nil {
-			id, err := insertMatchOutcome(ctx, s.repo, rec)
+			id, err := insertMatchOutcome(ctx, s.repo, rec, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -118,7 +119,10 @@ func (s *MatcherService) Registry() *matcher.Registry {
 // Shared by MatcherService (auto-match) and MatchDecisionsService
 // (user-driven re-match / un-match / detach), which both build a
 // MatchOutcomeRecord and persist it through the same boundary.
-func insertMatchOutcome(ctx context.Context, r *repo.Repository, rec matcher.MatchOutcomeRecord) (int64, error) {
+//
+// decidedBy is the user who made a manual decision; nil means the matcher
+// decided automatically, and the row is stored with decision_auto = true.
+func insertMatchOutcome(ctx context.Context, r *repo.Repository, rec matcher.MatchOutcomeRecord, decidedBy *uuid.UUID) (int64, error) {
 	auditJSON, err := json.Marshal(rec.ResolversConsulted)
 	if err != nil {
 		return 0, apperrors.Internalf("marshal resolvers_consulted: %v", err).
@@ -149,7 +153,8 @@ func insertMatchOutcome(ctx context.Context, r *repo.Repository, rec matcher.Mat
 		ResolversConsulted: auditJSON,
 		Evidence:           rec.Evidence,
 		EvidenceTruncated:  rec.Truncated,
-		DecidedBy:          rec.DecidedBy,
+		DecidedBy:          decidedBy,
+		DecisionAuto:       decidedBy == nil,
 		ParsedSnapshot:     parsedJSON,
 		DecidedWith:        decidedWithJSON,
 	}

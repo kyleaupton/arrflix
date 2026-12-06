@@ -3379,11 +3379,16 @@ components:
           format: date-time
           type: string
         decidedBy:
-          description: "'auto' | 'user:<uuid>' | 'rule:<uuid>'"
-          type: string
+          description: The user who made a manual decision; null for an automatic one or once that user is deleted
+          type:
+            - string
+            - "null"
         decidedWith:
           $ref: "#/components/schemas/DecidedWithDTO"
           description: The threshold band this decision ran under
+        decisionAuto:
+          description: True when the matcher decided on its own, false when a person did
+          type: boolean
         evidence:
           description: Per-resolver raw evidence (capped at 8KB)
         evidenceTruncated:
@@ -3432,6 +3437,7 @@ components:
         - evidence
         - evidenceTruncated
         - decidedBy
+        - decisionAuto
         - decidedAt
       type: object
     MatchDecisionsDetachInputBody:

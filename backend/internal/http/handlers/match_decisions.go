@@ -50,7 +50,8 @@ type MatchDecisionResponse struct {
 	RankedCandidates   []model.SuggestedMatch `json:"rankedCandidates,omitempty" doc:"Ranked alternative identities the matcher surfaced; the decide-pane suggestion set"`
 	ParsedSnapshot     *ParsedSnapshotDTO     `json:"parsedSnapshot,omitempty" doc:"What the parser saw at decision time"`
 	DecidedWith        *DecidedWithDTO        `json:"decidedWith,omitempty" doc:"The threshold band this decision ran under"`
-	DecidedBy          string                 `json:"decidedBy" doc:"'auto' | 'user:<uuid>' | 'rule:<uuid>'"`
+	DecidedBy          *uuid.UUID             `json:"decidedBy" required:"true" nullable:"true" doc:"The user who made a manual decision; null for an automatic one or once that user is deleted"`
+	DecisionAuto       bool                   `json:"decisionAuto" doc:"True when the matcher decided on its own, false when a person did"`
 	DecidedAt          string                 `json:"decidedAt" format:"date-time"`
 	SupersededAt       *string                `json:"supersededAt,omitempty" format:"date-time"`
 	SupersededBy       *int64                 `json:"supersededBy,omitempty"`
@@ -111,6 +112,7 @@ func decisionToResponse(d model.MatchDecision, item *metadata.Item) MatchDecisio
 		Evidence:           d.Evidence,
 		EvidenceTruncated:  d.EvidenceTruncated,
 		DecidedBy:          d.DecidedBy,
+		DecisionAuto:       d.DecisionAuto,
 		DecidedAt:          d.DecidedAt.UTC().Format(time.RFC3339),
 		SupersededBy:       d.SupersededBy,
 		ChosenEdition:      d.ChosenEdition,
