@@ -19,7 +19,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/kyleaupton/arrflix/internal/activity"
 	"io"
 	nethttp "net/http"
 	"net/http/httptest"
@@ -28,6 +27,7 @@ import (
 	tmdb "github.com/cyruzin/golang-tmdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/config"
 	"github.com/kyleaupton/arrflix/internal/downloader"
 	"github.com/kyleaupton/arrflix/internal/downloader/qbittorrent"

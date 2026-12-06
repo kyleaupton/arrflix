@@ -23,14 +23,13 @@ type SessionMethod string
 const (
 	SessionMethodPassword SessionMethod = "password"
 	SessionMethodPlex     SessionMethod = "plex"
-	SessionMethodSignup   SessionMethod = "signup"
 	SessionMethodInvite   SessionMethod = "invite"
 )
 
 // Valid reports whether m is one of the declared sign-in methods.
 func (m SessionMethod) Valid() bool {
 	switch m {
-	case SessionMethodPassword, SessionMethodPlex, SessionMethodSignup, SessionMethodInvite:
+	case SessionMethodPassword, SessionMethodPlex, SessionMethodInvite:
 		return true
 	}
 	return false

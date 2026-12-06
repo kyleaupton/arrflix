@@ -269,7 +269,7 @@ Auth events and **human-on-human actions** (who promoted whom, who disabled whic
 
 | Kind | Actor | Data |
 | --- | --- | --- |
-| `session.created` | the user, through the new session | `method` (`password`, `plex`, `signup`, `invite`), `ip` |
+| `session.created` | the user, through the new session | `method` (`password`, `plex`, `invite`), `ip` |
 | `session.refreshed` (only when the IP changes) | the user, through the refreshed session | `prev_ip`, `ip` |
 | `session.revoked` | the user (`logout`, `single`, `others`), the admin who disabled them, or the refreshed session of a disabled user (`disabled`) | `reason` |
 | `session.reuse_detected` | nobody: the presented token authenticated no one | `ip` |
