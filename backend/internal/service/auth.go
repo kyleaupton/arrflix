@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
@@ -21,17 +20,6 @@ type AuthService struct {
 
 func NewAuthService(r *repo.Repository, cfg *cfg, settings *SettingsService, invites *InvitesService) *AuthService {
 	return &AuthService{repo: r, jwtSecret: cfg.jwtSecret, settings: settings, invites: invites}
-}
-
-// IssueToken generates an identity-only access token (no session binding). The
-// session-backed login flow signs its access tokens through SessionService; this
-// remains for the test harness, which mints a bearer without opening a session.
-func (s *AuthService) IssueToken(userID uuid.UUID, email *string, username string) (string, error) {
-	signed, _, err := signAccessToken(s.jwtSecret, userID, email, username, nil, 24*time.Hour)
-	if err != nil {
-		return "", apperrors.Internalf("sign token: %v", err).Op("AuthService.IssueToken")
-	}
-	return signed, nil
 }
 
 // Login verifies credentials and returns the authenticated user. The caller opens

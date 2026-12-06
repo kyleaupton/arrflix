@@ -6,7 +6,7 @@ status: v1
 
 Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-> **Beyond what's built:** all of it. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, `auth_audit` records session lifecycle only, and a request row keeps only its latest decision. Nothing writes `activity_event`, and there is no Activity view or entity timeline. V1 builds the event store, configuration-change events (`REQ-ACT-*` in [V1.md](../../V1.md)) and session events in place of `auth_audit`. Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
+> **Beyond what's built:** producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), but nothing records an event yet, and there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, `auth_audit` records session lifecycle only, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events (`REQ-ACT-*` in [V1.md](../../V1.md)) and session events in place of `auth_audit`. Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
 
 ## TL;DR
 
@@ -42,28 +42,29 @@ So the split is by *granularity*, not by producer: events are the story, evidenc
 
 ## The event
 
-Conceptually (exact columns are pinned in the implementing ticket):
+The columns of `activity_event`:
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `occurred_at` | Identity and time of the beat. |
+| `id`, `occurred_at` | Identity and time of the beat. `occurred_at` defaults to `clock_timestamp()`, so events written in one transaction keep the order they were written in. |
 | `kind` | Typed dotted name, owned by the producer: `search.completed`, `routing_rule.updated`, `request.approved`, `download.grabbed`, `session.created`. Determines renderer and retention. |
-| `actor_user_id` | The user it is attributed to. NULL means the system. The FK is `ON DELETE SET NULL`; the actor's name is also snapshotted in `data` so the story survives account deletion. |
-| `via_credential` | `session` / `token` / `oauth` / none, plus the credential's id and a **snapshot of its label** ("Claude", "Kyle's iPhone"), so renaming or revoking a token doesn't rewrite history. |
+| `actor_user_id` | The user it is attributed to. NULL means the system, or an anonymous caller (told apart by `via_credential`). The FK is `ON DELETE SET NULL`. |
+| `actor_label` | The actor's username, snapshotted at write time, so the story survives renaming or deleting the account. |
+| `via_credential` | `none` / `session` / `system` today (`token` and `oauth` arrive with their doors), plus the credential's id and a **snapshot of its label** ("Claude", "Kyle's iPhone"), so renaming or revoking a token doesn't rewrite history. For a session the label is the device name exactly as stored, NULL when the user never named it; a renderer then falls back to the frontend's `deviceLabel(via_client)`, the same rule the Devices page uses. |
 | `via_door` | `web` / `api` / `mcp` / `system`. |
 | `via_client` | Self-reported client name and version (MCP `clientInfo`, user agent). Display only. |
 | `summary` | A plain-text sentence, written at event time, with names as they were then. The fallback for any reader without a renderer for this kind, including agents. |
 | `data` | Small JSONB the renderer needs: name snapshots, outcome, counts, and for configuration changes the before/after snapshot. Bounded; anything large is evidence. |
-| `evidence_ref` | Optional `(type, id)` pointing at the producer's evidence row, for drill-down. |
+| `evidence_type`, `evidence_id` | Optional pointer to the producer's evidence row, for drill-down. Both or neither. The id is text, since evidence is keyed by UUID or bigint. |
 
 And, one-to-many:
 
 | Field | Meaning |
 | --- | --- |
-| `subject_type`, `subject_id` | An entity the event is about: `media_item`, `want`, `request`, `user`, `routing_rule`, `library`, `downloader`, … |
+| `subject_type`, `subject_id` | An entity the event is about: `media_item`, `want`, `request`, `user`, `routing_rule`, `library`, `downloader`, … The id is text: a UUID as text, a setting by its key, a singleton entity as `"all"`. There is no FK, so a deleted entity's history stays readable. |
 | `role` | `primary` (exactly one — what the summary is about) or `related`. |
 
-Indexed on `(subject_type, subject_id, occurred_at)`, which is the entity timeline query.
+The event's `occurred_at` is copied onto each subject row, so the entity timeline query is one scan of the `(subject_type, subject_id, occurred_at DESC)` index.
 
 ### Actor and via are trustworthy in different degrees
 
@@ -88,8 +89,9 @@ Not events: polling ticks, progress percentages, retries in flight, and transien
 
 ## Writing events
 
-- **Services and workers write events**, through a repo helper, inside the transaction that makes the change. Handlers don't (they don't know the diff or the subjects); domain modules don't (they're pure).
-- **Actor and via come from the Principal** in the context. A background job runs as the explicit system principal; a write with no principal at all is a bug, not a system event.
+- **Services and workers write events** with `ActivityService.Record(ctx, txRepo, event)`, inside the `InTx` that makes the change. Handlers don't (they don't know the diff or the subjects); domain modules don't (they're pure). An event type implements `activity.Event` and is listed in `activity.Registered`.
+- **`Record` is the gate.** It fails with Internal, rolling the change back, when the context carries no principal, when the repository isn't the one `InTx` handed out, or when the subjects don't have exactly one primary. Producers check none of this themselves.
+- **Actor and via come from the Principal** in the context (`internal/principal`). HTTP middleware puts an **anonymous** principal on every request (no user, credential `none`, door `web`) and upgrades it to a session principal once a bearer token validates; every access token names its session. Anonymous is not the system: the system is credential `system` through door `system`. Background roots in `cmd/api` run as `principal.System(component)`, which nothing else may call. A write with no principal at all is a bug, not a system event.
 - **Secrets never enter an event.** Snapshots go through the same redaction as API responses: a downloader's password is recorded as changed, never as a value.
 - **Events are append-only.** Corrections are new events. Only retention deletes.
 

@@ -20,6 +20,7 @@ import (
 
 type Services struct {
 	Acquisition        *AcquisitionService
+	Activity           *ActivityService
 	Auth               *AuthService
 	Authz              *AuthzService
 	Downloaders        *DownloadersService
@@ -130,6 +131,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	matchDecisionsSvc := NewMatchDecisionsService(r, l, tmdb, enrichment, metadataProvider, settings)
 
 	return &Services{
+		Activity:           NewActivityService(r),
 		Acquisition:        NewAcquisitionService(r, l, indexerSource, routingSvc, quality, proposals),
 		Auth:               NewAuthService(r, cfg, settings, invites),
 		Authz:              authz,

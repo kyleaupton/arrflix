@@ -28,6 +28,7 @@ import (
 	"github.com/kyleaupton/arrflix/internal/notifications"
 	"github.com/kyleaupton/arrflix/internal/notifications/emailadapter"
 	"github.com/kyleaupton/arrflix/internal/notifications/pushadapter"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/push"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
@@ -57,8 +58,9 @@ func main() {
 	// Repo
 	repo := repo.New(pool)
 
-	// Root context (drives the SSE broker's session sweeper, services, etc.)
-	ctx := context.Background()
+	// Root context (drives the SSE broker's session sweeper, services, seeding,
+	// etc.). Work done on it is attributed to the system's "startup" component.
+	ctx := principal.With(context.Background(), principal.System("startup"))
 
 	// In-process SSE broker
 	broker := sse.NewBroker(ctx)
@@ -142,8 +144,14 @@ func main() {
 	}()
 
 	// Download and import workers
+	// Each background root carries a system principal naming its component, so
+	// anything it records is attributed to Arrflix rather than to nobody.
 	workerCtx, workerCancel := context.WithCancel(context.Background())
-	services.Scanner.SetContext(workerCtx)
+	asSystem := func(component string) context.Context {
+		return principal.With(workerCtx, principal.System(component))
+	}
+	services.Scanner.SetContext(asSystem("scanner"))
+	services.MatchDecisions.SetBackgroundContext(asSystem("match-decisions"))
 	dlWorker := downloadworker.New(repo, downloaderManager, logg, broker, titles)
 	impWorker := importworker.New(repo, downloaderManager, logg, broker, services.Notifications, titles)
 	enrichWorker := enrichmentworker.New(services.Enrichment, logg)
@@ -161,13 +169,13 @@ func main() {
 	}
 	notifWorker.SetEpisodeGroupFlusher(services.Notifications)
 	sessWorker := sessionworker.New(services.Sessions, logg)
-	go titles.Run(workerCtx)
-	go dlWorker.Run(workerCtx)
-	go impWorker.Run(workerCtx)
-	go enrichWorker.Run(workerCtx)
-	go acqWorker.Run(workerCtx)
-	go notifWorker.Run(workerCtx)
-	go sessWorker.Run(workerCtx)
+	go titles.Run(asSystem("title-notifier"))
+	go dlWorker.Run(asSystem("download-worker"))
+	go impWorker.Run(asSystem("import-worker"))
+	go enrichWorker.Run(asSystem("enrichment-worker"))
+	go acqWorker.Run(asSystem("acquisition-worker"))
+	go notifWorker.Run(asSystem("notification-worker"))
+	go sessWorker.Run(asSystem("session-worker"))
 
 	// Graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

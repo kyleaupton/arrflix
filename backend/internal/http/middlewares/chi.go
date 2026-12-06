@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
 
@@ -82,6 +83,19 @@ func hostOnly(remoteAddr string) string {
 		return host
 	}
 	return remoteAddr
+}
+
+// ChiPrincipal puts an anonymous principal (no user, credential none, door web,
+// the User-Agent as client hint) on every request. It runs ahead of ChiJWT,
+// which upgrades it to a session principal once a bearer token validates, so
+// every request context carries a principal even on public paths.
+func ChiPrincipal() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := principal.With(r.Context(), principal.Anonymous(r.UserAgent()))
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // UserIDFromContext extracts the caller's user id from the JWT subject claim
@@ -174,9 +188,11 @@ func isPublicPath(path string) bool {
 }
 
 // ChiJWT is the chi-shaped JWT auth middleware. Validates the Bearer
-// token, parses the claims, and attaches them to the request context.
-// Returns 401 (RFC 9457 application/problem+json) on missing or invalid
-// credentials.
+// token, parses the claims, and attaches them to the request context along
+// with a session principal built from the token's sub and sid. Returns 401
+// (RFC 9457 application/problem+json) on missing or invalid credentials,
+// including a token without a sid: every access token is bound to a session,
+// so a session principal always names its credential.
 //
 // Public paths (see publicPathSet / publicPathPrefixes) bypass validation
 // entirely: the next handler is invoked with the request context unchanged.
@@ -211,10 +227,32 @@ func ChiJWT(secret string) func(http.Handler) http.Handler {
 				writeProblem(w, apperrors.Unauthenticatedf("invalid claims"))
 				return
 			}
+			userID, sessionID, ok := tokenIdentity(claims)
+			if !ok {
+				writeProblem(w, apperrors.Unauthenticatedf("invalid token"))
+				return
+			}
 			ctx := withClaims(r.Context(), claims)
+			ctx = principal.With(ctx, principal.Session(userID, sessionID, r.UserAgent()))
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// tokenIdentity reads the user (sub) and session (sid) a token was issued for.
+// ok is false when either is missing or not a UUID.
+func tokenIdentity(claims jwt.MapClaims) (userID, sessionID uuid.UUID, ok bool) {
+	sub, _ := claims["sub"].(string)
+	sid, _ := claims["sid"].(string)
+	userID, err := uuid.Parse(sub)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, false
+	}
+	sessionID, err = uuid.Parse(sid)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, false
+	}
+	return userID, sessionID, true
 }
 
 // ChiSetupMode is the global setup-mode gate. When the system is not

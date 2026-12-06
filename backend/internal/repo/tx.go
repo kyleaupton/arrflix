@@ -34,6 +34,7 @@ func (r *Repository) InTx(ctx context.Context, fn func(*Repository) error) error
 	txRepo := &Repository{
 		Pool: r.Pool,
 		Q:    r.Q.WithTx(tx),
+		inTx: true,
 	}
 
 	if err := fn(txRepo); err != nil {

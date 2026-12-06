@@ -129,11 +129,11 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 		t.Fatalf("testapp: lookup admin user: %v", err)
 	}
 
-	email := adminEmail
-	token, err := services.Auth.IssueToken(user.ID, &email, adminUsername)
+	issued, err := services.Sessions.Create(ctx, user, service.SessionMeta{})
 	if err != nil {
-		t.Fatalf("testapp: issue token: %v", err)
+		t.Fatalf("testapp: open admin session: %v", err)
 	}
+	token := issued.AccessToken
 
 	pm := push.NewManager(r)
 	if _, err := pm.EnsureConfig(ctx); err != nil {
@@ -157,7 +157,7 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 }
 
 // UserToken creates an active user with the given seeded role and returns the
-// user plus a freshly issued JWT for them. Roles are the catalog roles
+// user plus the access token of a session opened for them. Roles are the catalog roles
 // ("admin", "co_admin", "requester", "viewer"). Use the returned token with the
 // *As request helpers to drive the API as a non-admin caller.
 func (a *App) UserToken(t *testing.T, ctx context.Context, username, role string) (model.User, string) {
@@ -174,11 +174,11 @@ func (a *App) UserToken(t *testing.T, ctx context.Context, username, role string
 	if err := a.Services.Users.AssignRole(ctx, user.ID, role); err != nil {
 		t.Fatalf("testapp: assign role %q to %q: %v", role, username, err)
 	}
-	token, err := a.Services.Auth.IssueToken(user.ID, &email, username)
+	issued, err := a.Services.Sessions.Create(ctx, user, service.SessionMeta{})
 	if err != nil {
-		t.Fatalf("testapp: issue token for %q: %v", username, err)
+		t.Fatalf("testapp: open session for %q: %v", username, err)
 	}
-	return user, token
+	return user, issued.AccessToken
 }
 
 func (a *App) GET(t *testing.T, path string, out any, wantStatus int) {

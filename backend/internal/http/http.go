@@ -47,6 +47,7 @@ func NewServer(cfg config.Config, log *logger.Logger, pool *pgxpool.Pool, servic
 	// refresh).
 	r.Use(middleware.RealIP)
 	r.Use(middlewares.ChiClientIP())
+	r.Use(middlewares.ChiPrincipal())
 	r.Use(middlewares.ChiSetupMode(services))
 	r.Use(middlewares.ChiJWT(cfg.JWTSecret))
 

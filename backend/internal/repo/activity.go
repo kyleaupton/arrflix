@@ -1,0 +1,158 @@
+package repo
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	dbgen "github.com/kyleaupton/arrflix/internal/db/sqlc"
+	apperrors "github.com/kyleaupton/arrflix/internal/errors"
+	"github.com/kyleaupton/arrflix/internal/model"
+)
+
+func toModelActivityEvent(row dbgen.ActivityEvent) model.ActivityEvent {
+	ev := model.ActivityEvent{
+		ID:                 uuidFromPgtype(row.ID),
+		OccurredAt:         row.OccurredAt,
+		Kind:               row.Kind,
+		ActorUserID:        uuidPtrFromPgtype(row.ActorUserID),
+		ActorLabel:         row.ActorLabel,
+		ViaCredential:      model.CredentialKind(row.ViaCredential),
+		ViaCredentialID:    uuidPtrFromPgtype(row.ViaCredentialID),
+		ViaCredentialLabel: row.ViaCredentialLabel,
+		ViaDoor:            model.Door(row.ViaDoor),
+		ViaClient:          row.ViaClient,
+		Summary:            row.Summary,
+		Data:               row.Data,
+	}
+	if row.EvidenceType != nil && row.EvidenceID != nil {
+		ev.Evidence = &model.EvidenceRef{Type: *row.EvidenceType, ID: *row.EvidenceID}
+	}
+	return ev
+}
+
+// InsertActivityEvent appends an event and its subjects. ID and OccurredAt on
+// ev are ignored: the database assigns both, and the stored event is returned.
+// Call it on the transaction's repository so the event commits or rolls back
+// with the change it records.
+func (r *Repository) InsertActivityEvent(ctx context.Context, ev model.ActivityEvent) (model.ActivityEvent, error) {
+	params := dbgen.InsertActivityEventParams{
+		Kind:               ev.Kind,
+		ActorUserID:        pgtypeFromUUIDPtr(ev.ActorUserID),
+		ActorLabel:         ev.ActorLabel,
+		ViaCredential:      string(ev.ViaCredential),
+		ViaCredentialID:    pgtypeFromUUIDPtr(ev.ViaCredentialID),
+		ViaCredentialLabel: ev.ViaCredentialLabel,
+		ViaDoor:            string(ev.ViaDoor),
+		ViaClient:          ev.ViaClient,
+		Summary:            ev.Summary,
+		Data:               ev.Data,
+	}
+	if ev.Evidence != nil {
+		params.EvidenceType = &ev.Evidence.Type
+		params.EvidenceID = &ev.Evidence.ID
+	}
+	row, err := r.Q.InsertActivityEvent(ctx, params)
+	if err != nil {
+		return model.ActivityEvent{}, apperrors.FromPg(err, "create activity event %s", ev.Kind)
+	}
+
+	types := make([]string, len(ev.Subjects))
+	ids := make([]string, len(ev.Subjects))
+	roles := make([]string, len(ev.Subjects))
+	for i, s := range ev.Subjects {
+		types[i], ids[i], roles[i] = string(s.Type), s.ID, string(s.Role)
+	}
+	if err := r.Q.InsertActivityEventSubjects(ctx, dbgen.InsertActivityEventSubjectsParams{
+		EventID:      row.ID,
+		SubjectTypes: types,
+		SubjectIds:   ids,
+		Roles:        roles,
+		OccurredAt:   row.OccurredAt,
+	}); err != nil {
+		return model.ActivityEvent{}, apperrors.FromPg(err, "create activity event %s subjects", ev.Kind)
+	}
+
+	ev.ID = uuidFromPgtype(row.ID)
+	ev.OccurredAt = row.OccurredAt
+	return ev, nil
+}
+
+// ListActivityEventsParams is the domain-shaped filter for ListActivityEvents.
+// Nil fields don't filter. SubjectType and SubjectID are set together. The
+// cursor fields are the (OccurredAt, ID) of the last event already seen.
+type ListActivityEventsParams struct {
+	SubjectType    *model.ActivitySubjectType
+	SubjectID      *string
+	ActorUserID    *uuid.UUID
+	KindPrefix     *string
+	OccurredFrom   *time.Time
+	OccurredBefore *time.Time
+	CursorAt       *time.Time
+	CursorID       *uuid.UUID
+	Limit          int32
+}
+
+// ListActivityEvents returns events newest first, each with its subjects
+// (primary first).
+func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivityEventsParams) ([]model.ActivityEvent, error) {
+	filter := dbgen.ListActivityEventsParams{
+		ActorUserID:    pgtypeFromUUIDPtr(params.ActorUserID),
+		KindPrefix:     params.KindPrefix,
+		OccurredFrom:   pgTimestamptzFromTimePtr(params.OccurredFrom),
+		OccurredBefore: pgTimestamptzFromTimePtr(params.OccurredBefore),
+		CursorAt:       pgTimestamptzFromTimePtr(params.CursorAt),
+		CursorID:       pgtypeFromUUIDPtr(params.CursorID),
+		RowLimit:       params.Limit,
+	}
+	var rows []dbgen.ActivityEvent
+	var err error
+	if params.SubjectType != nil && params.SubjectID != nil {
+		// A timeline is driven from the subject table so its index serves the
+		// order and the cursor.
+		rows, err = r.Q.ListActivityEventsBySubject(ctx, dbgen.ListActivityEventsBySubjectParams{
+			SubjectType:    string(*params.SubjectType),
+			SubjectID:      *params.SubjectID,
+			ActorUserID:    filter.ActorUserID,
+			KindPrefix:     filter.KindPrefix,
+			OccurredFrom:   filter.OccurredFrom,
+			OccurredBefore: filter.OccurredBefore,
+			CursorAt:       filter.CursorAt,
+			CursorID:       filter.CursorID,
+			RowLimit:       filter.RowLimit,
+		})
+	} else {
+		rows, err = r.Q.ListActivityEvents(ctx, filter)
+	}
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list activity events")
+	}
+
+	events := make([]model.ActivityEvent, len(rows))
+	ids := make([]pgtype.UUID, len(rows))
+	index := make(map[uuid.UUID]int, len(rows))
+	for i, row := range rows {
+		events[i] = toModelActivityEvent(row)
+		events[i].Subjects = []model.ActivitySubject{}
+		ids[i] = row.ID
+		index[events[i].ID] = i
+	}
+	if len(rows) == 0 {
+		return events, nil
+	}
+
+	subjects, err := r.Q.ListActivityEventSubjects(ctx, ids)
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list activity event subjects")
+	}
+	for _, s := range subjects {
+		i := index[uuidFromPgtype(s.EventID)]
+		events[i].Subjects = append(events[i].Subjects, model.ActivitySubject{
+			Type: model.ActivitySubjectType(s.SubjectType),
+			ID:   s.SubjectID,
+			Role: model.ActivitySubjectRole(s.Role),
+		})
+	}
+	return events, nil
+}

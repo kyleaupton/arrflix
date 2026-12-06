@@ -232,6 +232,31 @@ func (ns NullMatchOutcome) Value() (driver.Value, error) {
 	return string(ns.MatchOutcome), nil
 }
 
+type ActivityEvent struct {
+	ID                 pgtype.UUID `json:"id"`
+	OccurredAt         time.Time   `json:"occurred_at"`
+	Kind               string      `json:"kind"`
+	ActorUserID        pgtype.UUID `json:"actor_user_id"`
+	ActorLabel         *string     `json:"actor_label"`
+	ViaCredential      string      `json:"via_credential"`
+	ViaCredentialID    pgtype.UUID `json:"via_credential_id"`
+	ViaCredentialLabel *string     `json:"via_credential_label"`
+	ViaDoor            string      `json:"via_door"`
+	ViaClient          *string     `json:"via_client"`
+	Summary            string      `json:"summary"`
+	Data               []byte      `json:"data"`
+	EvidenceType       *string     `json:"evidence_type"`
+	EvidenceID         *string     `json:"evidence_id"`
+}
+
+type ActivityEventSubject struct {
+	EventID     pgtype.UUID `json:"event_id"`
+	SubjectType string      `json:"subject_type"`
+	SubjectID   string      `json:"subject_id"`
+	Role        string      `json:"role"`
+	OccurredAt  time.Time   `json:"occurred_at"`
+}
+
 type ApiCache struct {
 	ID          pgtype.UUID `json:"id"`
 	Key         string      `json:"key"`
