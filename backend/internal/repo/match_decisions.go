@@ -29,7 +29,8 @@ type InsertMatchDecisionParams struct {
 	ResolversConsulted json.RawMessage
 	Evidence           json.RawMessage
 	EvidenceTruncated  bool
-	DecidedBy          string
+	DecidedBy          *uuid.UUID
+	DecisionAuto       bool
 	ParsedSnapshot     json.RawMessage
 	DecidedWith        json.RawMessage
 }
@@ -60,7 +61,8 @@ func (r *Repository) InsertMatchDecision(ctx context.Context, params InsertMatch
 		ResolversConsulted: resolvers,
 		Evidence:           evidence,
 		EvidenceTruncated:  params.EvidenceTruncated,
-		DecidedBy:          params.DecidedBy,
+		DecidedBy:          pgtypeFromUUIDPtr(params.DecidedBy),
+		DecisionAuto:       params.DecisionAuto,
 		ParsedSnapshot:     params.ParsedSnapshot,
 		DecidedWith:        params.DecidedWith,
 	})
@@ -99,7 +101,8 @@ func toModelMatchDecision(row dbgen.MatchDecision) model.MatchDecision {
 		ResolversConsulted: json.RawMessage(row.ResolversConsulted),
 		Evidence:           json.RawMessage(row.Evidence),
 		EvidenceTruncated:  row.EvidenceTruncated,
-		DecidedBy:          row.DecidedBy,
+		DecidedBy:          uuidPtrFromPgtype(row.DecidedBy),
+		DecisionAuto:       row.DecisionAuto,
 		DecidedAt:          row.DecidedAt,
 		SupersededBy:       row.SupersededBy,
 		ParsedSnapshot:     json.RawMessage(row.ParsedSnapshot),

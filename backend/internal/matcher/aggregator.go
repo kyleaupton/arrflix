@@ -377,7 +377,6 @@ func (a *Aggregator) bandAndRecord(file FileRef, cands []Candidate, items map[Ex
 	rec := MatchOutcomeRecord{
 		FileID:             file.ID,
 		ResolversConsulted: audits,
-		DecidedBy:          "auto",
 		DecidedAt:          time.Now().UTC(),
 		DecidedWith:        a.cfg.Thresholds,
 		ParsedSnapshot:     parsedSnapshot(file),

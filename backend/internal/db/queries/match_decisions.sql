@@ -16,6 +16,7 @@ insert into match_decision (
     evidence,
     evidence_truncated,
     decided_by,
+    decision_auto,
     parsed_snapshot,
     decided_with
 )
@@ -32,7 +33,8 @@ values (
     sqlc.arg(resolvers_consulted),
     sqlc.arg(evidence),
     sqlc.arg(evidence_truncated),
-    sqlc.arg(decided_by),
+    sqlc.narg(decided_by),
+    sqlc.arg(decision_auto),
     sqlc.arg(parsed_snapshot),
     sqlc.arg(decided_with)
 )
@@ -55,8 +57,8 @@ where file_id = sqlc.arg(file_id)
 select id, file_id, outcome, chosen_source, chosen_external_id,
        chosen_season, chosen_episode, chosen_edition, confidence,
        ranked_candidates, resolvers_consulted, evidence, evidence_truncated,
-       decided_by, decided_at, superseded_at, superseded_by,
-       parsed_snapshot, decided_with
+       decided_at, superseded_at, superseded_by,
+       parsed_snapshot, decided_with, decision_auto, decided_by
 from match_decision
 where file_id = sqlc.arg(file_id)
   and superseded_at is null
@@ -70,8 +72,8 @@ limit 1;
 select id, file_id, outcome, chosen_source, chosen_external_id,
        chosen_season, chosen_episode, chosen_edition, confidence,
        ranked_candidates, resolvers_consulted, evidence, evidence_truncated,
-       decided_by, decided_at, superseded_at, superseded_by,
-       parsed_snapshot, decided_with
+       decided_at, superseded_at, superseded_by,
+       parsed_snapshot, decided_with, decision_auto, decided_by
 from match_decision
 where file_id = sqlc.arg(file_id)
 order by decided_at desc;

@@ -474,12 +474,13 @@ type MatchDecision struct {
 	ResolversConsulted []byte             `json:"resolvers_consulted"`
 	Evidence           []byte             `json:"evidence"`
 	EvidenceTruncated  bool               `json:"evidence_truncated"`
-	DecidedBy          string             `json:"decided_by"`
 	DecidedAt          time.Time          `json:"decided_at"`
 	SupersededAt       pgtype.Timestamptz `json:"superseded_at"`
 	SupersededBy       *int64             `json:"superseded_by"`
 	ParsedSnapshot     []byte             `json:"parsed_snapshot"`
 	DecidedWith        []byte             `json:"decided_with"`
+	DecisionAuto       bool               `json:"decision_auto"`
+	DecidedBy          pgtype.UUID        `json:"decided_by"`
 }
 
 type MediaEpisode struct {

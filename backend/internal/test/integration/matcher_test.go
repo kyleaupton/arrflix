@@ -89,14 +89,15 @@ func TestMatchDecision_EndToEnd(t *testing.T) {
 		dbConfidence    float64
 		dbResolversJSON []byte
 		dbEvidenceJSON  []byte
-		dbDecidedBy     string
+		dbDecidedBy     *uuid.UUID
+		dbDecisionAuto  bool
 		dbSupersededAt  *string
 	)
 	err = pool.QueryRow(context.Background(), `
-		SELECT outcome::text, confidence, resolvers_consulted::text, evidence::text, decided_by, superseded_at::text
+		SELECT outcome::text, confidence, resolvers_consulted::text, evidence::text, decided_by, decision_auto, superseded_at::text
 		FROM match_decision
 		WHERE file_id = $1
-	`, fileID).Scan(&dbOutcome, &dbConfidence, &dbResolversJSON, &dbEvidenceJSON, &dbDecidedBy, &dbSupersededAt)
+	`, fileID).Scan(&dbOutcome, &dbConfidence, &dbResolversJSON, &dbEvidenceJSON, &dbDecidedBy, &dbDecisionAuto, &dbSupersededAt)
 	if err != nil {
 		t.Fatalf("read back: %v", err)
 	}
@@ -107,8 +108,8 @@ func TestMatchDecision_EndToEnd(t *testing.T) {
 	if dbConfidence != 0 {
 		t.Fatalf("confidence: got %v, want 0", dbConfidence)
 	}
-	if dbDecidedBy != "auto" {
-		t.Fatalf("decided_by: got %q, want auto", dbDecidedBy)
+	if dbDecidedBy != nil || !dbDecisionAuto {
+		t.Fatalf("decided_by/decision_auto: got %v/%v, want nil/true", dbDecidedBy, dbDecisionAuto)
 	}
 
 	// JSONB columns should decode cleanly.

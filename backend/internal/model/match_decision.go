@@ -40,7 +40,8 @@ type MatchDecision struct {
 	ResolversConsulted json.RawMessage `json:"resolversConsulted"`
 	Evidence           json.RawMessage `json:"evidence"`
 	EvidenceTruncated  bool            `json:"evidenceTruncated"`
-	DecidedBy          string          `json:"decidedBy"`
+	DecidedBy          *uuid.UUID      `json:"decidedBy"`
+	DecisionAuto       bool            `json:"decisionAuto"`
 	DecidedAt          time.Time       `json:"decidedAt"`
 	SupersededAt       *time.Time      `json:"supersededAt,omitempty"`
 	SupersededBy       *int64          `json:"supersededBy,omitempty"`

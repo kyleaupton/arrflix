@@ -197,6 +197,33 @@ func New(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// NewUnmigrated creates a fresh, empty per-test database (no template, no
+// migrations) and returns its DSN. Migration tests drive it with
+// db.MigrateTo / db.ApplyMigrations. The database is dropped via t.Cleanup.
+func NewUnmigrated(t *testing.T) string {
+	t.Helper()
+	hMu.Lock()
+	current := h
+	hMu.Unlock()
+	if current == nil {
+		t.Fatal("dbtest.Start was not called from TestMain")
+	}
+
+	dbName := fmt.Sprintf("test_%d_%d", os.Getpid(), current.counter.Add(1))
+	if err := execAdmin(t.Context(), current.adminDSN, fmt.Sprintf("CREATE DATABASE %s", quoteIdent(dbName))); err != nil {
+		t.Fatalf("dbtest: create empty per-test db: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = execAdmin(context.Background(), current.adminDSN, dropStmt(dbName))
+	})
+
+	dsn, err := withDatabaseName(current.adminDSN, dbName)
+	if err != nil {
+		t.Fatalf("dbtest: derive per-test dsn: %v", err)
+	}
+	return dsn
+}
+
 // execAdmin opens a one-shot pool against dsn, executes stmt, and closes the
 // pool. CREATE/DROP DATABASE cannot run inside a transaction, so we use a
 // short-lived connection rather than reusing a shared pool.

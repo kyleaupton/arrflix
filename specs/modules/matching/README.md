@@ -215,14 +215,15 @@ match_decision(
   ranked_candidates (JSONB),     -- up to 5 ranked suggestions, denormalized for the inbox card
   parsed_snapshot (JSONB),       -- what the parser saw at decision time (display/audit only)
   decided_with (JSONB),          -- the threshold band this decision ran under (display/audit only)
-  decided_by,                    -- 'auto' | 'user:<id>' | 'rule:<id>'
+  decided_by,                    -- nullable FK to app_user.id (ON DELETE SET NULL): the user behind a manual decision
+  decision_auto,                 -- true when the matcher decided on its own, false when a person did
   decided_at,
   superseded_at,
   superseded_by                  -- FK to a later decision
 )
 ```
 
-**Current match** for a file = the latest non-superseded `match_decision` row (served by the partial index `match_decision_current_idx`). Re-matches insert a new row and set the prior's `superseded_by`. A manual match writes `outcome: confident` at confidence 1.0. Un-matches insert a new row with `outcome: no_match` and `decided_by: user:<id>`.
+**Current match** for a file = the latest non-superseded `match_decision` row (served by the partial index `match_decision_current_idx`). Re-matches insert a new row and set the prior's `superseded_by`. A manual match writes `outcome: confident` at confidence 1.0. Un-matches insert a new row with `outcome: no_match`, `decided_by` set to the acting user and `decision_auto: false`.
 
 This follows the system-wide [decision-artifact pattern](../../patterns/audit/README.md): each producer owns its own table (shape diverges) but the principle, retention, and Activity-view aggregation are shared.
 
@@ -236,7 +237,7 @@ Three distinct actions, three different effects:
 | **Un-match** | "I don't know what this is; back to the inbox"   | File stays in place; identity cleared on the `file` row (`media_item_id` → NULL). No row swap — see [files § lifecycle](../files/README.md#lifecycle) |
 | **Detach**   | "This file doesn't belong in the library at all" | File optionally moved to the `matcher.quarantine_path` setting (skipped, with a warning, when unset or the move fails)                               |
 
-The endpoints are `POST /api/v1/files/{fileId}/match` (`{source: tmdb|imdb|tvdb, externalId}` plus optional episode/edition), `/unmatch` and `/detach` (`media.write`), and `GET /api/v1/files/{fileId}/match-decision` (optionally with history). All three actions write a `match_decision` row with `decided_by: user:<id>` and supersede the prior decision. Un-match writes `outcome: no_match`; detach writes `outcome: detached` and soft-deletes the file (`deleted_at` set), so it drops out of every live read and the inbox.
+The endpoints are `POST /api/v1/files/{fileId}/match` (`{source: tmdb|imdb|tvdb, externalId}` plus optional episode/edition), `/unmatch` and `/detach` (`media.write`), and `GET /api/v1/files/{fileId}/match-decision` (optionally with history). All three actions write a `match_decision` row with `decided_by` set to the acting user and `decision_auto: false`, and supersede the prior decision. Un-match writes `outcome: no_match`; detach writes `outcome: detached` and soft-deletes the file (`deleted_at` set), so it drops out of every live read and the inbox.
 
 Re-matches are reversible via the decision-log chain — every prior decision is preserved, so "undo" means "supersede the current decision with a copy of an earlier one." This is the antidote to Sonarr's irreversible-wrong-match horror story. **Unbuilt:** there is no undo action; the chain is preserved and readable.
 
@@ -266,7 +267,7 @@ The differentiators between _another fix-match modal_ and _a matcher people enjo
 
 1. **Match by external ID, directly.** _"Paste a TMDB or IMDb URL."_ The most precise interface. Aligns with the future where multiple providers are supported. Built as the decide pane's "Match by ID" tab (source + id; URL paste unbuilt).
 2. **"Why didn't this match" explanations.** Each unmatched item surfaces what resolvers tried, what candidates they considered, why none cleared the bar. Same decision-log philosophy.
-3. **Bulk match-by-folder.** _"All files in this folder are episodes of The Office (US)."_ Pick the series once → file parses resolve episodes. Saves immense work on season packs that arrive without metadata. Implemented as a manual override that bypasses resolvers — writes one `match_decision` row per affected file with `decided_by: user:<id>`.
+3. **Bulk match-by-folder.** _"All files in this folder are episodes of The Office (US)."_ Pick the series once → file parses resolve episodes. Saves immense work on season packs that arrive without metadata. Implemented as a manual override that bypasses resolvers — writes one `match_decision` row per affected file with `decided_by` set to the acting user.
 4. **Match preview before commit.** Show the rename diff, the destination path, the poster, before the user confirms.
 5. **Drop-in fulfills want.** See above.
 6. **Reverse search by content fingerprint** (v2). Files that came from torrents may have an audit trail in qBittorrent we can cross-reference. Sometimes the trace is better than the parse.

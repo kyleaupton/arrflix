@@ -185,11 +185,10 @@ func (s *MatchDecisionsService) MatchByID(ctx context.Context, fileID uuid.UUID,
 		ChosenEdition:      editionPtr,
 		Confidence:         1.0,
 		ResolversConsulted: []matcher.ResolverAudit{},
-		DecidedBy:          "user:" + userID.String(),
 	}
 	rec.Evidence = manualMatchEvidence(source, req.ExternalID, item)
 
-	return s.commitManualMatch(ctx, library, fileID, file.Path, fileSize, tmdbID, item, episodeRef, editionPtr, rec)
+	return s.commitManualMatch(ctx, library, fileID, file.Path, fileSize, tmdbID, item, episodeRef, editionPtr, rec, userID)
 }
 
 // commitManualMatch writes the match_decision row, supersedes the prior,
@@ -217,10 +216,11 @@ func (s *MatchDecisionsService) commitManualMatch(
 	episodeRef *matcher.EpisodeRef,
 	editionPtr *string,
 	rec matcher.MatchOutcomeRecord,
+	userID uuid.UUID,
 ) (model.MatchDecision, error) {
 	// Write match_decision + supersede prior. This is the audit anchor —
 	// even if the side-effect below fails, the decision row stands.
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec)
+	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
 	if err != nil {
 		return model.MatchDecision{}, err
 	}
@@ -297,10 +297,9 @@ func (s *MatchDecisionsService) Unmatch(ctx context.Context, fileID uuid.UUID, u
 		Confidence:         0.0,
 		ResolversConsulted: []matcher.ResolverAudit{},
 		Evidence:           json.RawMessage(`{}`),
-		DecidedBy:          "user:" + userID.String(),
 	}
 
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec)
+	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
 	if err != nil {
 		return model.MatchDecision{}, err
 	}
@@ -354,10 +353,9 @@ func (s *MatchDecisionsService) Detach(ctx context.Context, fileID uuid.UUID, us
 		Confidence:         0.0,
 		ResolversConsulted: []matcher.ResolverAudit{},
 		Evidence:           json.RawMessage(`{}`),
-		DecidedBy:          "user:" + userID.String(),
 	}
 
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec)
+	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
 	if err != nil {
 		return DetachResult{}, err
 	}

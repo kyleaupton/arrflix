@@ -139,9 +139,6 @@ type MatchOutcomeRecord struct {
 	Evidence  json.RawMessage
 	Truncated bool
 
-	// DecidedBy is "auto" for aggregator-emitted decisions; user-driven
-	// re-match / un-match writes "user:<uuid>" via separate code paths.
-	DecidedBy string
 	DecidedAt time.Time
 
 	// ParsedSnapshot is what the parser saw at decision time, for the inbox
