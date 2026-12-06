@@ -13,8 +13,9 @@
 //
 // The fake keeps torrents, categories and tags in memory. Adding a torrent
 // records its category but never creates one: like a strict qBittorrent, a
-// category exists only once createCategory has made it. Only magnet adds are
-// supported. Any endpoint the fake doesn't implement fails the test loudly with
+// category exists only once createCategory has made it. A torrent is added
+// either as a magnet (urls) or as an uploaded .torrent file (torrents), and is
+// recorded by its info hash either way. Any endpoint the fake doesn't implement fails the test loudly with
 // t.Errorf and HTTP 501, so a call the code under test shouldn't make (pause,
 // delete) is caught rather than silently answered.
 package qbittest
@@ -22,6 +23,7 @@ package qbittest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +31,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kyleaupton/arrflix/internal/downloader"
 )
 
 // Torrent is the fake's record of one added torrent.
@@ -245,20 +249,38 @@ func (s *Server) createCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) add(w http.ResponseWriter, r *http.Request) {
-	magnet := r.FormValue("urls")
-	u, err := url.Parse(magnet)
-	if err != nil || u.Scheme != "magnet" {
-		s.t.Errorf("qbittest: add supports magnet links only, got %q", magnet)
-		http.Error(w, "magnet only", http.StatusNotImplemented)
-		return
-	}
-	var hash string
-	for _, xt := range u.Query()["xt"] {
-		if h, ok := strings.CutPrefix(xt, "urn:btih:"); ok {
-			hash = strings.ToLower(h)
+	var hash, name string
+	if file, header, err := r.FormFile("torrents"); err == nil {
+		data, err := io.ReadAll(file)
+		_ = file.Close()
+		if err != nil {
+			s.t.Errorf("qbittest: read uploaded torrent: %v", err)
+			http.Error(w, "unreadable upload", http.StatusBadRequest)
+			return
 		}
+		hash, err = downloader.TorrentInfoHash(data)
+		if err != nil {
+			s.t.Errorf("qbittest: uploaded torrent %q has no info hash: %v", header.Filename, err)
+			http.Error(w, "malformed torrent", http.StatusBadRequest)
+			return
+		}
+		name = strings.TrimSuffix(header.Filename, ".torrent")
+	} else {
+		magnet := r.FormValue("urls")
+		u, err := url.Parse(magnet)
+		if err != nil || u.Scheme != "magnet" {
+			s.t.Errorf("qbittest: add supports magnet links and .torrent uploads only, got urls=%q", magnet)
+			http.Error(w, "magnet or torrent upload only", http.StatusNotImplemented)
+			return
+		}
+		for _, xt := range u.Query()["xt"] {
+			if h, ok := strings.CutPrefix(xt, "urn:btih:"); ok {
+				hash = strings.ToLower(h)
+			}
+		}
+		name = u.Query().Get("dn")
 	}
-	tor := &Torrent{Hash: hash, Name: u.Query().Get("dn"), Category: r.FormValue("category"), SavePath: r.FormValue("savepath")}
+	tor := &Torrent{Hash: hash, Name: name, Category: r.FormValue("category"), SavePath: r.FormValue("savepath")}
 	if tags := r.FormValue("tags"); tags != "" {
 		tor.Tags = strings.Split(tags, ",")
 	}
