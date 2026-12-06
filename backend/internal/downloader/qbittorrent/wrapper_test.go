@@ -290,3 +290,59 @@ func TestAddTorrentLinkRedirectingToMagnetWithoutHashFails(t *testing.T) {
 		t.Errorf("Add error = %v, want it to name the missing btih hash", err)
 	}
 }
+
+// TestAddMagnetWithoutHashNeverReachesQbittorrent: a magnet with no btih hash
+// fails the add without being sent to qBittorrent, given directly or reached
+// through a .torrent link that redirects to it.
+func TestAddMagnetWithoutHashNeverReachesQbittorrent(t *testing.T) {
+	t.Parallel()
+	const hashless = "magnet:?dn=No.Hash&tr=udp%3A%2F%2Ftracker.example%3A80"
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, hashless, http.StatusFound)
+	}))
+	t.Cleanup(redirect.Close)
+
+	for name, link := range map[string]string{
+		"direct":   hashless,
+		"redirect": redirect.URL + "/x.torrent",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			q := &uploadQbit{t: t}
+			q.onUpload = func(testTorrent) { t.Error("a .torrent was uploaded for a magnet") }
+			client := NewQBittorrentClient("dl", q.start(), "admin", "admin")
+
+			res, err := client.Add(context.Background(), downloader.AddRequest{MagnetURL: link})
+			if err == nil {
+				t.Fatalf("Add succeeded with %+v, want an error", res)
+			}
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			if len(q.magnets) != 0 {
+				t.Errorf("magnet adds = %q, want none", q.magnets)
+			}
+		})
+	}
+}
+
+// TestAddTorrentFetchErrorHidesQuery: a .torrent link that can't be fetched
+// fails with an error that names the link without its query string, so an
+// indexer API key in the link never reaches the error text.
+func TestAddTorrentFetchErrorHidesQuery(t *testing.T) {
+	t.Parallel()
+	host := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	dead := host.URL
+	host.Close()
+	q := &uploadQbit{t: t}
+	client := NewQBittorrentClient("dl", q.start(), "admin", "admin")
+
+	_, err := client.Add(context.Background(), downloader.AddRequest{
+		MagnetURL: dead + "/1/download?apikey=SECRETKEY&link=abc",
+	})
+	if err == nil {
+		t.Fatal("Add succeeded, want an error")
+	}
+	if strings.Contains(err.Error(), "SECRETKEY") {
+		t.Errorf("Add error = %q, want it free of the api key", err)
+	}
+}

@@ -171,7 +171,7 @@ func (w *Worker) enqueueDownload(ctx context.Context, client downloader.Client, 
 	w.log.Info().
 		Str("job_id", job.ID.String()).
 		Str("protocol", job.Protocol).
-		Str("link", job.CandidateLink).
+		Str("link", downloader.RedactLink(job.CandidateLink)).
 		Msg("adding download to client")
 
 	res, err := client.Add(ctx, addReq)
