@@ -130,6 +130,9 @@ func init() {
 		{SubjectEmailProvider, []string{"created", "updated"}},
 		{SubjectSetting, []string{"created", "updated"}},
 		{SubjectVAPIDConfig, []string{"created"}},
+		{SubjectQualityProfile, []string{"created", "updated", "deleted"}},
+		{SubjectCustomFormat, []string{"created", "updated", "deleted"}},
+		{SubjectTierBindings, []string{"updated"}},
 	} {
 		for _, v := range k.verbs {
 			Registered = append(Registered, configExample(k.subject, v))

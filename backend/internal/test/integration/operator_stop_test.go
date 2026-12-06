@@ -224,7 +224,7 @@ func TestOperatorStop_StopTrackingLetsDownloadingEpisodeFinish(t *testing.T) {
 			return []indexer.SearchResult{single}, nil
 		},
 	}
-	quality := service.NewQualityProfileService(r)
+	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
 	acq := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 	if _, outcome, err := acq.ProcessWant(ctx, e1); err != nil {

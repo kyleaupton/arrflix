@@ -11,6 +11,7 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/parsing"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/qualityprofile"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/rules"
@@ -61,7 +62,7 @@ func TestQualityProfile_ResolveRoundTrip(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	svc := service.NewQualityProfileService(r)
+	svc := service.NewQualityProfileService(r, service.NewActivityService(r))
 	ctx := context.Background()
 
 	bluray1080 := bk(parsing.SourceBluRay, parsing.Res1080p, parsing.ModNone)
@@ -168,8 +169,8 @@ func TestQualityProfile_SeedDefaults(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	svc := service.NewQualityProfileService(r)
-	ctx := context.Background()
+	svc := service.NewQualityProfileService(r, service.NewActivityService(r))
+	ctx := principal.With(context.Background(), principal.System("test"))
 
 	if err := svc.SeedDefaults(ctx); err != nil {
 		t.Fatalf("seed defaults: %v", err)
@@ -249,8 +250,8 @@ func TestQualityProfile_CRUD(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	svc := service.NewQualityProfileService(r)
-	ctx := context.Background()
+	svc := service.NewQualityProfileService(r, service.NewActivityService(r))
+	ctx := principal.With(context.Background(), principal.System("test"))
 
 	bluray1080 := bk(parsing.SourceBluRay, parsing.Res1080p, parsing.ModNone)
 	webdl1080 := bk(parsing.SourceWEBDL, parsing.Res1080p, parsing.ModNone)
@@ -323,8 +324,8 @@ func TestQualityProfile_DomainMismatch(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	svc := service.NewQualityProfileService(r)
-	ctx := context.Background()
+	svc := service.NewQualityProfileService(r, service.NewActivityService(r))
+	ctx := principal.With(context.Background(), principal.System("test"))
 
 	bluray1080 := bk(parsing.SourceBluRay, parsing.Res1080p, parsing.ModNone)
 
@@ -356,10 +357,10 @@ func TestQualityProfile_Test(t *testing.T) {
 	t.Parallel()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	svc := service.NewQualityProfileService(r)
+	svc := service.NewQualityProfileService(r, service.NewActivityService(r))
 	ctx := context.Background()
 
-	if err := svc.SeedDefaults(ctx); err != nil {
+	if err := svc.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 

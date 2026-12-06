@@ -98,7 +98,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	indexerSource := prowlarradapter.New(indexer.Client(), l)
 	media := NewMediaService(r, l, tmdb, settings)
 	routingSvc := NewRoutingService(r)
-	quality := NewQualityProfileService(r)
+	quality := NewQualityProfileService(r, activity)
 	authz := NewAuthzService(r)
 	notifications := NewNotificationService(r, authz)
 	sessions := NewSessionService(r, activity, cfg.jwtSecret, c.AccessTokenTTL, c.SessionTTL)

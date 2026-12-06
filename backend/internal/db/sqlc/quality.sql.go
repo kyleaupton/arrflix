@@ -28,6 +28,17 @@ func (q *Queries) AddProfileFormat(ctx context.Context, arg AddProfileFormatPara
 	return err
 }
 
+const anyQualityProfile = `-- name: AnyQualityProfile :one
+select exists (select 1 from quality_profile)
+`
+
+func (q *Queries) AnyQualityProfile(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyQualityProfile)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const createCustomFormat = `-- name: CreateCustomFormat :one
 insert into custom_format (name, domain, conditions)
 values ($1, $2, $3)
@@ -169,6 +180,26 @@ func (q *Queries) GetCustomFormat(ctx context.Context, id pgtype.UUID) (CustomFo
 	return i, err
 }
 
+const getCustomFormatForUpdate = `-- name: GetCustomFormatForUpdate :one
+select id, name, domain, conditions, created_at, updated_at from custom_format
+where id = $1
+for update
+`
+
+func (q *Queries) GetCustomFormatForUpdate(ctx context.Context, id pgtype.UUID) (CustomFormat, error) {
+	row := q.db.QueryRow(ctx, getCustomFormatForUpdate, id)
+	var i CustomFormat
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Domain,
+		&i.Conditions,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getQualityProfile = `-- name: GetQualityProfile :one
 select id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides, created_at, updated_at from quality_profile
 where id = $1
@@ -176,6 +207,31 @@ where id = $1
 
 func (q *Queries) GetQualityProfile(ctx context.Context, id pgtype.UUID) (QualityProfile, error) {
 	row := q.db.QueryRow(ctx, getQualityProfile, id)
+	var i QualityProfile
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Domain,
+		&i.Bins,
+		&i.Cutoff,
+		&i.MinSeeders,
+		&i.Indexers,
+		&i.Gates,
+		&i.SizeOverrides,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getQualityProfileForUpdate = `-- name: GetQualityProfileForUpdate :one
+select id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides, created_at, updated_at from quality_profile
+where id = $1
+for update
+`
+
+func (q *Queries) GetQualityProfileForUpdate(ctx context.Context, id pgtype.UUID) (QualityProfile, error) {
+	row := q.db.QueryRow(ctx, getQualityProfileForUpdate, id)
 	var i QualityProfile
 	err := row.Scan(
 		&i.ID,
@@ -386,6 +442,48 @@ func (q *Queries) ListQualityProfilesByDomain(ctx context.Context, domain string
 	return items, nil
 }
 
+const listQualityProfilesScoringFormatForUpdate = `-- name: ListQualityProfilesScoringFormatForUpdate :many
+select p.id, p.name, p.domain, p.bins, p.cutoff, p.min_seeders, p.indexers, p.gates, p.size_overrides, p.created_at, p.updated_at from quality_profile p
+join quality_profile_format f on f.profile_id = p.id
+where f.custom_format_id = $1
+order by p.id
+for update of p
+`
+
+// ListQualityProfilesScoringFormatForUpdate returns every profile that assigns
+// the custom format a weight, locking each profile row.
+func (q *Queries) ListQualityProfilesScoringFormatForUpdate(ctx context.Context, customFormatID pgtype.UUID) ([]QualityProfile, error) {
+	rows, err := q.db.Query(ctx, listQualityProfilesScoringFormatForUpdate, customFormatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QualityProfile
+	for rows.Next() {
+		var i QualityProfile
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Domain,
+			&i.Bins,
+			&i.Cutoff,
+			&i.MinSeeders,
+			&i.Indexers,
+			&i.Gates,
+			&i.SizeOverrides,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSizeDefaultsByDomain = `-- name: ListSizeDefaultsByDomain :many
 
 select domain, source, resolution, modifier, min_bytes_per_min, preferred_bytes_per_min, max_bytes_per_min from quality_size_default
@@ -447,7 +545,44 @@ func (q *Queries) ListTierBindings(ctx context.Context) ([]TierBinding, error) {
 	return items, nil
 }
 
-const seedCustomFormat = `-- name: SeedCustomFormat :exec
+const listTierBindingsByProfile = `-- name: ListTierBindingsByProfile :many
+select tier, domain, profile_id from tier_binding
+where profile_id = $1
+order by tier, domain
+`
+
+func (q *Queries) ListTierBindingsByProfile(ctx context.Context, profileID pgtype.UUID) ([]TierBinding, error) {
+	rows, err := q.db.Query(ctx, listTierBindingsByProfile, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TierBinding
+	for rows.Next() {
+		var i TierBinding
+		if err := rows.Scan(&i.Tier, &i.Domain, &i.ProfileID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTierBindings = `-- name: LockTierBindings :exec
+lock table tier_binding in exclusive mode
+`
+
+// LockTierBindings serializes writes to the tier grid, which is saved as one
+// entity, until the surrounding transaction ends. Reads are not blocked.
+func (q *Queries) LockTierBindings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockTierBindings)
+	return err
+}
+
+const seedCustomFormat = `-- name: SeedCustomFormat :execrows
 insert into custom_format (id, name, domain, conditions)
 values ($1, $2, $3, $4)
 on conflict (id) do nothing
@@ -462,18 +597,21 @@ type SeedCustomFormatParams struct {
 
 // SeedCustomFormat inserts a preset custom format under its explicit fixed ID,
 // leaving an existing row untouched. Idempotent, non-clobbering counterpart of
-// CreateCustomFormat.
-func (q *Queries) SeedCustomFormat(ctx context.Context, arg SeedCustomFormatParams) error {
-	_, err := q.db.Exec(ctx, seedCustomFormat,
+// CreateCustomFormat. The row count says whether it inserted.
+func (q *Queries) SeedCustomFormat(ctx context.Context, arg SeedCustomFormatParams) (int64, error) {
+	result, err := q.db.Exec(ctx, seedCustomFormat,
 		arg.ID,
 		arg.Name,
 		arg.Domain,
 		arg.Conditions,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const seedQualityProfile = `-- name: SeedQualityProfile :exec
+const seedQualityProfile = `-- name: SeedQualityProfile :execrows
 insert into quality_profile (id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides)
 values (
   $1,
@@ -504,8 +642,9 @@ type SeedQualityProfileParams struct {
 // SeedQualityProfile inserts a preset profile under its explicit fixed ID,
 // leaving an existing row untouched so a user's edits to a preset survive a
 // restart. The idempotent, non-clobbering counterpart of CreateQualityProfile.
-func (q *Queries) SeedQualityProfile(ctx context.Context, arg SeedQualityProfileParams) error {
-	_, err := q.db.Exec(ctx, seedQualityProfile,
+// The row count says whether it inserted.
+func (q *Queries) SeedQualityProfile(ctx context.Context, arg SeedQualityProfileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, seedQualityProfile,
 		arg.ID,
 		arg.Name,
 		arg.Domain,
@@ -516,7 +655,10 @@ func (q *Queries) SeedQualityProfile(ctx context.Context, arg SeedQualityProfile
 		arg.Gates,
 		arg.SizeOverrides,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateCustomFormat = `-- name: UpdateCustomFormat :one

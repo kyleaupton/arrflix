@@ -28,7 +28,7 @@ func lifecycleApp(t *testing.T) (*testapp.App, context.Context) {
 	})
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	return app, ctx

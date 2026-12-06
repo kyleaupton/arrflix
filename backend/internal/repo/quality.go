@@ -216,6 +216,36 @@ func (r *Repository) GetQualityProfile(ctx context.Context, id uuid.UUID) (model
 	return toModelQualityProfile(row)
 }
 
+// GetQualityProfileForUpdate returns the profile and locks its row until the
+// surrounding transaction ends.
+func (r *Repository) GetQualityProfileForUpdate(ctx context.Context, id uuid.UUID) (model.QualityProfile, error) {
+	row, err := r.Q.GetQualityProfileForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.QualityProfile{}, apperrors.FromPg(err, "quality profile %s not found", id)
+	}
+	return toModelQualityProfile(row)
+}
+
+// HasQualityProfiles reports whether any quality profile exists.
+func (r *Repository) HasQualityProfiles(ctx context.Context) (bool, error) {
+	found, err := r.Q.AnyQualityProfile(ctx)
+	if err != nil {
+		return false, apperrors.FromPg(err, "check for quality profiles")
+	}
+	return found, nil
+}
+
+// ListQualityProfilesScoringFormatForUpdate returns every profile that assigns
+// the custom format a weight, ordered by id, and locks their rows until the
+// surrounding transaction ends.
+func (r *Repository) ListQualityProfilesScoringFormatForUpdate(ctx context.Context, customFormatID uuid.UUID) ([]model.QualityProfile, error) {
+	rows, err := r.Q.ListQualityProfilesScoringFormatForUpdate(ctx, pgtypeFromUUID(customFormatID))
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list quality profiles scoring custom format %s", customFormatID)
+	}
+	return mapQualityProfiles(rows)
+}
+
 func (r *Repository) CreateQualityProfile(ctx context.Context, params CreateQualityProfileParams) (model.QualityProfile, error) {
 	bins, cutoff, indexers, sizes, err := encodeProfileColumns(params.Bins, params.Cutoff, params.Indexers, params.Gates, params.SizeOverrides)
 	if err != nil {
@@ -277,17 +307,18 @@ type SeedQualityProfileParams struct {
 
 // SeedQualityProfile inserts a preset profile under its explicit ID, doing
 // nothing if a row already exists — so a user's edits to a preset survive a
-// restart. Idempotent and non-clobbering.
-func (r *Repository) SeedQualityProfile(ctx context.Context, params SeedQualityProfileParams) error {
+// restart. Idempotent and non-clobbering. inserted is false when the row
+// already existed.
+func (r *Repository) SeedQualityProfile(ctx context.Context, params SeedQualityProfileParams) (inserted bool, err error) {
 	bins, err := encodeBins(params.Bins)
 	if err != nil {
-		return apperrors.Internalf("encode preset profile %q bins: %v", params.Name, err).NotRetryable()
+		return false, apperrors.Internalf("encode preset profile %q bins: %v", params.Name, err).NotRetryable()
 	}
 	cutoff, err := json.Marshal(toBinJSON(params.Cutoff))
 	if err != nil {
-		return apperrors.Internalf("encode preset profile %q cutoff: %v", params.Name, err).NotRetryable()
+		return false, apperrors.Internalf("encode preset profile %q cutoff: %v", params.Name, err).NotRetryable()
 	}
-	return apperrors.FromPg(r.Q.SeedQualityProfile(ctx, dbgen.SeedQualityProfileParams{
+	n, err := r.Q.SeedQualityProfile(ctx, dbgen.SeedQualityProfileParams{
 		ID:            pgtypeFromUUID(params.ID),
 		Name:          params.Name,
 		Domain:        params.Domain,
@@ -297,7 +328,11 @@ func (r *Repository) SeedQualityProfile(ctx context.Context, params SeedQualityP
 		Indexers:      []byte("[]"),
 		Gates:         []byte("[]"),
 		SizeOverrides: []byte("[]"),
-	}), "seed quality profile %q", params.Name)
+	})
+	if err != nil {
+		return false, apperrors.FromPg(err, "seed quality profile %q", params.Name)
+	}
+	return n > 0, nil
 }
 
 // --- Custom formats ----------------------------------------------------------
@@ -362,6 +397,16 @@ func (r *Repository) GetCustomFormat(ctx context.Context, id uuid.UUID) (model.C
 	return toModelCustomFormat(row), nil
 }
 
+// GetCustomFormatForUpdate returns the custom format and locks its row until
+// the surrounding transaction ends.
+func (r *Repository) GetCustomFormatForUpdate(ctx context.Context, id uuid.UUID) (model.CustomFormat, error) {
+	row, err := r.Q.GetCustomFormatForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.CustomFormat{}, apperrors.FromPg(err, "custom format %s not found", id)
+	}
+	return toModelCustomFormat(row), nil
+}
+
 func (r *Repository) CreateCustomFormat(ctx context.Context, params CreateCustomFormatParams) (model.CustomFormat, error) {
 	row, err := r.Q.CreateCustomFormat(ctx, dbgen.CreateCustomFormatParams{
 		Name:       params.Name,
@@ -392,14 +437,19 @@ func (r *Repository) DeleteCustomFormat(ctx context.Context, id uuid.UUID) error
 }
 
 // SeedCustomFormat inserts a preset custom format under its explicit ID, doing
-// nothing if a row already exists. Idempotent and non-clobbering.
-func (r *Repository) SeedCustomFormat(ctx context.Context, id uuid.UUID, name, domain string, conditions json.RawMessage) error {
-	return apperrors.FromPg(r.Q.SeedCustomFormat(ctx, dbgen.SeedCustomFormatParams{
+// nothing if a row already exists. Idempotent and non-clobbering. inserted is
+// false when the row already existed.
+func (r *Repository) SeedCustomFormat(ctx context.Context, id uuid.UUID, name, domain string, conditions json.RawMessage) (inserted bool, err error) {
+	n, err := r.Q.SeedCustomFormat(ctx, dbgen.SeedCustomFormatParams{
 		ID:         pgtypeFromUUID(id),
 		Name:       name,
 		Domain:     domain,
 		Conditions: conditions,
-	}), "seed custom format %q", name)
+	})
+	if err != nil {
+		return false, apperrors.FromPg(err, "seed custom format %q", name)
+	}
+	return n > 0, nil
 }
 
 // --- Profile/format join -----------------------------------------------------
@@ -420,9 +470,9 @@ func (r *Repository) ListProfileFormats(ctx context.Context, profileID uuid.UUID
 
 // SetProfileFormats replaces a profile's entire format assignment set in one
 // transaction (delete-all then insert), so a partial failure leaves the prior
-// set intact.
+// set intact. On a transactional repository it joins that transaction.
 func (r *Repository) SetProfileFormats(ctx context.Context, profileID uuid.UUID, formats []model.ProfileFormat) error {
-	return r.InTx(ctx, func(tx *Repository) error {
+	set := func(tx *Repository) error {
 		if err := tx.Q.DeleteProfileFormats(ctx, pgtypeFromUUID(profileID)); err != nil {
 			return apperrors.FromPg(err, "clear formats for quality profile %s", profileID)
 		}
@@ -436,7 +486,11 @@ func (r *Repository) SetProfileFormats(ctx context.Context, profileID uuid.UUID,
 			}
 		}
 		return nil
-	})
+	}
+	if r.inTx {
+		return set(r)
+	}
+	return r.InTx(ctx, set)
 }
 
 func (r *Repository) DeleteProfileFormat(ctx context.Context, profileID, customFormatID uuid.UUID) error {
@@ -458,6 +512,27 @@ func (r *Repository) ListTierBindings(ctx context.Context) ([]model.TierBinding,
 		out = append(out, model.TierBinding{Tier: row.Tier, Domain: row.Domain, ProfileID: uuidFromPgtype(row.ProfileID)})
 	}
 	return out, nil
+}
+
+// ListTierBindingsByProfile returns the bindings that resolve to the profile,
+// ordered by tier and domain.
+func (r *Repository) ListTierBindingsByProfile(ctx context.Context, profileID uuid.UUID) ([]model.TierBinding, error) {
+	rows, err := r.Q.ListTierBindingsByProfile(ctx, pgtypeFromUUID(profileID))
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list tier bindings for quality profile %s", profileID)
+	}
+	out := make([]model.TierBinding, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, model.TierBinding{Tier: row.Tier, Domain: row.Domain, ProfileID: uuidFromPgtype(row.ProfileID)})
+	}
+	return out, nil
+}
+
+// LockTierBindings blocks every other write to the tier grid until the
+// surrounding transaction ends, so the grid can be read and saved as one
+// entity. Reads are not blocked.
+func (r *Repository) LockTierBindings(ctx context.Context) error {
+	return apperrors.FromPg(r.Q.LockTierBindings(ctx), "lock tier bindings")
 }
 
 func (r *Repository) GetTierBinding(ctx context.Context, tier, domain string) (model.TierBinding, error) {
