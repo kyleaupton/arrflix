@@ -15,7 +15,7 @@ type InvitesRepo interface {
 	UpsertInvite(ctx context.Context, params CreateInviteParams) (model.Invite, error)
 	GetInviteByEmail(ctx context.Context, email string) (model.Invite, error)
 	GetInviteByTokenHash(ctx context.Context, tokenHash []byte) (model.Invite, error)
-	ClaimInvite(ctx context.Context, id uuid.UUID) error
+	ClaimInvite(ctx context.Context, id uuid.UUID) (bool, error)
 	ListInvites(ctx context.Context) ([]model.Invite, error)
 	DeleteInvite(ctx context.Context, id uuid.UUID) error
 }
@@ -91,8 +91,14 @@ func (r *Repository) GetInviteByTokenHash(ctx context.Context, tokenHash []byte)
 	return toModelInvite(row), nil
 }
 
-func (r *Repository) ClaimInvite(ctx context.Context, id uuid.UUID) error {
-	return apperrors.FromPg(r.Q.ClaimInvite(ctx, pgtypeFromUUID(id)), "claim invite %s", id)
+// ClaimInvite marks an unclaimed invite claimed and reports whether it did; false
+// means the invite was already claimed (or doesn't exist).
+func (r *Repository) ClaimInvite(ctx context.Context, id uuid.UUID) (bool, error) {
+	n, err := r.Q.ClaimInvite(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return false, apperrors.FromPg(err, "claim invite %s", id)
+	}
+	return n > 0, nil
 }
 
 func (r *Repository) ListInvites(ctx context.Context) ([]model.Invite, error) {

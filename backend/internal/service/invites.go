@@ -129,11 +129,9 @@ func (s *InvitesService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.repo.DeleteInvite(ctx, id)
 }
 
-// ValidateToken resolves a raw invite token to its unclaimed, unexpired invite. It
-// does NOT consume the invite — the caller claims it only after account creation
-// succeeds, so a failed signup (weak password, taken email) leaves the link live.
-// A missing/expired/consumed token yields a generic NotFound that never reveals
-// which of those it was.
+// ValidateToken resolves a raw invite token to its unclaimed, unexpired invite
+// without consuming it. A missing/expired/consumed token yields a generic NotFound
+// that never reveals which of those it was.
 func (s *InvitesService) ValidateToken(ctx context.Context, rawToken string) (model.Invite, error) {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
@@ -149,18 +147,41 @@ func (s *InvitesService) ValidateToken(ctx context.Context, rawToken string) (mo
 	return invite, nil
 }
 
-// Claim marks an invite consumed. Idempotent at the SQL level (claims only when
-// still unclaimed).
-func (s *InvitesService) Claim(ctx context.Context, id uuid.UUID) error {
-	return s.repo.ClaimInvite(ctx, id)
+// Accept redeems an invite link: it provisions the account with the invite's
+// email, role and request settings and claims the invite in the same
+// transaction. A failed create (weak password, taken username/email) leaves the
+// link live to retry; a concurrent acceptance that claims the invite first makes
+// this one a Conflict, so an invite yields at most one account.
+func (s *InvitesService) Accept(ctx context.Context, rawToken, username, password string) (model.User, error) {
+	invite, err := s.ValidateToken(ctx, rawToken)
+	if err != nil {
+		return model.User{}, err
+	}
+	nu, err := prepareInviteUser(invite, username, password)
+	if err != nil {
+		return model.User{}, err
+	}
+
+	var user model.User
+	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		user, err = insertUser(ctx, tx, nu)
+		if err != nil {
+			return err
+		}
+		return claimInviteTx(ctx, tx, invite.ID)
+	})
+	if err != nil {
+		return model.User{}, err
+	}
+	return user, nil
 }
 
-// CheckAndClaim looks up an unclaimed invite by email and marks it claimed. This is
-// the Plex SSO onboarding path: Plex verifies the email, so matching an invite by
-// email (rather than a token link) is sound there. The link-acceptance flow uses
-// ValidateToken + Claim instead.
-func (s *InvitesService) CheckAndClaim(ctx context.Context, email string) error {
-	invite, err := s.repo.GetInviteByEmail(ctx, email)
+// ClaimByEmailTx looks up the unclaimed invite for email and claims it through
+// tx, the transaction that creates the invitee's account. This is the Plex SSO
+// onboarding path: Plex verifies the email, so matching an invite by email
+// (rather than a token link) is sound there.
+func (s *InvitesService) ClaimByEmailTx(ctx context.Context, tx *repo.Repository, email string) error {
+	invite, err := tx.GetInviteByEmail(ctx, email)
 	if err != nil {
 		// Repo's NotFound carries "invite for ... not found"; the user-facing
 		// surface (signup flow) should describe this in invite-claim terms.
@@ -169,5 +190,18 @@ func (s *InvitesService) CheckAndClaim(ctx context.Context, email string) error 
 		}
 		return err
 	}
-	return s.repo.ClaimInvite(ctx, invite.ID)
+	return claimInviteTx(ctx, tx, invite.ID)
+}
+
+// claimInviteTx claims an unclaimed invite through tx. An invite that is already
+// claimed is a Conflict, which rolls back the account creation sharing tx.
+func claimInviteTx(ctx context.Context, tx *repo.Repository, id uuid.UUID) error {
+	claimed, err := tx.ClaimInvite(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return apperrors.Conflictf("invite has already been accepted").Op("InvitesService.claim")
+	}
+	return nil
 }

@@ -39,14 +39,38 @@ func (s *UsersService) Create(ctx context.Context, email, username, password str
 	return s.create(ctx, email, username, password, roleName, isActive, model.RequestSettings{}, "UsersService.Create")
 }
 
-// CreateFromInvite creates the active user an invite provisions: the invite's
-// email, role and request settings, all written in one transaction.
-func (s *UsersService) CreateFromInvite(ctx context.Context, invite model.Invite, username, password string) (model.User, error) {
+// newUser is a validated account ready to insert: the password is already
+// hashed, so the insert itself does no slow work inside a transaction.
+type newUser struct {
+	email, username, passwordHash, roleName string
+	isActive                                bool
+	settings                                model.RequestSettings
+}
+
+// prepareInviteUser validates and hashes the active user an invite provisions:
+// the invite's email, role and request settings with the chosen credentials.
+func prepareInviteUser(invite model.Invite, username, password string) (newUser, error) {
 	settings := model.RequestSettings{AutoApprove: invite.AutoApprove, Allow4k: invite.Allow4k}
-	return s.create(ctx, invite.Email, username, password, invite.Role, true, settings, "UsersService.CreateFromInvite")
+	return prepareUser(invite.Email, username, password, invite.Role, true, settings, "InvitesService.Accept")
 }
 
 func (s *UsersService) create(ctx context.Context, email, username, password, roleName string, isActive bool, settings model.RequestSettings, op string) (model.User, error) {
+	nu, err := prepareUser(email, username, password, roleName, isActive, settings, op)
+	if err != nil {
+		return model.User{}, err
+	}
+	var user model.User
+	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		user, err = insertUser(ctx, tx, nu)
+		return err
+	})
+	if err != nil {
+		return model.User{}, err
+	}
+	return user, nil
+}
+
+func prepareUser(email, username, password, roleName string, isActive bool, settings model.RequestSettings, op string) (newUser, error) {
 	// Validation — collect every field problem before returning.
 	email = strings.TrimSpace(email)
 	username = strings.TrimSpace(username)
@@ -70,40 +94,43 @@ func (s *UsersService) create(ctx context.Context, email, username, password, ro
 		fields = append(fields, apperrors.Field("body.role", "must be one of: requester, admin"))
 	}
 	if len(fields) > 0 {
-		return model.User{}, apperrors.Validation("invalid user", fields...).Op(op)
+		return newUser{}, apperrors.Validation("invalid user", fields...).Op(op)
 	}
 
 	passwordHash, err := pw.Hash(password)
 	if err != nil {
-		return model.User{}, apperrors.Internalf("failed to hash password: %v", err).Op(op)
+		return newUser{}, apperrors.Internalf("failed to hash password: %v", err).Op(op)
 	}
+	return newUser{
+		email: email, username: username, passwordHash: passwordHash, roleName: roleName,
+		isActive: isActive, settings: settings,
+	}, nil
+}
 
-	// The user, their role and their request settings are written together so a
-	// failed role assignment never leaves a user with no role. Repo translates unique violation to Conflict.
-	var user model.User
-	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
-		role, err := tx.GetRoleByName(ctx, roleName)
-		if err != nil {
-			return err
-		}
-		user, err = tx.CreateUser(ctx, repo.CreateUserParams{
-			Email:        email,
-			Username:     username,
-			PasswordHash: passwordHash,
-			IsActive:     isActive,
-		})
-		if err != nil {
-			return err
-		}
-		if err := tx.AssignRole(ctx, user.ID, role.ID); err != nil {
-			return err
-		}
-		return tx.ReplaceUserGrants(ctx, user.ID, authz.RequestSettingsKeys(), authz.RequestSettingsGrants(settings))
+// insertUser writes the user, their role and their request settings through tx,
+// so a failed role assignment never leaves a user with no role. Repo translates
+// unique violation to Conflict.
+func insertUser(ctx context.Context, tx *repo.Repository, nu newUser) (model.User, error) {
+	role, err := tx.GetRoleByName(ctx, nu.roleName)
+	if err != nil {
+		return model.User{}, err
+	}
+	user, err := tx.CreateUser(ctx, repo.CreateUserParams{
+		Email:        nu.email,
+		Username:     nu.username,
+		PasswordHash: nu.passwordHash,
+		IsActive:     nu.isActive,
 	})
 	if err != nil {
 		return model.User{}, err
 	}
-	user.AutoApprove, user.Allow4k = settings.AutoApprove, settings.Allow4k
+	if err := tx.AssignRole(ctx, user.ID, role.ID); err != nil {
+		return model.User{}, err
+	}
+	if err := tx.ReplaceUserGrants(ctx, user.ID, authz.RequestSettingsKeys(), authz.RequestSettingsGrants(nu.settings)); err != nil {
+		return model.User{}, err
+	}
+	user.AutoApprove, user.Allow4k = nu.settings.AutoApprove, nu.settings.Allow4k
 	return user, nil
 }
 
