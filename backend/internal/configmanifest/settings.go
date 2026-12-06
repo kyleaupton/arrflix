@@ -1,5 +1,6 @@
-package service
+package configmanifest
 
+// SettingType is the value type an app_setting key holds.
 type SettingType string
 
 const (
@@ -9,6 +10,8 @@ const (
 	SettingJSON SettingType = "json"
 )
 
+// SettingSpec declares one app_setting key. Sensitive marks a secret: its value
+// is masked on read and redacted from configuration snapshots.
 type SettingSpec struct {
 	Key       string
 	Type      SettingType
