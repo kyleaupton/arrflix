@@ -353,7 +353,7 @@ Owned here:
 Referenced (owned elsewhere):
 
 - `app_user`, `permission_grant` — see [users](../users/README.md)
-- `auth_audit` — see [users](../users/README.md#admin-action-audit); admin-action notifications surface from here
+- `activity_event` — see [activity](../../patterns/audit/README.md) and [users](../users/README.md#admin-action-audit); admin-action notifications surface from here
 
 ## Build slices
 
@@ -398,7 +398,7 @@ The full spec is large — VAPID push, an MJML email pipeline, the preference ma
 ## Doc neighbors
 
 - [Story 1](../../stories/01-happy-path-auto-approve.md) — the auto-approve happy path that pre-committed to the typed-event + per-user push + `push_subscription` + `notification_preference` shape
-- [Users](../users/README.md) — defines the recipient model, admin permission resolution, and the related `auth_audit` admin-action stream
+- [Users](../users/README.md) — defines the recipient model, admin permission resolution, and the admin-action events it records as [activity](../../patterns/audit/README.md)
 - [Acquisition](../acquisition/README.md) — the primary user-facing notification producer; pre-committed `NotificationService (with push channel)` in its own service list
 - [Hygiene](../hygiene/README.md) — the primary producer of producer-owned batching (weekly digest of warnings + immediate push for errors)
 - [Connectivity-health pattern](../../patterns/connectivity-health/README.md) — emits `<resource_type>.health` transitions that become admin notifications

@@ -255,7 +255,7 @@ Any mutation while `pending` resets the auto-approve check (unbuilt, with pendin
 
 Requests are decision artifacts: every approve, deny, auto-approve, and cancel is a structured event. They flow into the [decision-artifact audit pattern](../../patterns/audit/README.md).
 
-**Unbuilt.** The request row itself records only the latest decision (`decided_by`, `decided_at`, `decision_auto`, `denied_reason`); no per-request event rows are written, and `auth_audit` records only session events.
+**Unbuilt.** The request row itself records only the latest decision (`decided_by`, `decided_at`, `decision_auto`, `denied_reason`); no request events are written to the [activity store](../../patterns/audit/README.md) yet; it records configuration changes and session lifecycle.
 
 Per-request audit rows:
 
