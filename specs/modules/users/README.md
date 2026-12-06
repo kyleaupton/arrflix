@@ -11,7 +11,7 @@ This doc defines how Arrflix models users, how they get into the system, and wha
 ## TL;DR
 
 - **Permissions** answer "can this user do X?" — bundled into **roles** and assignable directly to users. Per-user limits that *can't* be expressed as a permission (quotas) are V2; there is no `user_policy` table.
-- **Authentication is session-based.** Login opens a `user_session` row; a short-lived access JWT is a stateless projection of it, and a rotating refresh token (HttpOnly cookie) mints new ones.
+- **Two credentials: sessions and API tokens.** Login opens a `user_session` row; a short-lived access JWT is a stateless projection of it, and a rotating refresh token (HttpOnly cookie) mints new ones. An [API token](#api-tokens) is a named, long-lived credential a user gives an agent or script; it acts as that user, narrowed to its preset, and is checked against the database on every request.
 - **Tier and type are encoded in the permission key**, not in separate columns. `requests.create:movie:hd`, `requests.auto_approve:series:4k`. Per-library scope uses the existing `resource_id` column on the grant — enum-shaped attributes stay in keys, opaque UUIDs stay tabular.
 - **Auto-approve is a permission, not a flag.** If you hold `requests.auto_approve:movie:hd`, your HD movie requests bypass the approval queue. Uniform with every other capability.
 - **Roles are bundles of grants, not magic.** Built-in roles are pre-seeded; custom roles work identically. `built_in=true` just prevents deletion. Effective permission set = union of role grants ⊕ direct user grants, with deny overriding allow.
@@ -49,6 +49,20 @@ A **`user_session`** row is the source of truth for "this device is logged in as
 - **Revocation** — `auth-logout` revokes the cookie's session; `/auth/sessions` lists the caller's active sessions (joined to their push subscriptions as a devices list) and revokes one or all others. The access JWT is verified statelessly (`ChiJWT`), so a revoked session's outstanding access token stays valid until it expires.
 - Sessions record a best-effort `user_agent` and `ip`; the `label` column (a user-renamable device name) is not written by any endpoint. A background sweeper (`internal/jobs/session`) deletes rows that have been revoked or expired past a retention window.
 - Session create / refresh / revoke / reuse-detected are recorded as `session.*` [activity events](#admin-action-audit), in the same transaction as the session change.
+
+## API tokens
+
+An **`api_token`** row is a credential a user creates for an agent or script ("Claude", "Home Assistant"). Anything holding it acts as that user on the REST API (`APITokenService`, `internal/service/api_token.go`).
+
+- **Wire format.** `arrflix_pat_<id>_<secret>`: `<id>` is the token's UUID as 32 lowercase hex characters, `<secret>` is 32 bytes from `crypto/rand`, base64url without padding. It is sent as `Authorization: Bearer …`, like the session JWT; the `arrflix_pat_` prefix routes it to the token path in `ChiJWT` and lets secret scanners spot a leak. The full token is returned once, in the create response. **Only `sha256(secret)` is stored.**
+- **Checked on every request**, in this order, each refusal a 401 with its detail: malformed (`invalid token`); API access off (`API tokens are disabled`, read from the settings cache); unknown id or wrong secret (`invalid token`, compared in constant time); revoked (`token revoked`) or expired (`token expired`); user disabled (`account disabled`). Refusals are logged at warn with the reason, client ip and token id — never the secret. `last_used_at` is updated at most once a minute, best effort. On success the request carries a token principal through the `api` door.
+- **Presets, not key lists.** A token is `read_only` or `full`. Presets are key sets defined in code (`internal/authz/preset.go`) from each key's read/write label: `read_only` is the read keys (`library.read`, `requests.view.*`, `jobs.read`, `hygiene.read`, `admin.settings.read`); `full` is every key except `api_tokens.manage.*`. A new key joins the right preset by its label, and a unit test fails when a key has none. What a token can do is the user's effective keys intersected with its preset, at check time (`AuthzService`), so a user who loses a permission loses it on every token at once; `/auth/me` through a token returns the narrowed keys.
+- **Session-only operations.** No token can manage tokens, change a password, or manage sessions, whatever its preset: the gate returns 403 for any non-session principal on `sessions-*`, `users-update-profile-password`, `users-update-password` and every token operation below. A leaked token can't mint a replacement or take over the account.
+- **Operations.** `/auth/tokens` (`api-tokens-list`, `-create`, `-rename`, `-revoke`, `-revoke-all`) acts on the caller's own tokens and needs `api_tokens.manage.own`; another user's token id is 404. `/users/{id}/tokens` (`users-tokens-list`, `-revoke`, `-revoke-all`) lists and revokes anyone's and needs `api_tokens.manage.any`. Nobody creates a token for someone else. Lists show active tokens plus revoked and expired ones until swept, each with `status` `active | expired | revoked`, never the hash or secret.
+- **Expiry.** Chosen at creation: `30d`, `90d`, `1y` or `never` (default). Only the name can be edited; to change a preset or expiry, create a new token and revoke the old one. Revoking an already revoked or expired token succeeds and records nothing. The session sweeper (`internal/jobs/session`) deletes tokens revoked or expired for more than 30 days.
+- **The setting.** `auth.api_tokens_enabled` ("API access", on by default). Off refuses every token on every door and refuses creating one (409, "API access is turned off"); tokens are kept, so turning it back on restores them. A token can turn it off, which refuses its own next request; it can never turn it back on.
+- **No rate limiting.** Secrets can't be guessed, and a per-token limit would let anyone lock a real token out; failed attempts are logged instead.
+- **Events.** `api_token.created` (`{name, preset, expiresAt}`), `api_token.renamed` (`{before, after}`) and `api_token.revoked` (`{reason}`: `single`, `all`, or `admin` when another user revoked them; one event lists every token it ended) are [activity events](#admin-action-audit), kept forever and written in the same transaction as the change. The owner is the primary subject, each token a related `api_token` subject, the caller the actor. Each use isn't recorded: what a token does is its own event, with `via_credential = token`, `via_door = api` and the token's name at the time as `via_credential_label`.
 
 ## Roles
 
@@ -149,6 +163,8 @@ This is the pinned key set. The catalog is **append-only** — adding a key is a
 | `admin.settings.read` / `.write`        | Read / change system settings                      |
 | `admin.indexers.manage`                 | Manage indexer connections                         |
 | `admin.downloaders.manage`              | Manage downloader connections                      |
+| `api_tokens.manage.own`                 | Create, rename and revoke your own [API tokens](#api-tokens) |
+| `api_tokens.manage.any`                 | List and revoke any user's API tokens              |
 
 `<type>` is `movie | series`. `<tier>` is the [tier registry](../quality-profiles/README.md#tiers) — currently `hd | 4k`. A new tier there adds new `requests.create:*` / `requests.auto_approve:*` keys and an admin grant backfill (see [open question 2](#open-questions)); it is not a wildcard.
 
@@ -199,6 +215,7 @@ Permission checks fire on most authenticated requests. `AuthzService` (`internal
 
 - **Operation gate.** `internal/http/authzgate` maps every huma operation ID to a requirement — public, authenticated, one key, or any-of — and denies operations missing from the table (a coverage test keeps it complete). It runs before the body is parsed, so body- or owner-dependent checks are only a floor there.
 - **Service refinement.** Services refine the floor: `requests.create:<type>:<tier>` from the request body, `requests.approve|deny:<type>` from the request's type, and `.own` / `.any` pairs via `AuthzService.CanOwnAny`.
+- **API tokens.** When the caller is an [API token](#api-tokens), `AuthzService` intersects the user's effective set with the token's preset on every check, and the gate's session-only requirement refuses tokens outright on token, session and password operations.
 - **Frontend.** `/auth/me` returns the user's global-scope effective keys so the UI can gate controls without a second round-trip. Resource-scoped grants never leave the server.
 
 ## `user_policy`

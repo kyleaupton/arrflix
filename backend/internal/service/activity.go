@@ -108,6 +108,16 @@ func (s *ActivityService) Record(ctx context.Context, r *repo.Repository, ev act
 			row.ViaCredentialLabel = sess.Label
 		}
 	}
+	if p.Credential == model.CredentialToken && p.CredentialID != nil {
+		tok, found, err := r.GetAPIToken(ctx, *p.CredentialID)
+		if err != nil {
+			return err
+		}
+		if found {
+			name := tok.Name
+			row.ViaCredentialLabel = &name
+		}
+	}
 
 	_, err := r.InsertActivityEvent(ctx, row)
 	return err

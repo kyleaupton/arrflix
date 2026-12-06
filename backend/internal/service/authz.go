@@ -8,6 +8,8 @@ import (
 
 	"github.com/kyleaupton/arrflix/internal/authz"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
+	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/repo"
 )
 
@@ -16,17 +18,60 @@ import (
 // process, and correctness relies on Bust being called whenever a user's grants
 // change (role assignment and per-user request settings). Nothing enforces these checks yet —
 // this is the primitive; consumers arrive in a later phase.
+//
+// When the context's principal is an API token acting as the checked user, every
+// check is narrowed to the token's preset (authz.PresetKeys). The user's cached
+// set is never narrowed itself: the intersection happens at check time, so a
+// change to the user's grants reaches all their tokens at once.
 type AuthzService struct {
 	repo  *repo.Repository
 	mu    sync.RWMutex
 	cache map[uuid.UUID]*authz.EffectiveSet
+	// presets caches each token's preset by token id. A token's preset never
+	// changes, so entries never go stale.
+	presets map[uuid.UUID]model.APITokenPreset
 }
 
 func NewAuthzService(r *repo.Repository) *AuthzService {
 	return &AuthzService{
-		repo:  r,
-		cache: make(map[uuid.UUID]*authz.EffectiveSet),
+		repo:    r,
+		cache:   make(map[uuid.UUID]*authz.EffectiveSet),
+		presets: make(map[uuid.UUID]model.APITokenPreset),
 	}
+}
+
+// tokenKeys returns the preset key set that narrows checks on userID, or nil
+// when ctx's principal is not a token acting as userID. A check about some
+// other user (who may be notified, say) is never narrowed by the caller's token.
+func (s *AuthzService) tokenKeys(ctx context.Context, userID uuid.UUID) (map[string]bool, error) {
+	p, ok := principal.From(ctx)
+	if !ok || p.Credential != model.CredentialToken || p.UserID == nil || *p.UserID != userID || p.CredentialID == nil {
+		return nil, nil
+	}
+	tokenID := *p.CredentialID
+
+	s.mu.RLock()
+	preset, cached := s.presets[tokenID]
+	s.mu.RUnlock()
+	if !cached {
+		tok, found, err := s.repo.GetAPIToken(ctx, tokenID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return map[string]bool{}, nil
+		}
+		preset = tok.Preset
+		s.mu.Lock()
+		s.presets[tokenID] = preset
+		s.mu.Unlock()
+	}
+	keys, ok := authz.PresetKeys(preset)
+	if !ok {
+		// An unknown preset grants nothing.
+		return map[string]bool{}, nil
+	}
+	return keys, nil
 }
 
 // effectiveSet returns the user's cached grant set, loading it from the repo on
@@ -59,6 +104,13 @@ func (s *AuthzService) Can(ctx context.Context, userID uuid.UUID, key string, re
 	if err != nil {
 		return false, err
 	}
+	narrow, err := s.tokenKeys(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if narrow != nil && !narrow[key] {
+		return false, nil
+	}
 	return authz.Resolve(set, key, resource), nil
 }
 
@@ -77,7 +129,8 @@ func (s *AuthzService) Require(ctx context.Context, userID uuid.UUID, key string
 }
 
 // EffectiveKeys returns every catalog key the user holds at global scope
-// (nil resource). It is the capability list /auth/me hands the frontend so the
+// (nil resource), narrowed to the token's preset when ctx's principal is one of
+// the user's tokens. It is the capability list /auth/me hands the frontend so the
 // UI can gate controls without a second round-trip. Resource-scoped grants are
 // intentionally excluded — scoped checks stay server-side.
 func (s *AuthzService) EffectiveKeys(ctx context.Context, userID uuid.UUID) ([]string, error) {
@@ -85,9 +138,16 @@ func (s *AuthzService) EffectiveKeys(ctx context.Context, userID uuid.UUID) ([]s
 	if err != nil {
 		return nil, err
 	}
+	narrow, err := s.tokenKeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	all := authz.AllKeys()
 	out := make([]string, 0, len(all))
 	for _, k := range all {
+		if narrow != nil && !narrow[k] {
+			continue
+		}
 		if authz.Resolve(set, k, nil) {
 			out = append(out, k)
 		}

@@ -269,6 +269,19 @@ type ApiCache struct {
 	ExpiresAt   time.Time   `json:"expires_at"`
 }
 
+type ApiToken struct {
+	ID         pgtype.UUID        `json:"id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	Name       string             `json:"name"`
+	Preset     string             `json:"preset"`
+	Scopes     []string           `json:"scopes"`
+	SecretHash []byte             `json:"secret_hash"`
+	CreatedAt  time.Time          `json:"created_at"`
+	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
 type AppSetting struct {
 	Key       string    `json:"key"`
 	Type      string    `json:"type"`

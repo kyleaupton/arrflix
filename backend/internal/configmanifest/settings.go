@@ -34,4 +34,8 @@ var Registry = map[string]SettingSpec{
 	"auth.signup_strategy":  {Key: "auth.signup_strategy", Type: SettingText, Default: "invite_only"},
 	"requests.max_per_user": {Key: "requests.max_per_user", Type: SettingInt, Default: int64(5)},
 	"tmdb.api_key":          {Key: "tmdb.api_key", Type: SettingText, Default: "", Sensitive: true},
+	// auth.api_tokens_enabled ("API access") gates every API token. Off refuses
+	// every token on every door and refuses creating one; tokens are kept, so
+	// turning it back on restores them.
+	"auth.api_tokens_enabled": {Key: "auth.api_tokens_enabled", Type: SettingBool, Default: true},
 }

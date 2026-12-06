@@ -2,7 +2,7 @@
 
 import { type DefaultBodyType, http, type HttpHandler, HttpResponse, type HttpResponseResolver, type RequestHandlerOptions as RequestHandlerOptions2 } from 'msw';
 
-import type { AuthAcceptInviteData, AuthAcceptInviteResponses, AuthLoginData, AuthLoginResponses, AuthLogoutResponses, AuthMeResponses, AuthPlexExchangeData, AuthPlexExchangeResponses, AuthRefreshResponses, AuthSignupData, AuthSignupResponses, BootstrapGetResponses, ClientOptions, DownloadCandidatesDownloadMovieData, DownloadCandidatesDownloadMovieResponses, DownloadCandidatesDownloadSeriesData, DownloadCandidatesDownloadSeriesResponses, DownloadCandidatesListMovieResponses, DownloadCandidatesListSeriesResponses, DownloadCandidatesPreviewMovieData, DownloadCandidatesPreviewMovieResponses, DownloadCandidatesPreviewSeriesData, DownloadCandidatesPreviewSeriesResponses, DownloadersCreateData, DownloadersCreateResponses, DownloadersDeleteResponses, DownloadersGetDefaultResponses, DownloadersGetResponses, DownloadersListResponses, DownloadersPathCheckData, DownloadersPathCheckResponses, DownloadersPathChecksResponses, DownloadersTestConfigData, DownloadersTestConfigResponses, DownloadersTestResponses, DownloadersUpdateData, DownloadersUpdateResponses, DownloadJobsCancelResponses, DownloadJobsGetResponses, DownloadJobsHistoryResponses, DownloadJobsListForMovieResponses, DownloadJobsListForSeriesResponses, DownloadJobsListImportTasksResponses, DownloadJobsListResponses, DownloadJobsReimportResponses, DownloadJobsRetryResponses, DownloadJobsTimelineResponses, EmailProviderGetResponses, EmailProviderSaveData, EmailProviderSaveResponses, EmailProviderTestConfigData, EmailProviderTestConfigResponses, EmailProviderTestData, EmailProviderTestResponses, EventsStreamResponses, EventsSubscriptionsAddData, EventsSubscriptionsAddResponses, EventsSubscriptionsListResponses, EventsSubscriptionsRemoveResponses, FeedGetResponses, FilesDetachData, FilesDetachResponses, FilesMatchData, FilesMatchDecisionResponses, FilesMatchResponses, FilesUnmatchResponses, FilesystemBrowseResponses, HealthCheckResponses, ImportTasksCancelResponses, ImportTasksCountsResponses, ImportTasksGetResponses, ImportTasksHistoryResponses, ImportTasksListResponses, ImportTasksReimportResponses, ImportTasksTimelineResponses, IndexersActionResponses, IndexersDeleteResponses, IndexersGetResponses, IndexersGetSchemaResponses, IndexersListConfiguredResponses, IndexersSaveData, IndexersSaveResponses, IndexersTestAllResponses, IndexersTestSavedResponses, IndexersTestUnsavedData, IndexersTestUnsavedResponses, IndexersToggleResponses, InvitesCreateData, InvitesCreateResponses, InvitesDeleteResponses, InvitesListResponses, LibrariesCreateData, LibrariesCreateResponses, LibrariesDeleteResponses, LibrariesGetResponses, LibrariesListResponses, LibrariesScanResponses, LibrariesUpdateData, LibrariesUpdateResponses, LibraryListResponses, MediaGetMovieResponses, MediaGetPersonResponses, MediaGetSeriesResponses, MediaSearchResponses, NameTemplatesCreateData, NameTemplatesCreateResponses, NameTemplatesDeleteResponses, NameTemplatesGetDefaultResponses, NameTemplatesGetResponses, NameTemplatesListResponses, NameTemplatesUpdateData, NameTemplatesUpdateResponses, NotificationPreferencesGetResponses, NotificationPreferencesSetData, NotificationPreferencesSetResponses, NotificationsListResponses, NotificationsMarkAllReadResponses, NotificationsMarkReadResponses, NotificationsUnreadCountResponses, ProposalsApproveResponses, ProposalsDeclineResponses, PushPublicKeyResponses, PushRemoveResponses, PushSubscribeData, PushSubscribeResponses, PushTestResponses, QualityBindTierData, QualityBindTierResponses, QualityCreateCustomFormatData, QualityCreateCustomFormatResponses, QualityCreateProfileData, QualityCreateProfileResponses, QualityDeleteCustomFormatResponses, QualityDeleteProfileResponses, QualityGetCustomFormatResponses, QualityGetProfileResponses, QualityListBinsResponses, QualityListCustomFormatsResponses, QualityListProfilesResponses, QualityListSizeDefaultsResponses, QualityListTiersResponses, QualityTestProfileData, QualityTestProfileResponses, QualityUpdateCustomFormatData, QualityUpdateCustomFormatResponses, QualityUpdateProfileData, QualityUpdateProfileResponses, RequestsApproveResponses, RequestsCancelResponses, RequestsCreateData, RequestsCreateResponses, RequestsDenyData, RequestsDenyResponses, RequestsGetResponses, RequestsListResponses, RolesListResponses, RoutingCreateRuleData, RoutingCreateRuleResponses, RoutingDeleteRuleResponses, RoutingEvaluateData, RoutingEvaluateResponses, RoutingGetFieldsResponses, RoutingGetRuleResponses, RoutingListRulesResponses, RoutingReorderRulesData, RoutingReorderRulesResponses, RoutingUpdateRuleData, RoutingUpdateRuleResponses, SessionsListResponses, SessionsRevokeAllResponses, SessionsRevokeResponses, SettingsListResponses, SettingsPatchData, SettingsPatchResponses, SetupInitializeData, SetupInitializeResponses, SetupStatusResponses, SetupTmdbData, SetupTmdbResponses, TitleStatusGetResponses, TrackingByTmdbResponses, TrackingCancelResponses, TrackingGetResponses, TrackingListResponses, TrackingProposalsResponses, TrackingRequestersResponses, TrackingRetryResponses, TrackingSetAutonomyData, TrackingSetAutonomyResponses, TrackingWantsResponses, UnmatchedFilesGetResponses, UnmatchedFilesListResponses, UsersAssignRoleData, UsersAssignRoleResponses, UsersDeleteResponses, UsersGetProfileResponses, UsersGetResponses, UsersListResponses, UsersUpdateData, UsersUpdatePasswordData, UsersUpdatePasswordResponses, UsersUpdateProfileData, UsersUpdateProfilePasswordData, UsersUpdateProfilePasswordResponses, UsersUpdateProfileResponses, UsersUpdateRequestSettingsData, UsersUpdateRequestSettingsResponses, UsersUpdateResponses, VersionGetResponses, WantsCancelResponses } from './types.gen';
+import type { ApiTokensCreateData, ApiTokensCreateResponses, ApiTokensListResponses, ApiTokensRenameData, ApiTokensRenameResponses, ApiTokensRevokeAllResponses, ApiTokensRevokeResponses, AuthAcceptInviteData, AuthAcceptInviteResponses, AuthLoginData, AuthLoginResponses, AuthLogoutResponses, AuthMeResponses, AuthPlexExchangeData, AuthPlexExchangeResponses, AuthRefreshResponses, AuthSignupData, AuthSignupResponses, BootstrapGetResponses, ClientOptions, DownloadCandidatesDownloadMovieData, DownloadCandidatesDownloadMovieResponses, DownloadCandidatesDownloadSeriesData, DownloadCandidatesDownloadSeriesResponses, DownloadCandidatesListMovieResponses, DownloadCandidatesListSeriesResponses, DownloadCandidatesPreviewMovieData, DownloadCandidatesPreviewMovieResponses, DownloadCandidatesPreviewSeriesData, DownloadCandidatesPreviewSeriesResponses, DownloadersCreateData, DownloadersCreateResponses, DownloadersDeleteResponses, DownloadersGetDefaultResponses, DownloadersGetResponses, DownloadersListResponses, DownloadersPathCheckData, DownloadersPathCheckResponses, DownloadersPathChecksResponses, DownloadersTestConfigData, DownloadersTestConfigResponses, DownloadersTestResponses, DownloadersUpdateData, DownloadersUpdateResponses, DownloadJobsCancelResponses, DownloadJobsGetResponses, DownloadJobsHistoryResponses, DownloadJobsListForMovieResponses, DownloadJobsListForSeriesResponses, DownloadJobsListImportTasksResponses, DownloadJobsListResponses, DownloadJobsReimportResponses, DownloadJobsRetryResponses, DownloadJobsTimelineResponses, EmailProviderGetResponses, EmailProviderSaveData, EmailProviderSaveResponses, EmailProviderTestConfigData, EmailProviderTestConfigResponses, EmailProviderTestData, EmailProviderTestResponses, EventsStreamResponses, EventsSubscriptionsAddData, EventsSubscriptionsAddResponses, EventsSubscriptionsListResponses, EventsSubscriptionsRemoveResponses, FeedGetResponses, FilesDetachData, FilesDetachResponses, FilesMatchData, FilesMatchDecisionResponses, FilesMatchResponses, FilesUnmatchResponses, FilesystemBrowseResponses, HealthCheckResponses, ImportTasksCancelResponses, ImportTasksCountsResponses, ImportTasksGetResponses, ImportTasksHistoryResponses, ImportTasksListResponses, ImportTasksReimportResponses, ImportTasksTimelineResponses, IndexersActionResponses, IndexersDeleteResponses, IndexersGetResponses, IndexersGetSchemaResponses, IndexersListConfiguredResponses, IndexersSaveData, IndexersSaveResponses, IndexersTestAllResponses, IndexersTestSavedResponses, IndexersTestUnsavedData, IndexersTestUnsavedResponses, IndexersToggleResponses, InvitesCreateData, InvitesCreateResponses, InvitesDeleteResponses, InvitesListResponses, LibrariesCreateData, LibrariesCreateResponses, LibrariesDeleteResponses, LibrariesGetResponses, LibrariesListResponses, LibrariesScanResponses, LibrariesUpdateData, LibrariesUpdateResponses, LibraryListResponses, MediaGetMovieResponses, MediaGetPersonResponses, MediaGetSeriesResponses, MediaSearchResponses, NameTemplatesCreateData, NameTemplatesCreateResponses, NameTemplatesDeleteResponses, NameTemplatesGetDefaultResponses, NameTemplatesGetResponses, NameTemplatesListResponses, NameTemplatesUpdateData, NameTemplatesUpdateResponses, NotificationPreferencesGetResponses, NotificationPreferencesSetData, NotificationPreferencesSetResponses, NotificationsListResponses, NotificationsMarkAllReadResponses, NotificationsMarkReadResponses, NotificationsUnreadCountResponses, ProposalsApproveResponses, ProposalsDeclineResponses, PushPublicKeyResponses, PushRemoveResponses, PushSubscribeData, PushSubscribeResponses, PushTestResponses, QualityBindTierData, QualityBindTierResponses, QualityCreateCustomFormatData, QualityCreateCustomFormatResponses, QualityCreateProfileData, QualityCreateProfileResponses, QualityDeleteCustomFormatResponses, QualityDeleteProfileResponses, QualityGetCustomFormatResponses, QualityGetProfileResponses, QualityListBinsResponses, QualityListCustomFormatsResponses, QualityListProfilesResponses, QualityListSizeDefaultsResponses, QualityListTiersResponses, QualityTestProfileData, QualityTestProfileResponses, QualityUpdateCustomFormatData, QualityUpdateCustomFormatResponses, QualityUpdateProfileData, QualityUpdateProfileResponses, RequestsApproveResponses, RequestsCancelResponses, RequestsCreateData, RequestsCreateResponses, RequestsDenyData, RequestsDenyResponses, RequestsGetResponses, RequestsListResponses, RolesListResponses, RoutingCreateRuleData, RoutingCreateRuleResponses, RoutingDeleteRuleResponses, RoutingEvaluateData, RoutingEvaluateResponses, RoutingGetFieldsResponses, RoutingGetRuleResponses, RoutingListRulesResponses, RoutingReorderRulesData, RoutingReorderRulesResponses, RoutingUpdateRuleData, RoutingUpdateRuleResponses, SessionsListResponses, SessionsRevokeAllResponses, SessionsRevokeResponses, SettingsListResponses, SettingsPatchData, SettingsPatchResponses, SetupInitializeData, SetupInitializeResponses, SetupStatusResponses, SetupTmdbData, SetupTmdbResponses, TitleStatusGetResponses, TrackingByTmdbResponses, TrackingCancelResponses, TrackingGetResponses, TrackingListResponses, TrackingProposalsResponses, TrackingRequestersResponses, TrackingRetryResponses, TrackingSetAutonomyData, TrackingSetAutonomyResponses, TrackingWantsResponses, UnmatchedFilesGetResponses, UnmatchedFilesListResponses, UsersAssignRoleData, UsersAssignRoleResponses, UsersDeleteResponses, UsersGetProfileResponses, UsersGetResponses, UsersListResponses, UsersTokensListResponses, UsersTokensRevokeAllResponses, UsersTokensRevokeResponses, UsersUpdateData, UsersUpdatePasswordData, UsersUpdatePasswordResponses, UsersUpdateProfileData, UsersUpdateProfilePasswordData, UsersUpdateProfilePasswordResponses, UsersUpdateProfileResponses, UsersUpdateRequestSettingsData, UsersUpdateRequestSettingsResponses, UsersUpdateResponses, VersionGetResponses, WantsCancelResponses } from './types.gen';
 
 export type RequestHandlerOptions = RequestHandlerOptions2 & {
     baseUrl?: ClientOptions['baseUrl'];
@@ -353,6 +353,149 @@ export function handleAuthSignup(response?: HandleAuthSignupResponse | HttpRespo
         const body = response?.body;
         if (body !== undefined) {
             return HttpResponse.json(body, { status: response?.status ?? 201 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleApiTokensRevokeAllResponse = {
+    body: ApiTokensRevokeAllResponses[204];
+    status?: 204;
+};
+
+/**
+ * Handler for the `DELETE /api/v1/auth/tokens` operation.
+ */
+export function handleApiTokensRevokeAll(response?: HandleApiTokensRevokeAllResponse | HttpResponseResolver<never, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.delete<never, never>(`${options?.baseUrl ?? '*'}/api/v1/auth/tokens`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return new HttpResponse(body, { status: response?.status ?? 204 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleApiTokensListResponse = {
+    body: ApiTokensListResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `GET /api/v1/auth/tokens` operation.
+ */
+export function handleApiTokensList(response?: HandleApiTokensListResponse | HttpResponseResolver<never, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.get<never, never>(`${options?.baseUrl ?? '*'}/api/v1/auth/tokens`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleApiTokensCreateResponse = {
+    body: ApiTokensCreateResponses[201];
+    status?: 201;
+};
+
+/**
+ * Handler for the `POST /api/v1/auth/tokens` operation.
+ */
+export function handleApiTokensCreate(response?: HandleApiTokensCreateResponse | HttpResponseResolver<never, ApiTokensCreateData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<never, ApiTokensCreateData['body']>(`${options?.baseUrl ?? '*'}/api/v1/auth/tokens`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 201 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleApiTokensRevokeResponse = {
+    body: ApiTokensRevokeResponses[204];
+    status?: 204;
+};
+
+/**
+ * Handler for the `DELETE /api/v1/auth/tokens/{id}` operation.
+ */
+export function handleApiTokensRevoke(response?: HandleApiTokensRevokeResponse | HttpResponseResolver<{
+    id: string;
+}, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.delete<{
+        id: string;
+    }, never>(`${options?.baseUrl ?? '*'}/api/v1/auth/tokens/:id`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return new HttpResponse(body, { status: response?.status ?? 204 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleApiTokensRenameResponse = {
+    body: ApiTokensRenameResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `PATCH /api/v1/auth/tokens/{id}` operation.
+ */
+export function handleApiTokensRename(response?: HandleApiTokensRenameResponse | HttpResponseResolver<{
+    id: string;
+}, ApiTokensRenameData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.patch<{
+        id: string;
+    }, ApiTokensRenameData['body']>(`${options?.baseUrl ?? '*'}/api/v1/auth/tokens/:id`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
         }
         if (options?.responseFallback === 'passthrough') {
             return;
@@ -4582,6 +4725,101 @@ export function handleUsersAssignRole(response?: HandleUsersAssignRoleResponse |
     }, options);
 }
 
+export type HandleUsersTokensRevokeAllResponse = {
+    body: UsersTokensRevokeAllResponses[204];
+    status?: 204;
+};
+
+/**
+ * Handler for the `DELETE /api/v1/users/{id}/tokens` operation.
+ */
+export function handleUsersTokensRevokeAll(response?: HandleUsersTokensRevokeAllResponse | HttpResponseResolver<{
+    id: string;
+}, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.delete<{
+        id: string;
+    }, never>(`${options?.baseUrl ?? '*'}/api/v1/users/:id/tokens`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return new HttpResponse(body, { status: response?.status ?? 204 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleUsersTokensListResponse = {
+    body: UsersTokensListResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `GET /api/v1/users/{id}/tokens` operation.
+ */
+export function handleUsersTokensList(response?: HandleUsersTokensListResponse | HttpResponseResolver<{
+    id: string;
+}, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.get<{
+        id: string;
+    }, never>(`${options?.baseUrl ?? '*'}/api/v1/users/:id/tokens`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleUsersTokensRevokeResponse = {
+    body: UsersTokensRevokeResponses[204];
+    status?: 204;
+};
+
+/**
+ * Handler for the `DELETE /api/v1/users/{id}/tokens/{tokenId}` operation.
+ */
+export function handleUsersTokensRevoke(response?: HandleUsersTokensRevokeResponse | HttpResponseResolver<{
+    id: string;
+    tokenId: string;
+}, never>, options?: RequestHandlerOptions): HttpHandler {
+    return http.delete<{
+        id: string;
+        tokenId: string;
+    }, never>(`${options?.baseUrl ?? '*'}/api/v1/users/:id/tokens/:tokenId`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return new HttpResponse(body, { status: response?.status ?? 204 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
 export type HandleVersionGetResponse = {
     body: VersionGetResponses[200];
     status?: 200;
@@ -4720,6 +4958,26 @@ export type MswHandlerFactories = {
      * Handler for the `POST /api/v1/auth/signup` operation.
      */
     authSignup: typeof handleAuthSignup;
+    /**
+     * Handler for the `DELETE /api/v1/auth/tokens` operation.
+     */
+    apiTokensRevokeAll: typeof handleApiTokensRevokeAll;
+    /**
+     * Handler for the `GET /api/v1/auth/tokens` operation.
+     */
+    apiTokensList: typeof handleApiTokensList;
+    /**
+     * Handler for the `POST /api/v1/auth/tokens` operation.
+     */
+    apiTokensCreate: typeof handleApiTokensCreate;
+    /**
+     * Handler for the `DELETE /api/v1/auth/tokens/{id}` operation.
+     */
+    apiTokensRevoke: typeof handleApiTokensRevoke;
+    /**
+     * Handler for the `PATCH /api/v1/auth/tokens/{id}` operation.
+     */
+    apiTokensRename: typeof handleApiTokensRename;
     /**
      * Handler for the `GET /api/v1/bootstrap` operation.
      */
@@ -5297,6 +5555,18 @@ export type MswHandlerFactories = {
      */
     usersAssignRole: typeof handleUsersAssignRole;
     /**
+     * Handler for the `DELETE /api/v1/users/{id}/tokens` operation.
+     */
+    usersTokensRevokeAll: typeof handleUsersTokensRevokeAll;
+    /**
+     * Handler for the `GET /api/v1/users/{id}/tokens` operation.
+     */
+    usersTokensList: typeof handleUsersTokensList;
+    /**
+     * Handler for the `DELETE /api/v1/users/{id}/tokens/{tokenId}` operation.
+     */
+    usersTokensRevoke: typeof handleUsersTokensRevoke;
+    /**
      * Handler for the `GET /api/v1/version` operation.
      */
     versionGet: typeof handleVersionGet;
@@ -5338,6 +5608,11 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         sessionsList: wrap(handleSessionsList),
         sessionsRevoke: wrap(handleSessionsRevoke),
         authSignup: wrap(handleAuthSignup),
+        apiTokensRevokeAll: wrap(handleApiTokensRevokeAll),
+        apiTokensList: wrap(handleApiTokensList),
+        apiTokensCreate: wrap(handleApiTokensCreate),
+        apiTokensRevoke: wrap(handleApiTokensRevoke),
+        apiTokensRename: wrap(handleApiTokensRename),
         bootstrapGet: wrap(handleBootstrapGet),
         qualityListCustomFormats: wrap(handleQualityListCustomFormats),
         qualityCreateCustomFormat: wrap(handleQualityCreateCustomFormat),
@@ -5482,6 +5757,9 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         usersUpdatePassword: wrap(handleUsersUpdatePassword),
         usersUpdateRequestSettings: wrap(handleUsersUpdateRequestSettings),
         usersAssignRole: wrap(handleUsersAssignRole),
+        usersTokensRevokeAll: wrap(handleUsersTokensRevokeAll),
+        usersTokensList: wrap(handleUsersTokensList),
+        usersTokensRevoke: wrap(handleUsersTokensRevoke),
         versionGet: wrap(handleVersionGet),
         wantsCancel: wrap(handleWantsCancel),
         healthCheck: wrap(handleHealthCheck)
@@ -5502,6 +5780,7 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.downloadCandidatesPreviewMovie, overrides.downloadCandidatesPreviewMovie),
             invoke(pick.downloadCandidatesDownloadSeries, overrides.downloadCandidatesDownloadSeries),
             invoke(pick.downloadCandidatesPreviewSeries, overrides.downloadCandidatesPreviewSeries),
+            invoke(pick.usersTokensRevoke, overrides.usersTokensRevoke),
             invoke(pick.titleStatusGet, overrides.titleStatusGet),
             invoke(pick.authPlexExchange, overrides.authPlexExchange),
             invoke(pick.usersUpdateProfilePassword, overrides.usersUpdateProfilePassword),
@@ -5511,6 +5790,8 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.emailProviderTest, overrides.emailProviderTest),
             invoke(pick.emailProviderTestConfig, overrides.emailProviderTestConfig),
             invoke(pick.sessionsRevoke, overrides.sessionsRevoke),
+            invoke(pick.apiTokensRevoke, overrides.apiTokensRevoke),
+            invoke(pick.apiTokensRename, overrides.apiTokensRename),
             invoke(pick.downloadersGetDefault, overrides.downloadersGetDefault),
             invoke(pick.eventsSubscriptionsRemove, overrides.eventsSubscriptionsRemove),
             invoke(pick.indexersAction, overrides.indexersAction),
@@ -5556,6 +5837,8 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.usersUpdatePassword, overrides.usersUpdatePassword),
             invoke(pick.usersUpdateRequestSettings, overrides.usersUpdateRequestSettings),
             invoke(pick.usersAssignRole, overrides.usersAssignRole),
+            invoke(pick.usersTokensRevokeAll, overrides.usersTokensRevokeAll),
+            invoke(pick.usersTokensList, overrides.usersTokensList),
             invoke(pick.wantsCancel, overrides.wantsCancel),
             invoke(pick.authAcceptInvite, overrides.authAcceptInvite),
             invoke(pick.authLogin, overrides.authLogin),
@@ -5567,6 +5850,9 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.sessionsRevokeAll, overrides.sessionsRevokeAll),
             invoke(pick.sessionsList, overrides.sessionsList),
             invoke(pick.authSignup, overrides.authSignup),
+            invoke(pick.apiTokensRevokeAll, overrides.apiTokensRevokeAll),
+            invoke(pick.apiTokensList, overrides.apiTokensList),
+            invoke(pick.apiTokensCreate, overrides.apiTokensCreate),
             invoke(pick.downloadersPathCheck, overrides.downloadersPathCheck),
             invoke(pick.downloadersPathChecks, overrides.downloadersPathChecks),
             invoke(pick.downloadersTestConfig, overrides.downloadersTestConfig),

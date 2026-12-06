@@ -16,6 +16,9 @@ type SettingsService struct {
 	activity *ActivityService
 	mu       sync.RWMutex
 	mem      map[string]any
+	// loaded reports whether mem holds every stored setting (GetAll ran), as
+	// opposed to only the keys Set has written.
+	loaded   bool
 	onChange map[string]func(ctx context.Context, val any) error
 }
 
@@ -50,6 +53,7 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 	}
 	s.mu.Lock()
 	s.mem = out
+	s.loaded = true
 	s.mu.Unlock()
 
 	// Mask sensitive values in the returned map
@@ -85,6 +89,51 @@ func (s *SettingsService) GetRaw(ctx context.Context, key string) (any, error) {
 		if it.Key == key {
 			return decodeSettingValue(it.Type, it.ValueJSON), nil
 		}
+	}
+	return spec.Default, nil
+}
+
+// APITokensEnabled reports the auth.api_tokens_enabled setting ("API access").
+// It reads the in-memory cache, which Set keeps current, so the token
+// middleware doesn't query the database on every request; the cache is loaded
+// from the database on first use.
+func (s *SettingsService) APITokensEnabled(ctx context.Context) (bool, error) {
+	const key = "auth.api_tokens_enabled"
+	v, err := s.cached(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	on, ok := v.(bool)
+	if !ok {
+		return false, apperrors.Internalf("setting %s is %T, not bool", key, v).Op("SettingsService.APITokensEnabled")
+	}
+	return on, nil
+}
+
+// cached returns key's value from the in-memory cache, loading every setting
+// once if the cache hasn't been loaded yet.
+func (s *SettingsService) cached(ctx context.Context, key string) (any, error) {
+	s.mu.RLock()
+	v, ok := s.mem[key]
+	loaded := s.loaded
+	s.mu.RUnlock()
+	if ok {
+		return v, nil
+	}
+	if !loaded {
+		if _, err := s.GetAll(ctx); err != nil {
+			return nil, err
+		}
+		s.mu.RLock()
+		v, ok = s.mem[key]
+		s.mu.RUnlock()
+		if ok {
+			return v, nil
+		}
+	}
+	spec, ok := configmanifest.Registry[key]
+	if !ok {
+		return nil, apperrors.Internalf("unknown setting %q", key).Op("SettingsService.cached").NotRetryable()
 	}
 	return spec.Default, nil
 }

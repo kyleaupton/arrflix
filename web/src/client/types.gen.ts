@@ -4,6 +4,70 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ApiToken = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    createdAt: string;
+    expiresAt: string | null;
+    id: string;
+    lastUsedAt: string | null;
+    name: string;
+    preset: 'read_only' | 'full';
+    revokedAt: string | null;
+    status: 'active' | 'expired' | 'revoked';
+};
+
+export type ApiTokenCreated = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    createdAt: string;
+    expiresAt: string | null;
+    id: string;
+    lastUsedAt: string | null;
+    name: string;
+    preset: 'read_only' | 'full';
+    revokedAt: string | null;
+    status: 'active' | 'expired' | 'revoked';
+    /**
+     * The full token, arrflix_pat_<id>_<secret>. Shown only in this response.
+     */
+    token: string;
+};
+
+export type ApiTokensCreateInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * How long until the token expires
+     */
+    expiresIn?: '30d' | '90d' | '1y' | 'never';
+    /**
+     * What the token is for, e.g. "Claude" or "Home Assistant"
+     */
+    name: string;
+    /**
+     * What the token may do, within what its user may do
+     */
+    preset: 'read_only' | 'full';
+};
+
+export type ApiTokensRenameInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * New name
+     */
+    name: string;
+};
+
 export type AcceptInviteInputBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -1528,15 +1592,15 @@ export type MeResponse = {
      */
     readonly $schema?: string;
     /**
-     * Email from JWT claims
+     * The user's email
      */
     email?: string;
     /**
-     * Username from JWT claims
+     * The user's username
      */
     name?: string;
     /**
-     * Effective global permission keys the user holds
+     * Effective global permission keys the user holds; through an API token, narrowed to the token's preset
      */
     permissions: Array<string> | null;
     /**
@@ -1548,7 +1612,7 @@ export type MeResponse = {
      */
     roles: Array<string> | null;
     /**
-     * User id (UUID string from JWT subject)
+     * User id (UUID string)
      */
     sub: string;
 };
@@ -2941,6 +3005,54 @@ export type WatchProviders = {
     rent?: Array<WatchProvider> | null;
 };
 
+export type ApiTokenWritable = {
+    createdAt: string;
+    expiresAt: string | null;
+    id: string;
+    lastUsedAt: string | null;
+    name: string;
+    preset: 'read_only' | 'full';
+    revokedAt: string | null;
+    status: 'active' | 'expired' | 'revoked';
+};
+
+export type ApiTokenCreatedWritable = {
+    createdAt: string;
+    expiresAt: string | null;
+    id: string;
+    lastUsedAt: string | null;
+    name: string;
+    preset: 'read_only' | 'full';
+    revokedAt: string | null;
+    status: 'active' | 'expired' | 'revoked';
+    /**
+     * The full token, arrflix_pat_<id>_<secret>. Shown only in this response.
+     */
+    token: string;
+};
+
+export type ApiTokensCreateInputBodyWritable = {
+    /**
+     * How long until the token expires
+     */
+    expiresIn?: '30d' | '90d' | '1y' | 'never';
+    /**
+     * What the token is for, e.g. "Claude" or "Home Assistant"
+     */
+    name: string;
+    /**
+     * What the token may do, within what its user may do
+     */
+    preset: 'read_only' | 'full';
+};
+
+export type ApiTokensRenameInputBodyWritable = {
+    /**
+     * New name
+     */
+    name: string;
+};
+
 export type AcceptInviteInputBodyWritable = {
     /**
      * Password (>= 8 chars)
@@ -3682,15 +3794,15 @@ export type MatchDecisionsGetResponseWritable = {
 
 export type MeResponseWritable = {
     /**
-     * Email from JWT claims
+     * The user's email
      */
     email?: string;
     /**
-     * Username from JWT claims
+     * The user's username
      */
     name?: string;
     /**
-     * Effective global permission keys the user holds
+     * Effective global permission keys the user holds; through an API token, narrowed to the token's preset
      */
     permissions: Array<string> | null;
     /**
@@ -3702,7 +3814,7 @@ export type MeResponseWritable = {
      */
     roles: Array<string> | null;
     /**
-     * User id (UUID string from JWT subject)
+     * User id (UUID string)
      */
     sub: string;
 };
@@ -4837,6 +4949,177 @@ export type AuthSignupResponses = {
 };
 
 export type AuthSignupResponse = AuthSignupResponses[keyof AuthSignupResponses];
+
+export type ApiTokensRevokeAllData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/tokens';
+};
+
+export type ApiTokensRevokeAllErrors = {
+    /**
+     * Error
+     */
+    default: ProblemDetails;
+};
+
+export type ApiTokensRevokeAllError = ApiTokensRevokeAllErrors[keyof ApiTokensRevokeAllErrors];
+
+export type ApiTokensRevokeAllResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ApiTokensRevokeAllResponse = ApiTokensRevokeAllResponses[keyof ApiTokensRevokeAllResponses];
+
+export type ApiTokensListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/tokens';
+};
+
+export type ApiTokensListErrors = {
+    /**
+     * Error
+     */
+    default: ProblemDetails;
+};
+
+export type ApiTokensListError = ApiTokensListErrors[keyof ApiTokensListErrors];
+
+export type ApiTokensListResponses = {
+    /**
+     * OK
+     */
+    200: Array<ApiToken> | null;
+};
+
+export type ApiTokensListResponse = ApiTokensListResponses[keyof ApiTokensListResponses];
+
+export type ApiTokensCreateData = {
+    body: ApiTokensCreateInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/tokens';
+};
+
+export type ApiTokensCreateErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type ApiTokensCreateError = ApiTokensCreateErrors[keyof ApiTokensCreateErrors];
+
+export type ApiTokensCreateResponses = {
+    /**
+     * Created
+     */
+    201: ApiTokenCreated;
+};
+
+export type ApiTokensCreateResponse = ApiTokensCreateResponses[keyof ApiTokensCreateResponses];
+
+export type ApiTokensRevokeData = {
+    body?: never;
+    path: {
+        /**
+         * Token id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/auth/tokens/{id}';
+};
+
+export type ApiTokensRevokeErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type ApiTokensRevokeError = ApiTokensRevokeErrors[keyof ApiTokensRevokeErrors];
+
+export type ApiTokensRevokeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ApiTokensRevokeResponse = ApiTokensRevokeResponses[keyof ApiTokensRevokeResponses];
+
+export type ApiTokensRenameData = {
+    body: ApiTokensRenameInputBodyWritable;
+    path: {
+        /**
+         * Token id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/auth/tokens/{id}';
+};
+
+export type ApiTokensRenameErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type ApiTokensRenameError = ApiTokensRenameErrors[keyof ApiTokensRenameErrors];
+
+export type ApiTokensRenameResponses = {
+    /**
+     * OK
+     */
+    200: ApiToken;
+};
+
+export type ApiTokensRenameResponse = ApiTokensRenameResponses[keyof ApiTokensRenameResponses];
 
 export type BootstrapGetData = {
     body?: never;
@@ -10432,6 +10715,124 @@ export type UsersAssignRoleResponses = {
 };
 
 export type UsersAssignRoleResponse = UsersAssignRoleResponses[keyof UsersAssignRoleResponses];
+
+export type UsersTokensRevokeAllData = {
+    body?: never;
+    path: {
+        /**
+         * User id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/users/{id}/tokens';
+};
+
+export type UsersTokensRevokeAllErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type UsersTokensRevokeAllError = UsersTokensRevokeAllErrors[keyof UsersTokensRevokeAllErrors];
+
+export type UsersTokensRevokeAllResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UsersTokensRevokeAllResponse = UsersTokensRevokeAllResponses[keyof UsersTokensRevokeAllResponses];
+
+export type UsersTokensListData = {
+    body?: never;
+    path: {
+        /**
+         * User id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/users/{id}/tokens';
+};
+
+export type UsersTokensListErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type UsersTokensListError = UsersTokensListErrors[keyof UsersTokensListErrors];
+
+export type UsersTokensListResponses = {
+    /**
+     * OK
+     */
+    200: Array<ApiToken> | null;
+};
+
+export type UsersTokensListResponse = UsersTokensListResponses[keyof UsersTokensListResponses];
+
+export type UsersTokensRevokeData = {
+    body?: never;
+    path: {
+        /**
+         * User id
+         */
+        id: string;
+        /**
+         * Token id
+         */
+        tokenId: string;
+    };
+    query?: never;
+    url: '/api/v1/users/{id}/tokens/{tokenId}';
+};
+
+export type UsersTokensRevokeErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type UsersTokensRevokeError = UsersTokensRevokeErrors[keyof UsersTokensRevokeErrors];
+
+export type UsersTokensRevokeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UsersTokensRevokeResponse = UsersTokensRevokeResponses[keyof UsersTokensRevokeResponses];
 
 export type VersionGetData = {
     body?: never;

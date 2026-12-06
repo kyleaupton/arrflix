@@ -10,8 +10,8 @@ func TestAllKeys_CountAndUniqueness(t *testing.T) {
 	t.Parallel()
 
 	keys := AllKeys()
-	if len(keys) != 33 {
-		t.Fatalf("AllKeys() returned %d keys, want 33", len(keys))
+	if len(keys) != 35 {
+		t.Fatalf("AllKeys() returned %d keys, want 35", len(keys))
 	}
 
 	seen := make(map[string]bool, len(keys))
