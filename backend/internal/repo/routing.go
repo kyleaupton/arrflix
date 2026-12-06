@@ -90,6 +90,50 @@ func (r *Repository) GetRoutingRule(ctx context.Context, id uuid.UUID) (model.Ro
 	return toModelRoutingRule(row), nil
 }
 
+// GetRoutingRuleForUpdate returns the rule and locks its row until the
+// surrounding transaction ends.
+func (r *Repository) GetRoutingRuleForUpdate(ctx context.Context, id uuid.UUID) (model.RoutingRule, error) {
+	row, err := r.Q.GetRoutingRuleForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.RoutingRule{}, apperrors.FromPg(err, "routing rule %s not found", id)
+	}
+	return toModelRoutingRule(row), nil
+}
+
+// LockRoutingRules blocks every other write to routing rules until the
+// surrounding transaction ends, so a write that depends on the whole list can
+// read it and act on it as one. Reads are not blocked.
+func (r *Repository) LockRoutingRules(ctx context.Context) error {
+	return apperrors.FromPg(r.Q.LockRoutingRules(ctx), "lock routing rules")
+}
+
+// RoutingRuleRefs names the referenced entity to look rules up by. Exactly one
+// field is normally set; an unset field matches nothing.
+type RoutingRuleRefs struct {
+	DownloaderID   *uuid.UUID
+	LibraryID      *uuid.UUID
+	NameTemplateID *uuid.UUID
+}
+
+// ListRoutingRulesReferencingForUpdate returns every rule that references one
+// of refs, in position order, and locks their rows until the surrounding
+// transaction ends.
+func (r *Repository) ListRoutingRulesReferencingForUpdate(ctx context.Context, refs RoutingRuleRefs) ([]model.RoutingRule, error) {
+	rows, err := r.Q.ListRoutingRulesReferencingForUpdate(ctx, dbgen.ListRoutingRulesReferencingForUpdateParams{
+		DownloaderID:   pgtypeFromUUIDPtr(refs.DownloaderID),
+		LibraryID:      pgtypeFromUUIDPtr(refs.LibraryID),
+		NameTemplateID: pgtypeFromUUIDPtr(refs.NameTemplateID),
+	})
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list routing rules by reference")
+	}
+	out := make([]model.RoutingRule, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toModelRoutingRule(row))
+	}
+	return out, nil
+}
+
 func (r *Repository) CreateRoutingRule(ctx context.Context, params CreateRoutingRuleParams) (model.RoutingRule, error) {
 	row, err := r.Q.CreateRoutingRule(ctx, dbgen.CreateRoutingRuleParams{
 		Name:           params.Name,

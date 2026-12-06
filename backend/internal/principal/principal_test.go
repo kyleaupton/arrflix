@@ -44,6 +44,12 @@ func TestConstructors(t *testing.T) {
 		anon.Credential != model.CredentialNone || anon.Door != model.DoorWeb {
 		t.Errorf("anonymous: %+v", anon)
 	}
+	uid, tid := uuid.New(), uuid.New()
+	tok := Token(uid, tid, model.DoorAPI, "agent/1.0")
+	if tok.UserID == nil || *tok.UserID != uid || tok.CredentialID == nil || *tok.CredentialID != tid ||
+		tok.Credential != model.CredentialToken || tok.Door != model.DoorAPI || tok.Client != "agent/1.0" {
+		t.Errorf("token: %+v", tok)
+	}
 	sys := System("startup")
 	if sys.UserID != nil || sys.CredentialID != nil ||
 		sys.Credential != model.CredentialSystem || sys.Door != model.DoorSystem || sys.Client != "startup" {

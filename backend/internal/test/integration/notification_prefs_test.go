@@ -96,7 +96,7 @@ func TestNotificationPrefs_GetReflectsState(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	_, token := app.UserToken(t, ctx, "prefs-get", "viewer")
+	_, token := app.UserToken(t, ctx, "prefs-get", "requester")
 
 	var body prefsBody
 	app.GETAs(t, token, "/api/v1/notifications/preferences", &body, http.StatusOK)
@@ -133,7 +133,7 @@ func TestNotificationPrefs_OptInLightsUpEmail(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	user, token := app.UserToken(t, ctx, "opt-in", "viewer")
+	user, token := app.UserToken(t, ctx, "opt-in", "requester")
 
 	enqueue := func() {
 		if err := app.Services.Notifications.Enqueue(ctx, notifications.WantAvailable{
@@ -186,7 +186,7 @@ func TestNotificationPrefs_UnsubscribeSilences(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	user, token := app.UserToken(t, ctx, "unsub", "viewer")
+	user, token := app.UserToken(t, ctx, "unsub", "requester")
 
 	// Unsubscribe from my_requests via HTTP.
 	app.DoAs(t, token, http.MethodPut, "/api/v1/notifications/preferences", setPrefBody{
@@ -222,8 +222,8 @@ func TestNotificationPrefs_ScopedToCaller(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	_, tokenA := app.UserToken(t, ctx, "scoped-a", "viewer")
-	userB, tokenB := app.UserToken(t, ctx, "scoped-b", "viewer")
+	_, tokenA := app.UserToken(t, ctx, "scoped-a", "requester")
+	userB, tokenB := app.UserToken(t, ctx, "scoped-b", "requester")
 
 	// A enables email on my_requests.
 	app.DoAs(t, tokenA, http.MethodPut, "/api/v1/notifications/preferences", setPrefBody{

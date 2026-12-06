@@ -45,6 +45,7 @@ func RegisterHumachiHandlers(api huma.API, deps Deps) {
 	NewRoles(deps.Services).RegisterHumachi(api)
 	NewAuth(deps.Cfg, deps.Logger, deps.Pool, deps.Services).RegisterHumachi(api)
 	NewSessions(deps.Services).RegisterHumachi(api)
+	NewAPITokens(deps.Services).RegisterHumachi(api)
 	NewSetup(deps.Services).RegisterHumachi(api)
 	NewMedia(deps.Services).RegisterHumachi(api)
 	NewEvents(deps.Broker, deps.Services).RegisterHumachi(api)

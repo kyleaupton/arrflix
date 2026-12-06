@@ -13,6 +13,23 @@ order by lower(name);
 select * from quality_profile
 where id = $1;
 
+-- name: GetQualityProfileForUpdate :one
+select * from quality_profile
+where id = $1
+for update;
+
+-- name: AnyQualityProfile :one
+select exists (select 1 from quality_profile);
+
+-- ListQualityProfilesScoringFormatForUpdate returns every profile that assigns
+-- the custom format a weight, locking each profile row.
+-- name: ListQualityProfilesScoringFormatForUpdate :many
+select p.* from quality_profile p
+join quality_profile_format f on f.profile_id = p.id
+where f.custom_format_id = $1
+order by p.id
+for update of p;
+
 -- name: CreateQualityProfile :one
 insert into quality_profile (name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides)
 values (
@@ -47,7 +64,8 @@ delete from quality_profile where id = $1;
 -- SeedQualityProfile inserts a preset profile under its explicit fixed ID,
 -- leaving an existing row untouched so a user's edits to a preset survive a
 -- restart. The idempotent, non-clobbering counterpart of CreateQualityProfile.
--- name: SeedQualityProfile :exec
+-- The row count says whether it inserted.
+-- name: SeedQualityProfile :execrows
 insert into quality_profile (id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides)
 values (
   sqlc.arg(id),
@@ -77,6 +95,11 @@ order by lower(name);
 select * from custom_format
 where id = $1;
 
+-- name: GetCustomFormatForUpdate :one
+select * from custom_format
+where id = $1
+for update;
+
 -- name: CreateCustomFormat :one
 insert into custom_format (name, domain, conditions)
 values (sqlc.arg(name), sqlc.arg(domain), sqlc.arg(conditions))
@@ -96,8 +119,8 @@ delete from custom_format where id = $1;
 
 -- SeedCustomFormat inserts a preset custom format under its explicit fixed ID,
 -- leaving an existing row untouched. Idempotent, non-clobbering counterpart of
--- CreateCustomFormat.
--- name: SeedCustomFormat :exec
+-- CreateCustomFormat. The row count says whether it inserted.
+-- name: SeedCustomFormat :execrows
 insert into custom_format (id, name, domain, conditions)
 values (sqlc.arg(id), sqlc.arg(name), sqlc.arg(domain), sqlc.arg(conditions))
 on conflict (id) do nothing;
@@ -124,6 +147,16 @@ where profile_id = sqlc.arg(profile_id) and custom_format_id = sqlc.arg(custom_f
 
 -- name: ListTierBindings :many
 select * from tier_binding;
+
+-- name: ListTierBindingsByProfile :many
+select * from tier_binding
+where profile_id = $1
+order by tier, domain;
+
+-- LockTierBindings serializes writes to the tier grid, which is saved as one
+-- entity, until the surrounding transaction ends. Reads are not blocked.
+-- name: LockTierBindings :exec
+lock table tier_binding in exclusive mode;
 
 -- name: GetTierBinding :one
 select * from tier_binding

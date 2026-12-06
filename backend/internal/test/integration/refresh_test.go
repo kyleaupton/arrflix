@@ -41,7 +41,7 @@ func TestRefresh_BornSeriesScheduledNotDue(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	// The admin auto-approves via its role grants (requests.auto_approve:*).

@@ -155,9 +155,8 @@ func TestReqFulfil005_OffersOnlyGrantedTiers(t *testing.T) {
 
 	_, friend := friendToken(t, ctx, app)
 	_, requester := app.UserToken(t, ctx, "requester", "requester")
-	_, viewer := app.UserToken(t, ctx, "viewer", "viewer")
-	fourK, fourKToken := app.UserToken(t, ctx, "fourk", "viewer")
-	grantUser(t, ctx, app, fourK.ID, "requests.create:movie:4k")
+	_, browse := app.KeysToken(t, ctx, "browse", authz.LibraryRead)
+	_, fourKToken := app.KeysToken(t, ctx, "fourk", authz.LibraryRead, "requests.create:movie:4k")
 
 	cases := []struct {
 		name  string
@@ -166,7 +165,7 @@ func TestReqFulfil005_OffersOnlyGrantedTiers(t *testing.T) {
 	}{
 		{"friend (HD create + auto-approve)", friend, []model.TitleActionTier{{Tier: "HD", RequiresApproval: false}}},
 		{"requester (HD create only)", requester, []model.TitleActionTier{{Tier: "HD", RequiresApproval: true}}},
-		{"viewer (no create)", viewer, nil},
+		{"browse (no create)", browse, nil},
 		{"4K create only", fourKToken, []model.TitleActionTier{{Tier: "4K", RequiresApproval: true}}},
 		{"admin (every grant)", app.Token, []model.TitleActionTier{
 			{Tier: "4K", RequiresApproval: false},
@@ -409,8 +408,8 @@ func TestReqFulfil004_TitleStateChangeEmitsTitleStatusKick(t *testing.T) {
 	}
 
 	_, dm := fulfilmentDownloader(t, ctx, app)
-	quality := service.NewQualityProfileService(app.Repo)
-	acqSvc := service.NewAcquisitionService(app.Repo, log, fulfilmentSource("guid-kick"), service.NewRoutingService(app.Repo), quality,
+	quality := service.NewQualityProfileService(app.Repo, service.NewActivityService(app.Repo))
+	acqSvc := service.NewAcquisitionService(app.Repo, log, fulfilmentSource("guid-kick"), service.NewRoutingService(app.Repo, service.NewActivityService(app.Repo)), quality,
 		service.NewProposalService(app.Repo, quality, broker, titles, log))
 	defer runWorker(t, ctx, acquisitionworker.NewWithConfig(app.Repo, acqSvc, service.NewSchedulerService(app.Repo, log), log, broker, titles, retryTestConfig()))()
 	defer runWorker(t, ctx, downloadworker.NewWithConfig(app.Repo, dm, log, broker, titles, downloadworker.Config{

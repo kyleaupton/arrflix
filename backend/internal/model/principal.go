@@ -13,6 +13,8 @@ const (
 	CredentialSession CredentialKind = "session"
 	// CredentialSystem is Arrflix acting on its own behalf.
 	CredentialSystem CredentialKind = "system"
+	// CredentialToken is an API token (api_token row).
+	CredentialToken CredentialKind = "token"
 )
 
 // Door is where a principal entered Arrflix.
@@ -37,7 +39,7 @@ type Principal struct {
 	// Credential is what authenticated the principal.
 	Credential CredentialKind
 	// CredentialID identifies the credential (the session id for a session
-	// principal); nil for none and system.
+	// principal, the token id for a token principal); nil for none and system.
 	CredentialID *uuid.UUID
 	// Door is where the principal entered.
 	Door Door

@@ -216,8 +216,8 @@ type ListRequestsRow struct {
 }
 
 // ListRequests joins app_user so the list carries the requester's display name.
-// A co_admin approver lacks admin.users.manage and so can't resolve names via
-// the users endpoint; the join makes the queue self-sufficient. Write-path
+// An approver need not hold admin.users.manage, which the users endpoint
+// requires to resolve names; the join makes the queue self-sufficient. Write-path
 // queries stay bare — the UI refetches this joined list after any mutation.
 func (q *Queries) ListRequests(ctx context.Context) ([]ListRequestsRow, error) {
 	rows, err := q.db.Query(ctx, listRequests)

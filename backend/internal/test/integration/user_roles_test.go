@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func TestReqRole001_OnlyRequesterAndAdminAreAssignable(t *testing.T) {
 		}
 	})
 
-	// An invite stored with a hidden role can't be redeemed into a user with that
+	// An invite stored with any other role can't be redeemed into a user with that
 	// role, or with none.
 	t.Run("accept legacy invite", func(t *testing.T) {
 		inviter, _ := app.UserToken(t, ctx, "inviter", "admin")
@@ -110,5 +111,38 @@ func assertSoleRole(t *testing.T, app *testapp.App, userID, want string) {
 	app.GET(t, "/api/v1/users/"+userID, &user, http.StatusOK)
 	if len(user.Roles) != 1 || user.Roles[0].Name != want {
 		t.Fatalf("user roles = %+v, want exactly [%s]", user.Roles, want)
+	}
+}
+
+// TestReqRole001_RoleCatalogIsRequesterAndAdmin — REQ-ROLE-001 — Every user
+// holds exactly one role, requester or admin. The migrated role catalog holds
+// exactly those two roles, and no role-subject grant outlives the role it named.
+func TestReqRole001_RoleCatalogIsRequesterAndAdmin(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	app := testapp.New(t, pool)
+	ctx := context.Background()
+
+	var roles []model.Role
+	app.GET(t, "/api/v1/roles", &roles, http.StatusOK)
+	names := make([]string, 0, len(roles))
+	for _, r := range roles {
+		names = append(names, r.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{model.RoleAdmin, model.RoleRequester}) {
+		t.Errorf("role catalog = %v, want exactly [admin requester]", names)
+	}
+
+	var orphaned int
+	if err := app.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM permission_grant g
+		WHERE g.subject_type = 'role'
+		  AND NOT EXISTS (SELECT 1 FROM role r WHERE r.id = g.subject_id)`,
+	).Scan(&orphaned); err != nil {
+		t.Fatalf("count orphaned role grants: %v", err)
+	}
+	if orphaned != 0 {
+		t.Errorf("%d role grants name a role that no longer exists, want 0", orphaned)
 	}
 }

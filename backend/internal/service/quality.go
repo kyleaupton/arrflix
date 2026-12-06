@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/google/uuid"
 
+	"github.com/kyleaupton/arrflix/internal/activity"
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/parsing"
@@ -23,13 +26,17 @@ import (
 // qualityprofile.Profile the engine consumes. Decoding the stored condition
 // trees is a service concern (model cannot name *rules.Condition), exactly like
 // RoutingService.
+//
+// Every write to a profile, a custom format or the tier grid is recorded as a
+// configuration change in the same transaction.
 type QualityProfileService struct {
-	repo *repo.Repository
-	reg  *rules.Registry
+	repo     *repo.Repository
+	activity *ActivityService
+	reg      *rules.Registry
 }
 
-func NewQualityProfileService(r *repo.Repository) *QualityProfileService {
-	return &QualityProfileService{repo: r, reg: rules.NewRegistry()}
+func NewQualityProfileService(r *repo.Repository, act *ActivityService) *QualityProfileService {
+	return &QualityProfileService{repo: r, activity: act, reg: rules.NewRegistry()}
 }
 
 // gateJSON is the persisted shape of one gate: a name plus the canonical
@@ -218,11 +225,21 @@ func (s *QualityProfileService) ListProfiles(ctx context.Context) ([]model.Quali
 }
 
 func (s *QualityProfileService) GetProfile(ctx context.Context, id uuid.UUID) (QualityProfileDetail, error) {
-	profile, err := s.repo.GetQualityProfile(ctx, id)
+	return profileDetail(ctx, s.repo, id, false)
+}
+
+// profileDetail reads a profile with its format scores through r. lock locks
+// the profile row until r's transaction ends.
+func profileDetail(ctx context.Context, r *repo.Repository, id uuid.UUID, lock bool) (QualityProfileDetail, error) {
+	get := r.GetQualityProfile
+	if lock {
+		get = r.GetQualityProfileForUpdate
+	}
+	profile, err := get(ctx, id)
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
-	formats, err := s.repo.ListProfileFormats(ctx, id)
+	formats, err := r.ListProfileFormats(ctx, id)
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
@@ -235,23 +252,30 @@ func (s *QualityProfileService) CreateProfile(ctx context.Context, in QualityPro
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
-	profile, err := s.repo.CreateQualityProfile(ctx, repo.CreateQualityProfileParams{
-		Name:          in.Name,
-		Domain:        in.Domain,
-		Bins:          in.Bins,
-		Cutoff:        in.Cutoff,
-		MinSeeders:    in.MinSeeders,
-		Indexers:      in.Indexers,
-		Gates:         gates,
-		SizeOverrides: in.SizeOverrides,
+	var out QualityProfileDetail
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		profile, err := r.CreateQualityProfile(ctx, repo.CreateQualityProfileParams{
+			Name:          in.Name,
+			Domain:        in.Domain,
+			Bins:          in.Bins,
+			Cutoff:        in.Cutoff,
+			MinSeeders:    in.MinSeeders,
+			Indexers:      in.Indexers,
+			Gates:         gates,
+			SizeOverrides: in.SizeOverrides,
+		})
+		if err != nil {
+			return err
+		}
+		if err := r.SetProfileFormats(ctx, profile.ID, in.Formats); err != nil {
+			return err
+		}
+		if out, err = profileDetail(ctx, r, profile.ID, false); err != nil {
+			return err
+		}
+		return s.recordProfileChange(ctx, r, profile.ID, nil, &out, nil)
 	})
-	if err != nil {
-		return QualityProfileDetail{}, err
-	}
-	if err := s.repo.SetProfileFormats(ctx, profile.ID, in.Formats); err != nil {
-		return QualityProfileDetail{}, err
-	}
-	return s.GetProfile(ctx, profile.ID)
+	return out, err
 }
 
 func (s *QualityProfileService) UpdateProfile(ctx context.Context, id uuid.UUID, in QualityProfileInput) (QualityProfileDetail, error) {
@@ -260,30 +284,70 @@ func (s *QualityProfileService) UpdateProfile(ctx context.Context, id uuid.UUID,
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
-	profile, err := s.repo.UpdateQualityProfile(ctx, repo.UpdateQualityProfileParams{
-		ID:            id,
-		Name:          in.Name,
-		Domain:        in.Domain,
-		Bins:          in.Bins,
-		Cutoff:        in.Cutoff,
-		MinSeeders:    in.MinSeeders,
-		Indexers:      in.Indexers,
-		Gates:         gates,
-		SizeOverrides: in.SizeOverrides,
+	var out QualityProfileDetail
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := profileDetail(ctx, r, id, true)
+		if err != nil {
+			return err
+		}
+		if _, err := r.UpdateQualityProfile(ctx, repo.UpdateQualityProfileParams{
+			ID:            id,
+			Name:          in.Name,
+			Domain:        in.Domain,
+			Bins:          in.Bins,
+			Cutoff:        in.Cutoff,
+			MinSeeders:    in.MinSeeders,
+			Indexers:      in.Indexers,
+			Gates:         gates,
+			SizeOverrides: in.SizeOverrides,
+		}); err != nil {
+			return err
+		}
+		// SetProfileFormats replaces the whole assignment set, so an update with
+		// a trimmed Formats list drops the removed assignments.
+		if err := r.SetProfileFormats(ctx, id, in.Formats); err != nil {
+			return err
+		}
+		if out, err = profileDetail(ctx, r, id, false); err != nil {
+			return err
+		}
+		return s.recordProfileChange(ctx, r, id, &before, &out, nil)
 	})
-	if err != nil {
-		return QualityProfileDetail{}, err
-	}
-	// SetProfileFormats replaces the whole assignment set, so an update with a
-	// trimmed Formats list drops the removed assignments.
-	if err := s.repo.SetProfileFormats(ctx, id, in.Formats); err != nil {
-		return QualityProfileDetail{}, err
-	}
-	return s.GetProfile(ctx, profile.ID)
+	return out, err
 }
 
+// DeleteProfile removes the profile and its format scores. A profile bound to
+// a tier is refused with a Conflict, so the binding never cascades away; a
+// profile a tracking uses fails on its foreign key, also as a Conflict.
+// Deleting one that doesn't exist succeeds and records nothing.
 func (s *QualityProfileService) DeleteProfile(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteQualityProfile(ctx, id)
+	const op = "QualityProfileService.DeleteProfile"
+	return s.repo.InTx(ctx, func(r *repo.Repository) error {
+		// The row lock comes before the binding check: binding a tier to this
+		// profile takes a key-share lock on the row, so a concurrent bind
+		// either commits first and is seen here, or waits and then fails on
+		// its foreign key.
+		before, err := profileDetail(ctx, r, id, true)
+		if apperrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		bindings, err := r.ListTierBindingsByProfile(ctx, id)
+		if err != nil {
+			return err
+		}
+		if len(bindings) > 0 {
+			b := bindings[0]
+			return apperrors.Conflictf("quality profile %q is bound to tier %s/%s: bind another profile to %s/%s first",
+				before.Name, b.Tier, b.Domain, b.Tier, b.Domain).Op(op)
+		}
+		if err := r.DeleteQualityProfile(ctx, id); err != nil {
+			return err
+		}
+		return s.recordProfileChange(ctx, r, id, &before, nil, nil)
+	})
 }
 
 func (s *QualityProfileService) ListCustomFormats(ctx context.Context) ([]model.CustomFormat, error) {
@@ -300,11 +364,22 @@ func (s *QualityProfileService) CreateCustomFormat(ctx context.Context, in Custo
 	if err != nil {
 		return model.CustomFormat{}, err
 	}
-	return s.repo.CreateCustomFormat(ctx, repo.CreateCustomFormatParams{
-		Name:       in.Name,
-		Domain:     in.Domain,
-		Conditions: conditions,
+	var out model.CustomFormat
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		created, err := r.CreateCustomFormat(ctx, repo.CreateCustomFormatParams{
+			Name:       in.Name,
+			Domain:     in.Domain,
+			Conditions: conditions,
+		})
+		if err != nil {
+			return err
+		}
+		if out, err = r.GetCustomFormat(ctx, created.ID); err != nil {
+			return err
+		}
+		return s.recordCustomFormatChange(ctx, r, out.ID, nil, &out)
 	})
+	return out, err
 }
 
 func (s *QualityProfileService) UpdateCustomFormat(ctx context.Context, id uuid.UUID, in CustomFormatInput) (model.CustomFormat, error) {
@@ -313,16 +388,72 @@ func (s *QualityProfileService) UpdateCustomFormat(ctx context.Context, id uuid.
 	if err != nil {
 		return model.CustomFormat{}, err
 	}
-	return s.repo.UpdateCustomFormat(ctx, repo.UpdateCustomFormatParams{
-		ID:         id,
-		Name:       in.Name,
-		Domain:     in.Domain,
-		Conditions: conditions,
+	var out model.CustomFormat
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := r.GetCustomFormatForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := r.UpdateCustomFormat(ctx, repo.UpdateCustomFormatParams{
+			ID:         id,
+			Name:       in.Name,
+			Domain:     in.Domain,
+			Conditions: conditions,
+		}); err != nil {
+			return err
+		}
+		if out, err = r.GetCustomFormat(ctx, id); err != nil {
+			return err
+		}
+		return s.recordCustomFormatChange(ctx, r, id, &before, &out)
 	})
+	return out, err
 }
 
+// DeleteCustomFormat removes the custom format. Its scores on profiles go with
+// it by foreign-key cascade, and each profile that scored it records an update
+// caused by this delete. Deleting one that doesn't exist succeeds and records
+// nothing.
 func (s *QualityProfileService) DeleteCustomFormat(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteCustomFormat(ctx, id)
+	return s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := r.GetCustomFormatForUpdate(ctx, id)
+		if apperrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		scoring, err := r.ListQualityProfilesScoringFormatForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		dependents := make([]QualityProfileDetail, 0, len(scoring))
+		for _, p := range scoring {
+			formats, err := r.ListProfileFormats(ctx, p.ID)
+			if err != nil {
+				return err
+			}
+			dependents = append(dependents, QualityProfileDetail{QualityProfile: p, Formats: formats})
+		}
+
+		if err := r.DeleteCustomFormat(ctx, id); err != nil {
+			return err
+		}
+
+		// The after snapshots are re-read, so the events record what the
+		// cascade actually did.
+		cause := &activity.ConfigCause{Kind: activity.SubjectCustomFormat, ID: id.String()}
+		for i := range dependents {
+			after, err := profileDetail(ctx, r, dependents[i].ID, false)
+			if err != nil {
+				return err
+			}
+			if err := s.recordProfileChange(ctx, r, after.ID, &dependents[i], &after, cause); err != nil {
+				return err
+			}
+		}
+		return s.recordCustomFormatChange(ctx, r, id, &before, nil)
+	})
 }
 
 func (s *QualityProfileService) ListTierBindings(ctx context.Context) ([]model.TierBinding, error) {
@@ -330,9 +461,102 @@ func (s *QualityProfileService) ListTierBindings(ctx context.Context) ([]model.T
 }
 
 // BindTier binds a (tier, domain) selection to a concrete profile, replacing any
-// existing binding for that pair.
+// existing binding for that pair. The grid is one entity: the change is
+// recorded as tier_bindings/all, with the newly bound profile and the one it
+// replaced as related subjects.
 func (s *QualityProfileService) BindTier(ctx context.Context, tier, domain string, profileID uuid.UUID) (model.TierBinding, error) {
-	return s.repo.UpsertTierBinding(ctx, tier, domain, profileID)
+	var out model.TierBinding
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		if err := r.LockTierBindings(ctx); err != nil {
+			return err
+		}
+		before, err := r.ListTierBindings(ctx)
+		if err != nil {
+			return err
+		}
+		if out, err = r.UpsertTierBinding(ctx, tier, domain, profileID); err != nil {
+			return err
+		}
+		after, err := r.ListTierBindings(ctx)
+		if err != nil {
+			return err
+		}
+		related := []uuid.UUID{profileID}
+		for _, b := range before {
+			if b.Tier == tier && b.Domain == domain && b.ProfileID != profileID {
+				related = append(related, b.ProfileID)
+			}
+		}
+		return s.recordTierBindingsChange(ctx, r, before, after, related)
+	})
+	return out, err
+}
+
+// --- Change recording --------------------------------------------------------
+
+// recordProfileChange records a profile's change; a nil before is a create and
+// a nil after a delete. Every custom format the profile scores before or after
+// is a related subject.
+func (s *QualityProfileService) recordProfileChange(ctx context.Context, r *repo.Repository, id uuid.UUID, before, after *QualityProfileDetail, cause *activity.ConfigCause) error {
+	c := configChange{kind: configmanifest.KindQualityProfile, id: id.String(), cause: cause}
+	formats := map[uuid.UUID]bool{}
+	if before != nil {
+		c.before, c.name = configmanifest.SnapshotQualityProfile(before.QualityProfile, before.Formats), before.Name
+		for _, f := range before.Formats {
+			formats[f.CustomFormatID] = true
+		}
+	}
+	if after != nil {
+		c.after, c.name = configmanifest.SnapshotQualityProfile(after.QualityProfile, after.Formats), after.Name
+		for _, f := range after.Formats {
+			formats[f.CustomFormatID] = true
+		}
+	}
+	c.related = relatedSubjects(activity.SubjectCustomFormat, formats)
+	return s.activity.recordConfigChange(ctx, r, c)
+}
+
+// recordCustomFormatChange records a custom format's change; a nil before is a
+// create and a nil after a delete.
+func (s *QualityProfileService) recordCustomFormatChange(ctx context.Context, r *repo.Repository, id uuid.UUID, before, after *model.CustomFormat) error {
+	c := configChange{kind: configmanifest.KindCustomFormat, id: id.String()}
+	if before != nil {
+		c.before, c.name = configmanifest.SnapshotCustomFormat(*before), before.Name
+	}
+	if after != nil {
+		c.after, c.name = configmanifest.SnapshotCustomFormat(*after), after.Name
+	}
+	return s.activity.recordConfigChange(ctx, r, c)
+}
+
+// recordTierBindingsChange records a change to the tier grid, with profiles as
+// its related subjects.
+func (s *QualityProfileService) recordTierBindingsChange(ctx context.Context, r *repo.Repository, before, after []model.TierBinding, profiles []uuid.UUID) error {
+	set := make(map[uuid.UUID]bool, len(profiles))
+	for _, id := range profiles {
+		set[id] = true
+	}
+	return s.activity.recordConfigChange(ctx, r, configChange{
+		kind:    configmanifest.KindTierBindings,
+		id:      "all",
+		before:  configmanifest.SnapshotTierBindings(before),
+		after:   configmanifest.SnapshotTierBindings(after),
+		related: relatedSubjects(activity.SubjectQualityProfile, set),
+	})
+}
+
+// relatedSubjects is ids as related subjects of type t, in a stable order.
+func relatedSubjects(t model.ActivitySubjectType, ids map[uuid.UUID]bool) []model.ActivitySubject {
+	sorted := make([]string, 0, len(ids))
+	for id := range ids {
+		sorted = append(sorted, id.String())
+	}
+	sort.Strings(sorted)
+	out := make([]model.ActivitySubject, 0, len(sorted))
+	for _, id := range sorted {
+		out = append(out, activity.Related(t, id))
+	}
+	return out
 }
 
 func (s *QualityProfileService) ListSizeDefaults(ctx context.Context, domain string) ([]model.QualitySizeDefault, error) {
@@ -491,60 +715,110 @@ func (s *QualityProfileService) validateCustomFormatInput(in CustomFormatInput, 
 // --- Preset seeding ----------------------------------------------------------
 
 // SeedDefaults installs the HD/4K preset profiles, their repack/proper custom
-// formats, and the tier bindings on startup. It is idempotent and
-// non-clobbering: a preset (or tier binding) the user has since edited is left
-// untouched, so seeding writes only what is genuinely absent.
+// formats, and the tier bindings on startup, recording each row it inserts
+// under the startup principal. Presets are seeded only on a fresh install (no
+// quality profile exists), so a preset the user deleted stays deleted; the
+// tier grid is seeded only when it is empty. Each preset, with its formats, is
+// one transaction, and the grid another.
 func (s *QualityProfileService) SeedDefaults(ctx context.Context) error {
-	const op = "QualityProfileService.SeedDefaults"
-
-	for _, p := range qualityprofile.DefaultProfiles() {
-		if _, err := s.repo.GetQualityProfile(ctx, p.ID); err == nil {
-			continue // already present — never overwrite user edits
-		} else if !apperrors.IsNotFound(err) {
-			return err
-		}
-
-		assignments := make([]model.ProfileFormat, 0, len(p.Formats))
-		for _, f := range p.Formats {
-			cfID, ok := qualityprofile.SeedCustomFormatID(p.Domain, f.Name)
-			if !ok {
-				return apperrors.Internalf("preset profile %s references unseeded custom format %q", p.ID, f.Name).Op(op).NotRetryable()
-			}
-			conditions, err := json.Marshal(f.Tree)
-			if err != nil {
-				return apperrors.Internalf("encode preset custom format %q: %v", f.Name, err).Op(op).NotRetryable()
-			}
-			if err := s.repo.SeedCustomFormat(ctx, cfID, f.Name, string(p.Domain), conditions); err != nil {
+	hasProfiles, err := s.repo.HasQualityProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	if !hasProfiles {
+		for _, p := range qualityprofile.DefaultProfiles() {
+			if err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+				return s.seedPreset(ctx, r, p)
+			}); err != nil {
 				return err
 			}
-			assignments = append(assignments, model.ProfileFormat{CustomFormatID: cfID, Weight: f.Weight})
-		}
-
-		if err := s.repo.SeedQualityProfile(ctx, repo.SeedQualityProfileParams{
-			ID:     p.ID,
-			Name:   p.Name,
-			Domain: string(p.Domain),
-			Bins:   p.Bins,
-			Cutoff: p.Cutoff,
-		}); err != nil {
-			return err
-		}
-		if err := s.repo.SetProfileFormats(ctx, p.ID, assignments); err != nil {
-			return err
 		}
 	}
+	return s.repo.InTx(ctx, func(r *repo.Repository) error {
+		return s.seedTierBindings(ctx, r)
+	})
+}
 
+// seedPreset inserts one preset profile and the custom formats it scores,
+// recording only the rows actually inserted: a format two presets share is
+// recorded once.
+func (s *QualityProfileService) seedPreset(ctx context.Context, r *repo.Repository, p qualityprofile.Profile) error {
+	const op = "QualityProfileService.SeedDefaults"
+
+	assignments := make([]model.ProfileFormat, 0, len(p.Formats))
+	for _, f := range p.Formats {
+		cfID, ok := qualityprofile.SeedCustomFormatID(p.Domain, f.Name)
+		if !ok {
+			return apperrors.Internalf("preset profile %s references unseeded custom format %q", p.ID, f.Name).Op(op).NotRetryable()
+		}
+		conditions, err := json.Marshal(f.Tree)
+		if err != nil {
+			return apperrors.Internalf("encode preset custom format %q: %v", f.Name, err).Op(op).NotRetryable()
+		}
+		inserted, err := r.SeedCustomFormat(ctx, cfID, f.Name, string(p.Domain), conditions)
+		if err != nil {
+			return err
+		}
+		if inserted {
+			cf, err := r.GetCustomFormat(ctx, cfID)
+			if err != nil {
+				return err
+			}
+			if err := s.recordCustomFormatChange(ctx, r, cfID, nil, &cf); err != nil {
+				return err
+			}
+		}
+		assignments = append(assignments, model.ProfileFormat{CustomFormatID: cfID, Weight: f.Weight})
+	}
+
+	inserted, err := r.SeedQualityProfile(ctx, repo.SeedQualityProfileParams{
+		ID:     p.ID,
+		Name:   p.Name,
+		Domain: string(p.Domain),
+		Bins:   p.Bins,
+		Cutoff: p.Cutoff,
+	})
+	if err != nil || !inserted {
+		return err
+	}
+	if err := r.SetProfileFormats(ctx, p.ID, assignments); err != nil {
+		return err
+	}
+	after, err := profileDetail(ctx, r, p.ID, false)
+	if err != nil {
+		return err
+	}
+	return s.recordProfileChange(ctx, r, p.ID, nil, &after, nil)
+}
+
+// seedTierBindings binds the default tiers when the grid is empty, recording
+// one tier_bindings.updated from the empty grid. A default whose preset
+// profile doesn't exist is left unbound rather than failing startup.
+func (s *QualityProfileService) seedTierBindings(ctx context.Context, r *repo.Repository) error {
+	if err := r.LockTierBindings(ctx); err != nil {
+		return err
+	}
+	before, err := r.ListTierBindings(ctx)
+	if err != nil || len(before) > 0 {
+		return err
+	}
+	var bound []uuid.UUID
 	for _, b := range qualityprofile.DefaultTierBindings() {
-		if _, err := s.repo.GetTierBinding(ctx, string(b.Tier), string(b.Domain)); err == nil {
+		if _, err := r.GetQualityProfile(ctx, b.ProfileID); apperrors.IsNotFound(err) {
 			continue
-		} else if !apperrors.IsNotFound(err) {
+		} else if err != nil {
 			return err
 		}
-		if _, err := s.repo.UpsertTierBinding(ctx, string(b.Tier), string(b.Domain), b.ProfileID); err != nil {
+		if _, err := r.UpsertTierBinding(ctx, string(b.Tier), string(b.Domain), b.ProfileID); err != nil {
 			return err
 		}
+		bound = append(bound, b.ProfileID)
 	}
-	return nil
+	after, err := r.ListTierBindings(ctx)
+	if err != nil {
+		return err
+	}
+	return s.recordTierBindingsChange(ctx, r, before, after, bound)
 }
 
 // --- Test --------------------------------------------------------------------

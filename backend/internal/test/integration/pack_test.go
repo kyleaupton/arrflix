@@ -267,7 +267,7 @@ func grabPackForSeason(t *testing.T, ctx context.Context, r *repo.Repository, se
 			return results, nil
 		},
 	}
-	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), service.NewQualityProfileService(r), service.NewProposalService(r, service.NewQualityProfileService(r), nil, nil, logger.New(true)))
+	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 	if _, outcome, err := svc.ProcessWant(ctx, want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	} else if outcome != service.OutcomeGrabbed {

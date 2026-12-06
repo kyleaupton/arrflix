@@ -23,7 +23,7 @@ func TestNotificationAPI_BellFlow(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	user, token := app.UserToken(t, ctx, "bell-user", "viewer")
+	user, token := app.UserToken(t, ctx, "bell-user", "requester")
 
 	// Empty inbox and a zero badge to start.
 	var inbox []model.InboxNotification

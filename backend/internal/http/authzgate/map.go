@@ -13,13 +13,16 @@ import (
 // Grouped by requirement. A few assignments are judgment calls worth stating:
 //   - The acquisition-operator surface (proposals-*, tracking-proposals,
 //     download-candidates-*, tracking-{set-autonomy,retry}, wants-cancel) maps
-//     to jobs.manage: admin and co_admin hold it, requester and viewer don't,
-//     so access is correct without a dedicated acquisition.manage key (a
-//     possible later addition).
+//     to jobs.manage: admin holds it and requester doesn't, so access is
+//     correct without a dedicated acquisition.manage key (a possible later
+//     addition).
 //   - tracking-requesters maps to requests.view.any: who asked for a title is
 //     the same authority as seeing the whole request queue, so a requester
 //     cannot list the other users sharing a tracking.
 //   - filesystem-browse maps to library.write (operator-only server-FS browse).
+//   - Managing API tokens, sessions and passwords is session-only: an API
+//     token gets 403 there whatever its preset, so a leaked token can't mint a
+//     replacement for itself or take over the account.
 var operationPerms = map[string]requirement{
 	// ----- Public (gate skips; must match middlewares.publicPathSet) -----
 	"auth-login":         authPublic(),
@@ -37,12 +40,12 @@ var operationPerms = map[string]requirement{
 
 	// ----- Authenticated (valid login, no permission key) -----
 	"auth-me":                       authUser(),
-	"sessions-list":                 authUser(),
-	"sessions-revoke":               authUser(),
-	"sessions-revoke-all":           authUser(),
+	"sessions-list":                 sessionOnly(authUser()),
+	"sessions-revoke":               sessionOnly(authUser()),
+	"sessions-revoke-all":           sessionOnly(authUser()),
 	"users-get-profile":             authUser(),
 	"users-update-profile":          authUser(),
-	"users-update-profile-password": authUser(),
+	"users-update-profile-password": sessionOnly(authUser()),
 	"events-stream":                 authUser(),
 	"events-subscriptions-list":     authUser(),
 	"events-subscriptions-add":      authUser(),
@@ -63,13 +66,25 @@ var operationPerms = map[string]requirement{
 	"users-get":                     perm(authz.AdminUsersManage),
 	"users-update":                  perm(authz.AdminUsersManage),
 	"users-delete":                  perm(authz.AdminUsersManage),
-	"users-update-password":         perm(authz.AdminUsersManage),
+	"users-update-password":         sessionOnly(perm(authz.AdminUsersManage)),
 	"users-assign-role":             perm(authz.AdminUsersManage),
 	"users-update-request-settings": perm(authz.AdminUsersManage),
 	"invites-list":                  perm(authz.AdminUsersManage),
 	"invites-create":                perm(authz.AdminUsersManage),
 	"invites-delete":                perm(authz.AdminUsersManage),
 	"roles-list":                    perm(authz.AdminUsersManage),
+
+	// ----- api_tokens.manage.own (session only, see header) -----
+	"api-tokens-list":       sessionOnly(perm(authz.APITokensManageOwn)),
+	"api-tokens-create":     sessionOnly(perm(authz.APITokensManageOwn)),
+	"api-tokens-rename":     sessionOnly(perm(authz.APITokensManageOwn)),
+	"api-tokens-revoke":     sessionOnly(perm(authz.APITokensManageOwn)),
+	"api-tokens-revoke-all": sessionOnly(perm(authz.APITokensManageOwn)),
+
+	// ----- api_tokens.manage.any (session only, see header) -----
+	"users-tokens-list":       sessionOnly(perm(authz.APITokensManageAny)),
+	"users-tokens-revoke":     sessionOnly(perm(authz.APITokensManageAny)),
+	"users-tokens-revoke-all": sessionOnly(perm(authz.APITokensManageAny)),
 
 	// ----- library.read (shared library state, not private) -----
 	"libraries-list":       perm(authz.LibraryRead),

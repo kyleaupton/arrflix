@@ -289,7 +289,7 @@ func TestManualSeriesGrab_LinksAndAdvancesWant(t *testing.T) {
 			return []indexer.SearchResult{seriesCannedResult()}, nil
 		},
 	}
-	svc := service.NewDownloadCandidatesService(r, log, source, media, service.NewRoutingService(r))
+	svc := service.NewDownloadCandidatesService(r, log, source, media, service.NewRoutingService(r, service.NewActivityService(r)))
 
 	season, episode := 3, 5
 	if _, err := svc.SearchSeriesDownloadCandidates(ctx, 1399, &season, &episode); err != nil {

@@ -7,18 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/parsing"
 )
 
 // withoutSnapshot lists the kinds that have no snapshot function, and so no
 // example in Snapshots, with why.
 var withoutSnapshot = map[Kind]string{
-	KindSizeDefaults:   "no writer",
-	KindQualityProfile: "not yet recorded",
-	KindCustomFormat:   "not yet recorded",
-	KindTierBindings:   "not yet recorded",
-	KindRoutingRule:    "not yet recorded",
-	KindNameTemplate:   "not yet recorded",
+	KindSizeDefaults: "no writer",
 }
 
 func TestSnapshots_OneExamplePerWritableKind(t *testing.T) {
@@ -116,5 +113,53 @@ func TestSnapshotSetting_IntNormalized(t *testing.T) {
 	t.Parallel()
 	if !reflect.DeepEqual(SnapshotSetting("requests.max_per_user", 5), SnapshotSetting("requests.max_per_user", float64(5))) {
 		t.Error("an int setting snapshots differently from Go and from JSON")
+	}
+}
+
+func TestSnapshotQualityProfile_OrderOnlyWhereItRanks(t *testing.T) {
+	t.Parallel()
+	bluray := parsing.BinKey{Source: parsing.SourceBluRay, Resolution: parsing.Res1080p}
+	webdl := parsing.BinKey{Source: parsing.SourceWEBDL, Resolution: parsing.Res1080p}
+	idxA, idxB := uuid.MustParse("00000000-0000-4000-8000-00000000000a"), uuid.MustParse("00000000-0000-4000-8000-00000000000b")
+	cfA, cfB := uuid.MustParse("00000000-0000-4000-8000-0000000000ca"), uuid.MustParse("00000000-0000-4000-8000-0000000000cb")
+	profile := func(bins []parsing.BinKey, indexers []uuid.UUID, sizes []model.QualityBinSize) model.QualityProfile {
+		return model.QualityProfile{Name: "HD", Domain: "movie", Bins: bins, Cutoff: bluray, Indexers: indexers, SizeOverrides: sizes}
+	}
+	sizeA := model.QualityBinSize{Bin: bluray, Min: 1}
+	sizeB := model.QualityBinSize{Bin: webdl, Min: 2}
+
+	a := SnapshotQualityProfile(profile([]parsing.BinKey{bluray, webdl}, []uuid.UUID{idxA, idxB}, []model.QualityBinSize{sizeA, sizeB}),
+		[]model.ProfileFormat{{CustomFormatID: cfA, Weight: 1}, {CustomFormatID: cfB, Weight: 2}})
+	b := SnapshotQualityProfile(profile([]parsing.BinKey{bluray, webdl}, []uuid.UUID{idxB, idxA}, []model.QualityBinSize{sizeB, sizeA}),
+		[]model.ProfileFormat{{CustomFormatID: cfB, Weight: 2}, {CustomFormatID: cfA, Weight: 1}})
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("indexer, size override or format order changes the snapshot:\n%v\n%v", a, b)
+	}
+
+	reordered := SnapshotQualityProfile(profile([]parsing.BinKey{webdl, bluray}, []uuid.UUID{idxA, idxB}, []model.QualityBinSize{sizeA, sizeB}),
+		[]model.ProfileFormat{{CustomFormatID: cfA, Weight: 1}, {CustomFormatID: cfB, Weight: 2}})
+	if reflect.DeepEqual(a, reordered) {
+		t.Error("a bins reorder doesn't change the snapshot")
+	}
+}
+
+func TestSnapshotTierBindings_EmptyGridIsNotNil(t *testing.T) {
+	t.Parallel()
+	if got := SnapshotTierBindings(nil); got == nil || len(got) != 0 {
+		t.Errorf("empty grid = %#v, want an empty snapshot", got)
+	}
+}
+
+func TestSnapshotRoutingRule_PositionLeftOut(t *testing.T) {
+	t.Parallel()
+	rule := model.RoutingRule{Name: "r", Conditions: json.RawMessage(`{"op":"=="}`), Position: 1}
+	moved := rule
+	moved.Position = 7
+	a, b := SnapshotRoutingRule(rule), SnapshotRoutingRule(moved)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("position changes the snapshot:\n%v\n%v", a, b)
+	}
+	if _, ok := a["position"]; ok {
+		t.Error("snapshot holds position")
 	}
 }

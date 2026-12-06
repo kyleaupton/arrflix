@@ -68,8 +68,9 @@ func (r Retention) String() string {
 
 // Subject types. Every subject an event names uses one of these.
 const (
-	SubjectUser    model.ActivitySubjectType = "user"
-	SubjectSession model.ActivitySubjectType = "session"
+	SubjectUser     model.ActivitySubjectType = "user"
+	SubjectSession  model.ActivitySubjectType = "session"
+	SubjectAPIToken model.ActivitySubjectType = "api_token"
 )
 
 // Configuration subject types, one per configuration entity. Each is the same

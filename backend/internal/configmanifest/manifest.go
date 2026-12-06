@@ -118,6 +118,7 @@ var NotConfig = map[string]NotConfigReason{
 	"user_role":               ReasonPeople,
 	"user_invite":             ReasonPeople,
 	"user_session":            ReasonPeople,
+	"api_token":               ReasonPeople,
 	"user_identity":           ReasonPeople,
 	"notification_preference": ReasonPeople,
 	"push_subscription":       ReasonPeople,

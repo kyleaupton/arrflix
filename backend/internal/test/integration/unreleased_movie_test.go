@@ -93,7 +93,7 @@ func requestUnreleased(t *testing.T, details tmdb.MovieDetails) (*testapp.App, *
 	tmdbSrv.OnMovieDetails(unreleasedTmdbID, details)
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	admin := adminUser(t, app, ctx)

@@ -10,6 +10,7 @@ import (
 
 	tmdb "github.com/cyruzin/golang-tmdb"
 
+	"github.com/kyleaupton/arrflix/internal/authz"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
@@ -37,7 +38,7 @@ func roleSet(names ...string) map[string]bool {
 }
 
 // TestAuthzGate_CoarseRoleMatrix drives the fail-closed middleware across every
-// role at one representative operation per operator permission. Roles that hold
+// catalog role and two narrower key sets at one representative operation per operator permission. Roles that hold
 // the permission clear the gate (any status other than 403 — the request may
 // then 404/422 for lack of a real target, which still proves authorization
 // passed); roles that lack it are denied 403 before the handler runs.
@@ -47,14 +48,18 @@ func TestAuthzGate_CoarseRoleMatrix(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	_, viewer := app.UserToken(t, ctx, "viewer1", "viewer")
+	// Two key sets narrower than any catalog role sit alongside the roles, so
+	// the gate is shown keying on permissions: browse holds only library.read,
+	// operator holds everything except admin.users.manage.
+	operatorKeys := slices.DeleteFunc(authz.AllKeys(), func(k string) bool { return k == authz.AdminUsersManage })
+	_, browse := app.KeysToken(t, ctx, "browse1", authz.LibraryRead)
 	_, requester := app.UserToken(t, ctx, "requester1", "requester")
-	_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+	_, operator := app.KeysToken(t, ctx, "operator1", operatorKeys...)
 
 	roles := []struct{ name, token string }{
-		{"viewer", viewer},
+		{"browse", browse},
 		{"requester", requester},
-		{"co_admin", coAdmin},
+		{"operator", operator},
 		{"admin", app.Token},
 	}
 
@@ -66,15 +71,15 @@ func TestAuthzGate_CoarseRoleMatrix(t *testing.T) {
 		body   any
 		pass   map[string]bool // roles that clear the gate
 	}{
-		{"library.read", http.MethodGet, "/api/v1/libraries", nil, roleSet("viewer", "requester", "co_admin", "admin")},
-		{"jobs.read", http.MethodGet, "/api/v1/download-jobs", nil, roleSet("co_admin", "admin")},
-		{"admin.settings.read", http.MethodGet, "/api/v1/settings", nil, roleSet("co_admin", "admin")},
+		{"library.read", http.MethodGet, "/api/v1/libraries", nil, roleSet("browse", "requester", "operator", "admin")},
+		{"jobs.read", http.MethodGet, "/api/v1/download-jobs", nil, roleSet("operator", "admin")},
+		{"admin.settings.read", http.MethodGet, "/api/v1/settings", nil, roleSet("operator", "admin")},
 		{"admin.users.manage", http.MethodGet, "/api/v1/users", nil, roleSet("admin")},
-		{"admin.indexers.manage", http.MethodGet, "/api/v1/indexers/configured", nil, roleSet("co_admin", "admin")},
-		{"admin.downloaders.manage", http.MethodGet, "/api/v1/downloaders", nil, roleSet("co_admin", "admin")},
-		{"library.write", http.MethodPost, "/api/v1/libraries", map[string]any{}, roleSet("co_admin", "admin")},
-		{"jobs.manage", http.MethodPost, "/api/v1/tracking/" + nilUUID + "/retry", nil, roleSet("co_admin", "admin")},
-		{"admin.settings.write", http.MethodPatch, "/api/v1/settings", map[string]any{}, roleSet("co_admin", "admin")},
+		{"admin.indexers.manage", http.MethodGet, "/api/v1/indexers/configured", nil, roleSet("operator", "admin")},
+		{"admin.downloaders.manage", http.MethodGet, "/api/v1/downloaders", nil, roleSet("operator", "admin")},
+		{"library.write", http.MethodPost, "/api/v1/libraries", map[string]any{}, roleSet("operator", "admin")},
+		{"jobs.manage", http.MethodPost, "/api/v1/tracking/" + nilUUID + "/retry", nil, roleSet("operator", "admin")},
+		{"admin.settings.write", http.MethodPatch, "/api/v1/settings", map[string]any{}, roleSet("operator", "admin")},
 	}
 
 	for _, c := range cases {
@@ -100,12 +105,12 @@ func TestAuthzGate_CoarseReadsSucceed(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	_, viewer := app.UserToken(t, ctx, "viewer1", "viewer")
+	_, browse := app.KeysToken(t, ctx, "browse1", authz.LibraryRead)
 
-	// viewer holds only library.read: 200 on libraries, 403 on the operator read.
+	// browse holds only library.read: 200 on libraries, 403 on the operator read.
 	var libs []model.Library
-	app.GETAs(t, viewer, "/api/v1/libraries", &libs, http.StatusOK)
-	app.GETAs(t, viewer, "/api/v1/users", nil, http.StatusForbidden)
+	app.GETAs(t, browse, "/api/v1/libraries", &libs, http.StatusOK)
+	app.GETAs(t, browse, "/api/v1/users", nil, http.StatusForbidden)
 
 	// admin holds everything.
 	var users []model.User
@@ -189,7 +194,7 @@ func TestAuthzFine_TrackingCancelOwnAny(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	// Admin auto-approves (via its role grants) so its request spawns a real

@@ -15,7 +15,7 @@ import { renderWithApp } from '@/test/render'
 import { role, user } from '@/test/fixtures'
 import Users from './Users.vue'
 
-// The role catalog still holds the hidden roles; the pickers must not offer them.
+// A catalog holding roles beyond the assignable two; the pickers must not offer them.
 const catalog = [role('admin'), role('co_admin'), role('requester'), role('viewer')]
 
 async function pickerOptions(dialog: HTMLElement): Promise<string[]> {

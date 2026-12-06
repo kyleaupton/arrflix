@@ -28,7 +28,7 @@ func lifecycleApp(t *testing.T) (*testapp.App, context.Context) {
 	})
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	return app, ctx
@@ -46,13 +46,13 @@ func createMovieRequest(t *testing.T, app *testapp.App, token string) model.Requ
 }
 
 // TestRequestLifecycle_AutoApprove proves auto-approve is now permission-driven:
-// admin/co_admin (holding requests.auto_approve:movie:hd) spawn immediately with
+// admins (holding requests.auto_approve:movie:hd) spawn immediately with
 // decision_auto=true; a requester (lacking it) lands pending with no tracking.
 func TestRequestLifecycle_AutoApprove(t *testing.T) {
 	t.Parallel()
 	app, ctx := lifecycleApp(t)
 
-	_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+	_, admin2 := app.UserToken(t, ctx, "admin2", "admin")
 	_, requester := app.UserToken(t, ctx, "requester1", "requester")
 
 	// Admin auto-spawns, stamped auto.
@@ -67,10 +67,10 @@ func TestRequestLifecycle_AutoApprove(t *testing.T) {
 		t.Errorf("admin request decisionAuto = %v, want true", adminReq.DecisionAuto)
 	}
 
-	// co_admin also auto-spawns (joins the admin's tracking via dedup).
-	coReq := createMovieRequest(t, app, coAdmin)
-	if coReq.Status != string(model.RequestSpawned) {
-		t.Errorf("co_admin request status = %q, want spawned", coReq.Status)
+	// A second admin also auto-spawns (joins the first admin's tracking via dedup).
+	admin2Req := createMovieRequest(t, app, admin2)
+	if admin2Req.Status != string(model.RequestSpawned) {
+		t.Errorf("second admin request status = %q, want spawned", admin2Req.Status)
 	}
 
 	// requester lands pending — no auto_approve grant.
@@ -86,7 +86,7 @@ func TestRequestLifecycle_AutoApprove(t *testing.T) {
 	}
 
 	// The requester's pending request spawned nothing: still exactly one tracking
-	// (the admin+co_admin dedup), and its single want lives.
+	// (the two admins' dedup), and its single want lives.
 	var trackings []model.Tracking
 	app.GET(t, "/api/v1/tracking", &trackings, http.StatusOK)
 	if len(trackings) != 1 {
@@ -301,9 +301,9 @@ func TestRequestLifecycle_CancelSpawnedMultiRequester(t *testing.T) {
 	t.Parallel()
 	app, ctx := lifecycleApp(t)
 
-	_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+	_, admin2 := app.UserToken(t, ctx, "admin2", "admin")
 
-	// Admin and co_admin both auto-spawn the same movie → one shared tracking,
+	// Two admins both auto-spawn the same movie → one shared tracking,
 	// two requesters.
 	adminReq := createMovieRequest(t, app, app.Token)
 	if adminReq.SpawnedTrackingID == nil {
@@ -311,14 +311,14 @@ func TestRequestLifecycle_CancelSpawnedMultiRequester(t *testing.T) {
 	}
 	trackingID := adminReq.SpawnedTrackingID.String()
 
-	coReq := createMovieRequest(t, app, coAdmin)
-	if coReq.SpawnedTrackingID == nil || coReq.SpawnedTrackingID.String() != trackingID {
-		t.Fatalf("co_admin request did not join the shared tracking (got %v)", coReq.SpawnedTrackingID)
+	admin2Req := createMovieRequest(t, app, admin2)
+	if admin2Req.SpawnedTrackingID == nil || admin2Req.SpawnedTrackingID.String() != trackingID {
+		t.Fatalf("second admin request did not join the shared tracking (got %v)", admin2Req.SpawnedTrackingID)
 	}
 
-	// First withdrawal (co_admin, not the last requester): tracking stays active,
+	// First withdrawal (second admin, not the last requester): tracking stays active,
 	// want untouched.
-	app.POSTAs(t, coAdmin, "/api/v1/requests/"+coReq.ID.String()+"/cancel", nil, nil, http.StatusOK)
+	app.POSTAs(t, admin2, "/api/v1/requests/"+admin2Req.ID.String()+"/cancel", nil, nil, http.StatusOK)
 
 	var tracking model.Tracking
 	app.GET(t, "/api/v1/tracking/"+trackingID, &tracking, http.StatusOK)

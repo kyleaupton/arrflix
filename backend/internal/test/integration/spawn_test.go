@@ -50,7 +50,7 @@ func TestSpawn_HappyPathAndDedup(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 
@@ -131,10 +131,10 @@ func TestSpawn_HappyPathAndDedup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create second user: %v", err)
 	}
-	// The second user must auto-approve to spawn-and-join; 'co_admin' holds both
+	// The second user must auto-approve to spawn-and-join; 'admin' holds both
 	// requests.create:movie:hd and requests.auto_approve:movie:hd.
-	if err := app.Services.Users.AssignRole(ctx, second.ID, "co_admin"); err != nil {
-		t.Fatalf("assign second co_admin role: %v", err)
+	if err := app.Services.Users.AssignRole(ctx, second.ID, "admin"); err != nil {
+		t.Fatalf("assign second admin role: %v", err)
 	}
 
 	req2, err := app.Services.Requests.Create(ctx, service.CreateRequestInput{
@@ -191,7 +191,7 @@ func TestSpawn_MovieBornWithMetadata(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	admin := adminUser(t, app, ctx)
@@ -264,7 +264,7 @@ func TestSpawn_Series(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	admin := adminUser(t, app, ctx)
@@ -375,7 +375,7 @@ func TestSpawn_NotAutoApproved(t *testing.T) {
 	app := testapp.New(t, pool, testapp.WithTMDB(tmdbClient))
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 

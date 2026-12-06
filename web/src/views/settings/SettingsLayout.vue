@@ -27,8 +27,8 @@ const { count: unmatchedCount } = useInboxCount()
 // Sidebar groups mirror the V1 information architecture
 // (specs/patterns/navigation). Items without a `to` are planned areas rendered
 // as disabled placeholders so the full shape is previewable before they exist.
-// Users needs admin.users.manage, which a co_admin (who holds admin.settings.read
-// and so reaches this layout) lacks — hide the tab from them.
+// Users needs admin.users.manage, which admin.settings.read (what reaches this
+// layout) doesn't imply — hide the tab from anyone without it.
 const groups = computed<NavGroup[]>(() => [
   { items: [{ label: 'General', to: '/settings/general', icon: SlidersHorizontal }] },
   {

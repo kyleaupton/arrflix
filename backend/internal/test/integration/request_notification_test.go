@@ -56,7 +56,7 @@ func decodeRequestPayload(t *testing.T, row model.NotificationOutbox) requestNot
 
 // REQ-APPROVE-001 — A request needing review must reach someone able to decide
 // it without them having to check. Creating a pending request enqueues
-// request.pending to every user who may decide it (admin and co_admin under the
+// request.pending to every user who may decide it (every admin under the
 // seeded roles), and to no requester — neither the one who asked nor another.
 // An auto-approved request enqueues none.
 func TestReqApprove001_PendingRequestNotifiesDeciders(t *testing.T) {
@@ -64,7 +64,7 @@ func TestReqApprove001_PendingRequestNotifiesDeciders(t *testing.T) {
 	app, ctx := lifecycleApp(t)
 
 	admin := adminUser(t, app, ctx)
-	coAdmin, _ := app.UserToken(t, ctx, "coadmin1", "co_admin")
+	admin2, _ := app.UserToken(t, ctx, "admin2", "admin")
 	reqA, reqAToken := app.UserToken(t, ctx, "req_a", "requester")
 	reqB, _ := app.UserToken(t, ctx, "req_b", "requester")
 
@@ -86,7 +86,7 @@ func TestReqApprove001_PendingRequestNotifiesDeciders(t *testing.T) {
 	}
 
 	rows := outboxFor(t, ctx, app, notifications.EventRequestPending)
-	for _, decider := range []model.User{admin, coAdmin} {
+	for _, decider := range []model.User{admin, admin2} {
 		got := rows[decider.ID]
 		if len(got) == 0 {
 			t.Fatalf("%s got no request.pending", decider.Username)
@@ -118,7 +118,7 @@ func TestReqApprove001_PendingRequestNotifiesDeciders(t *testing.T) {
 		}
 	}
 	if len(rows) != 2 {
-		t.Errorf("request.pending recipients = %d, want exactly admin and co_admin", len(rows))
+		t.Errorf("request.pending recipients = %d, want exactly the two admins", len(rows))
 	}
 }
 
