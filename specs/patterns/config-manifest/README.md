@@ -8,7 +8,7 @@ status: v1
 
 Configuration is the set of entities a person sets up to make Arrflix behave the way they want, as opposed to the state Arrflix accumulates by running. The manifest is the one place that says which entities those are, which of their fields are secret, which are tied to one environment, and how they refer to each other. Every feature that treats "the configuration" as a whole reads it from here instead of keeping its own list.
 
-> **Beyond what's built:** all of it. No code distinguishes configuration from state; each settings area is its own handler, service and table. V1 builds only the classification and secret fields, with a coverage test (`REQ-ACT-004`), for [activity](../audit/README.md)'s configuration-change events. Export, import, versions and the MCP read are unbuilt design.
+> **Beyond what's built:** the classification and secret fields are built in `backend/internal/configmanifest`, with a coverage test (`REQ-ACT-004`) and snapshot redaction, for [activity](../audit/README.md)'s configuration-change events. Environment fields, dependencies, natural keys, export, import, versions and the MCP read are unbuilt design.
 
 ## TL;DR
 
@@ -33,7 +33,7 @@ Configuration is the set of entities a person sets up to make Arrflix behave the
 ## What the manifest declares per entity
 
 - **Identity across instances.** References are written by a stable natural key (a library's name, a profile's name) when exported, never by UUID, so an import can resolve them on another instance.
-- **Secret fields.** Never exported, never in an event snapshot, write-only on the wire. Today: `downloader.password`, `email_provider.password`, `vapid_config.private_key`, and the `app_setting` keys marked `Sensitive` in `backend/internal/service/settings_schema.go` (`tmdb.api_key`). That schema is already a manifest for settings in miniature: a declared list of keys with types, defaults and a secret flag.
+- **Secret fields.** Never exported, never in an event snapshot, write-only on the wire. Today: `downloader.password`, `email_provider.password`, `vapid_config.private_key`, and the `app_setting` keys marked `Sensitive` in `backend/internal/configmanifest/settings.go` (`tmdb.api_key`). That schema is already a manifest for settings in miniature: a declared list of keys with types, defaults and a secret flag.
 - **Environment fields.** Exported, but flagged as likely to need remapping on import: URLs, hosts, root paths, path-mapping bases.
 - **Dependencies.** What must exist before this entity can be imported (a routing rule needs its library, downloader and name template).
 

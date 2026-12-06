@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/kyleaupton/arrflix/internal/config"
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/repo"
 )
@@ -39,19 +40,19 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 	out := make(map[string]any, len(rows))
 	for _, it := range rows {
 		switch it.Type {
-		case string(SettingText):
+		case string(configmanifest.SettingText):
 			var v string
 			_ = json.Unmarshal(it.ValueJSON, &v)
 			out[it.Key] = v
-		case string(SettingBool):
+		case string(configmanifest.SettingBool):
 			var v bool
 			_ = json.Unmarshal(it.ValueJSON, &v)
 			out[it.Key] = v
-		case string(SettingInt):
+		case string(configmanifest.SettingInt):
 			var v int64
 			_ = json.Unmarshal(it.ValueJSON, &v)
 			out[it.Key] = v
-		case string(SettingJSON):
+		case string(configmanifest.SettingJSON):
 			var v any
 			_ = json.Unmarshal(it.ValueJSON, &v)
 			out[it.Key] = v
@@ -61,7 +62,7 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 			out[it.Key] = v
 		}
 	}
-	for k, spec := range Registry {
+	for k, spec := range configmanifest.Registry {
 		if _, ok := out[k]; !ok {
 			out[k] = spec.Default
 		}
@@ -73,7 +74,7 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 	// Mask sensitive values in the returned map
 	masked := make(map[string]any, len(out))
 	for k, v := range out {
-		if spec, ok := Registry[k]; ok && spec.Sensitive {
+		if spec, ok := configmanifest.Registry[k]; ok && spec.Sensitive {
 			if str, ok := v.(string); ok && str != "" {
 				masked[k] = "********"
 			} else {
@@ -89,7 +90,7 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 // GetRaw returns the unmasked value for a single key (from DB or default).
 // Used internally for setup status checks and TMDB client init.
 func (s *SettingsService) GetRaw(ctx context.Context, key string) (any, error) {
-	spec, ok := Registry[key]
+	spec, ok := configmanifest.Registry[key]
 	if !ok {
 		return nil, apperrors.NotFoundf("unknown setting %q", key).
 			Op("SettingsService.GetRaw")
@@ -102,15 +103,15 @@ func (s *SettingsService) GetRaw(ctx context.Context, key string) (any, error) {
 	for _, it := range rows {
 		if it.Key == key {
 			switch it.Type {
-			case string(SettingText):
+			case string(configmanifest.SettingText):
 				var v string
 				_ = json.Unmarshal(it.ValueJSON, &v)
 				return v, nil
-			case string(SettingBool):
+			case string(configmanifest.SettingBool):
 				var v bool
 				_ = json.Unmarshal(it.ValueJSON, &v)
 				return v, nil
-			case string(SettingInt):
+			case string(configmanifest.SettingInt):
 				var v int64
 				_ = json.Unmarshal(it.ValueJSON, &v)
 				return v, nil
@@ -147,7 +148,7 @@ func (s *SettingsService) GetUserRegion(ctx context.Context) string {
 }
 
 func (s *SettingsService) Set(ctx context.Context, key string, val any) error {
-	spec, ok := Registry[key]
+	spec, ok := configmanifest.Registry[key]
 	if !ok {
 		return apperrors.NotFoundf("unknown setting %q", key).
 			Op("SettingsService.Set")
@@ -158,19 +159,19 @@ func (s *SettingsService) Set(ctx context.Context, key string, val any) error {
 		err error
 	)
 	switch spec.Type {
-	case SettingText:
+	case configmanifest.SettingText:
 		if _, ok := val.(string); !ok {
 			return apperrors.Validation("invalid setting",
 				apperrors.Field("body.value", "must be text"),
 			).Op("SettingsService.Set")
 		}
-	case SettingBool:
+	case configmanifest.SettingBool:
 		if _, ok := val.(bool); !ok {
 			return apperrors.Validation("invalid setting",
 				apperrors.Field("body.value", "must be boolean"),
 			).Op("SettingsService.Set")
 		}
-	case SettingInt:
+	case configmanifest.SettingInt:
 		switch t := val.(type) {
 		case float64:
 			val = int64(t)
@@ -182,7 +183,7 @@ func (s *SettingsService) Set(ctx context.Context, key string, val any) error {
 				apperrors.Field("body.value", "must be integer"),
 			).Op("SettingsService.Set")
 		}
-	case SettingJSON:
+	case configmanifest.SettingJSON:
 		// any
 	}
 	// Value-level validation for specific settings
