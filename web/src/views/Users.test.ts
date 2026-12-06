@@ -8,6 +8,7 @@ import {
   handleRolesList,
   handleUsersList,
   handleUsersUpdate,
+  handleUsersTokensRevokeAll,
   handleUsersUpdateRequestSettings,
 } from '@/client/msw.gen'
 import { server } from '@/test/server'
@@ -248,4 +249,39 @@ test('the users list colours admin and requester role badges distinctly', async 
   expect(requester.className).not.toEqual(admin.className)
   // A role outside the catalog falls back to the requester colour.
   expect(unknown.className).toEqual(requester.className)
+})
+
+test('REQ-TOKEN-007: "Revoke all tokens" confirms, then revokes that user\'s tokens', async () => {
+  const member = user({ id: '30000000-0000-0000-0000-000000000007', username: 'alex' })
+  const revokedFor: string[] = []
+  server.use(
+    handleUsersList({ body: [member] }),
+    handleInvitesList({ body: [] }),
+    handleUsersTokensRevokeAll(({ params }) => {
+      revokedFor.push(params.id)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  renderWithApp(Users, {
+    viewer: { sub: '00000000-0000-0000-0000-000000000002', permissions: ['api_tokens.manage.any'] },
+  })
+  ;(await screen.findByRole('button', { name: /open menu/i })).focus()
+  await userEvent.keyboard('{Enter}')
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Revoke all tokens' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText("Revoke all of alex's access tokens?")).toBeInTheDocument()
+  expect(revokedFor).toEqual([])
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke all' }))
+
+  await waitFor(() => expect(revokedFor).toEqual([member.id]))
+})
+
+test('REQ-TOKEN-007: the users menu offers no token revocation without api_tokens.manage.any', async () => {
+  server.use(handleUsersList({ body: [user()] }), handleInvitesList({ body: [] }))
+  renderWithApp(Users)
+  ;(await screen.findByRole('button', { name: /open menu/i })).focus()
+  await userEvent.keyboard('{Enter}')
+  await screen.findByRole('menuitem', { name: /edit/i })
+  expect(screen.queryByRole('menuitem', { name: 'Revoke all tokens' })).toBeNull()
 })
