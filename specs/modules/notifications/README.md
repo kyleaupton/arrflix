@@ -4,7 +4,7 @@ status: v1
 
 # Notifications — typed events, templated delivery, per-user routing
 
-> **Beyond what's built:** the `admin` audience and its [reverse resolver](#admin-recipient-resolution), the [resolution lifecycle](#resolvable-notifications-resolution-lifecycle) beyond `request.pending`, [dedup coalescing](#dedup-and-coalescing), event-level preference overrides, the admin bundles, and every event except `want.available` (user) and `invite.created` (transactional email) describe unbuilt design. Password-reset and 2FA producers don't exist. V1's slice is the `want.available` notification in [Happy path](../../V1.md#request-a-movie-get-it-be-told--happy-path).
+> **Beyond what's built:** the built events are `want.available`, `episode.available` and `season.available` (user), `request.approved` and `request.denied` (user), `request.pending` (admin, in `admin_alerts`), and `invite.created` (transactional email). The general [reverse resolver](#admin-recipient-resolution) and event→key map, the [resolution lifecycle](#resolvable-notifications-resolution-lifecycle) beyond `request.pending`, [dedup coalescing](#dedup-and-coalescing), event-level preference overrides, `admin_summaries`, and every other event describe unbuilt design. Password-reset and 2FA producers don't exist.
 
 This doc defines how Arrflix produces, routes, and delivers notifications across multiple channels (push, in-app, email, and a future-extensible set). It captures the three-audience model that distinguishes user-facing from admin-facing from system-bypass events, the typed-event API that doubles as the event registry, the per-event-type × per-channel template system, the shared outbox-and-retry delivery substrate, and the bundled preference model. It does **not** pin column types, API shapes, or specific UI layouts — those are implementation.
 
@@ -49,7 +49,7 @@ The built `system` path is **transactional email**: `NotificationService.Enqueue
 
 ### Admin recipient resolution
 
-RBAC gates on a **fine-grained keyspace** — 33 enumerated concrete keys, with no blanket "is-admin" bit (`internal/authz`, migration `0022`). Two things follow for `admin` events. **Unbuilt:** no `admin` event, and no reverse resolver, exists yet.
+RBAC gates on a **fine-grained keyspace** — 33 enumerated concrete keys, with no blanket "is-admin" bit (`internal/authz`, migration `0022`). Two things follow for `admin` events. **Partly built:** the one `admin` event, `request.pending`, resolves its recipients itself: every active user who may approve or deny a request of that media type (`NotificationService.mayDecide`), never the requester. The general reverse resolver and the event→key map below are unbuilt.
 
 **Each `admin` event declares a recipient permission key** — declared on the event type, next to `audience` and the default bundle. Its recipients are everyone holding that key. Routing by role name (`admin` / `co_admin`) is deliberately *not* used: the RBAC model gates on capability, not role identity, and notification fan-out is no exception.
 
@@ -182,7 +182,7 @@ A user's preference set is two layers:
 | `admin_alerts`          | admin    | `connectivity.failed`, `hygiene.error_finding`, `metadata.renumber`           |
 | `admin_summaries`       | admin    | `hygiene.digest_weekly`, `acquisition.search_failure_summary`                 |
 
-Only `want.available` exists today (in `my_requests`). The bundle catalog in code (`notifications.bundles`) populates the two user bundles; the admin bundle names are declared constants only.
+`my_requests` carries `want.available`, `episode.available`, `season.available`, `request.approved` and `request.denied`; `admin_alerts` carries `request.pending`. The bundle catalog in code (`notifications.bundles`) defines those and `library_activity`; `admin_summaries` is a declared name only.
 
 `notification_preference` holds one row per `(user_id, bundle)` with three nullable flags:
 
@@ -359,13 +359,13 @@ Referenced (owned elsewhere):
 
 The full spec is large — VAPID push, an MJML email pipeline, the preference matrix, the resolution lifecycle, SMTP with drain UX. The build proves the **spine** first, then layers channels and the admin path onto it.
 
-**Spine (built).** `user` audience; the [outbox](#the-outbox) with its status lifecycle, the retry worker and the stale-claim reaper; [typed events](#the-typed-event-api) with startup template verification; bundle-level [preferences](#preferences-and-bundles) for `my_requests` + `library_activity`; the bell-icon UI (inbox query, unread count, mark-read). The import worker's producer announces an available want to each requester of its tracking: a movie as `want.available`; a series episode that aired after the requester asked for the series as `episode.available` at once; any other episode joins that requester's pending group for its season (`notification_episode_pending`), which the notification worker sends as one `season.available` (or `episode.available` for a group of one) once 15 minutes pass with no further episode joining it. **Unbuilt:** `request.decision_made`.
+**Spine (built).** `user` audience; the [outbox](#the-outbox) with its status lifecycle, the retry worker and the stale-claim reaper; [typed events](#the-typed-event-api) with startup template verification; bundle-level [preferences](#preferences-and-bundles) for `my_requests` + `library_activity`; the bell-icon UI (inbox query, unread count, mark-read). The import worker's producer announces an available want to each requester of its tracking whose scope includes it: a movie as `want.available`; a series episode that aired after the requester asked for the series as `episode.available` at once; any other episode joins that requester's pending group for its season (`notification_episode_pending`), which the notification worker sends as one `season.available` (or `episode.available` for a group of one) once 15 minutes pass with no further episode joining it. A decided request notifies its requester as `request.approved` or `request.denied`.
 
 **Push (built).** `push_subscription` bound to sessions, the VAPID Web Push adapter, per-device fan-out, dead-endpoint pruning on 410/404.
 
 **Email (built).** The `email_provider` SMTP adapter, `IsConfigured()` gating, `awaiting_config` parking with the 7-day automatic drain, the MJML→HTML generation step, and transactional literal-recipient email. `invite.created` is the first transactional producer. **Unbuilt:** `auth.password_reset` and `auth.2fa_code`, whose auth flows don't exist.
 
-**Admin audience (unbuilt).** The [reverse resolver](#admin-recipient-resolution) and the event→key map; the admin bundles plus eligibility gating in the prefs UI; first admin producers `request.pending_review` and `connectivity.failed` / `.recovered`. This slice introduces the [resolution lifecycle](#resolvable-notifications-resolution-lifecycle) — connectivity is the first resolvable event. The reverse resolver builds directly on `internal/authz`.
+**Admin audience (partly built).** Built: `request.pending` to everyone who may decide the request, in `admin_alerts`, with the [resolution lifecycle](#resolvable-notifications-resolution-lifecycle) clearing it from every reviewer's bell once the request is decided. The preferences API returns `admin_alerts` only to users who may review requests. Unbuilt: the general [reverse resolver](#admin-recipient-resolution) and the event→key map, which build directly on `internal/authz`; `admin_summaries`; and the `connectivity.failed` / `.recovered` producers, the first resolvable events beyond `request.pending`.
 
 ## Open questions
 

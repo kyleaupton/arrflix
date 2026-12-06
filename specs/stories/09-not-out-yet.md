@@ -18,11 +18,9 @@ The distinction this story exists to draw:
 
 So the concept the product needs is not a release date. It is an **obtainable date**: the point at which asking is no longer futile. For a movie that's the home-release date; for an episode it's the air date.
 
-For episodes the system understands this: the [title-status](../modules/title-status/README.md) projection reports an episode whose air date is still ahead as *not out yet*. For movies it understands it in exactly one place — a line on the movie's status card, built from the theatrical and digital dates, which shows a genuinely good line:
+The [title-status](../modules/title-status/README.md) projection reports a title whose obtainable date is still ahead as *not out yet*: an episode through its air date, and a movie through its home-release date, which is stored on the movie by enrichment. The movie's status card states both dates:
 
 > In theaters 3 Jul · digital release 12 Sep
-
-That understanding is display-only, renders only while nobody has requested the title, and becomes **unreachable the moment the title is requested.**
 
 ## Cast
 
@@ -41,9 +39,7 @@ This part works today, and it sets the expectation everything after it must hono
 
 **User-visible (Vic):** the honest version — *"Requested · expected 12 Sep."* The film is on his list, waiting for a date, and no action is pending from anyone.
 
-**What actually happens today:** the moment he requests, the status becomes *"Searching for a release."* The good copy only renders for titles nobody has requested, so requesting the film replaces an accurate statement with a false one. Vic now watches a spinner for six weeks.
-
-**And behind it, worse:** because the film's persisted date is the *theatrical* one, it is already in the past. The want lands in an ordinary search tier and **the system polls indexers for it, day after day, for months**, for a release that cannot exist. Each pass records a "no eligible release" error against a film that isn't out.
+**Behind it:** the want is created dormant until the day before the home release, so no indexer is searched for a release that cannot exist yet. A want that was already searching takes one more pass before going dormant, and that pass still records a "no eligible release" error ([REQ-UNREL-005](#the-system-does-not-chase-what-cannot-exist)).
 
 ### Phase 3 — The date arrives (T+10 weeks)
 
