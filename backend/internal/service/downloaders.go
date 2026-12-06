@@ -179,8 +179,9 @@ func (s *DownloadersService) Update(ctx context.Context, id uuid.UUID, name, dow
 	return out, err
 }
 
-// Delete removes the downloader. Deleting one that doesn't exist succeeds and
-// records nothing.
+// Delete removes the downloader, clearing it from every routing rule that used
+// it; each of those rules records the change. Deleting one that doesn't exist
+// succeeds and records nothing.
 func (s *DownloadersService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.repo.InTx(ctx, func(r *repo.Repository) error {
 		before, err := r.GetDownloaderForUpdate(ctx, id)
@@ -190,7 +191,15 @@ func (s *DownloadersService) Delete(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		rules, err := r.ListRoutingRulesReferencingForUpdate(ctx, repo.RoutingRuleRefs{DownloaderID: &id})
+		if err != nil {
+			return err
+		}
 		if err := r.DeleteDownloader(ctx, id); err != nil {
+			return err
+		}
+		cause := activity.ConfigCause{Kind: activity.SubjectDownloader, ID: id.String()}
+		if err := recordRuleCascade(ctx, s.activity, r, rules, cause); err != nil {
 			return err
 		}
 		return s.recordChange(ctx, r, id, &before, nil, nil)

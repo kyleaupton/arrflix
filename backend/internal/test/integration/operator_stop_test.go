@@ -225,7 +225,7 @@ func TestOperatorStop_StopTrackingLetsDownloadingEpisodeFinish(t *testing.T) {
 		},
 	}
 	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
-	acq := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality,
+	acq := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 	if _, outcome, err := acq.ProcessWant(ctx, e1); err != nil {
 		t.Fatalf("ProcessWant: %v", err)

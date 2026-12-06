@@ -8,6 +8,28 @@ order by "position" asc;
 select * from routing_rule
 where id = $1;
 
+-- name: GetRoutingRuleForUpdate :one
+select * from routing_rule
+where id = $1
+for update;
+
+-- LockRoutingRules serializes writes that depend on the whole rule list
+-- (create appends at the end, reorder permutes every rule) until the
+-- surrounding transaction ends. Reads are not blocked.
+-- name: LockRoutingRules :exec
+lock table routing_rule in exclusive mode;
+
+-- ListRoutingRulesReferencingForUpdate returns every rule whose downloader,
+-- library or name template is the given one, locking each rule row. Unset
+-- arguments match nothing.
+-- name: ListRoutingRulesReferencingForUpdate :many
+select * from routing_rule
+where downloader_id = sqlc.narg(downloader_id)
+   or library_id = sqlc.narg(library_id)
+   or name_template_id = sqlc.narg(name_template_id)
+order by "position"
+for update;
+
 -- name: CreateRoutingRule :one
 insert into routing_rule (name, enabled, "position", conditions, downloader_id, library_id, name_template_id, save_to, "continue")
 values (

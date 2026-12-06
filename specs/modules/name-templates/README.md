@@ -32,7 +32,7 @@ A row encodes:
 - **`movie_dir_template`** (required when `type='movie'`) — the movie folder name. The import worker tolerates it empty and places the file at the library root.
 - **`series_show_template`** (required by convention when `type='series'`) — the show folder name.
 - **`series_season_template`** (required by convention when `type='series'`) — the season folder name.
-- **Default flag** — at most one default per type, enforced by a partial unique index. Saving a template as default clears the flag on the others of its type first (in the service, not in one transaction).
+- **Default flag** — each type always has exactly one default once it has one: routing falls back to it, so losing it would fail every grab of that type. The partial unique index allows at most one per type. Saving a template as the default demotes the type's previous default in the same transaction, before the promotion. Unsetting the default (or moving it to another type) is a Validation error, and deleting it is a Conflict: make another template the default first.
 - **Created / updated timestamps**.
 
 That is the full surface. No tags, no description, no per-quality variants, no library scoping.

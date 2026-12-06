@@ -101,6 +101,32 @@ func (q *Queries) GetRoutingRule(ctx context.Context, id pgtype.UUID) (RoutingRu
 	return i, err
 }
 
+const getRoutingRuleForUpdate = `-- name: GetRoutingRuleForUpdate :one
+select id, name, enabled, position, conditions, downloader_id, library_id, name_template_id, continue, created_at, updated_at, save_to from routing_rule
+where id = $1
+for update
+`
+
+func (q *Queries) GetRoutingRuleForUpdate(ctx context.Context, id pgtype.UUID) (RoutingRule, error) {
+	row := q.db.QueryRow(ctx, getRoutingRuleForUpdate, id)
+	var i RoutingRule
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Enabled,
+		&i.Position,
+		&i.Conditions,
+		&i.DownloaderID,
+		&i.LibraryID,
+		&i.NameTemplateID,
+		&i.Continue,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SaveTo,
+	)
+	return i, err
+}
+
 const listRoutingRules = `-- name: ListRoutingRules :many
 
 select id, name, enabled, position, conditions, downloader_id, library_id, name_template_id, continue, created_at, updated_at, save_to from routing_rule
@@ -139,6 +165,69 @@ func (q *Queries) ListRoutingRules(ctx context.Context) ([]RoutingRule, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listRoutingRulesReferencingForUpdate = `-- name: ListRoutingRulesReferencingForUpdate :many
+select id, name, enabled, position, conditions, downloader_id, library_id, name_template_id, continue, created_at, updated_at, save_to from routing_rule
+where downloader_id = $1
+   or library_id = $2
+   or name_template_id = $3
+order by "position"
+for update
+`
+
+type ListRoutingRulesReferencingForUpdateParams struct {
+	DownloaderID   pgtype.UUID `json:"downloader_id"`
+	LibraryID      pgtype.UUID `json:"library_id"`
+	NameTemplateID pgtype.UUID `json:"name_template_id"`
+}
+
+// ListRoutingRulesReferencingForUpdate returns every rule whose downloader,
+// library or name template is the given one, locking each rule row. Unset
+// arguments match nothing.
+func (q *Queries) ListRoutingRulesReferencingForUpdate(ctx context.Context, arg ListRoutingRulesReferencingForUpdateParams) ([]RoutingRule, error) {
+	rows, err := q.db.Query(ctx, listRoutingRulesReferencingForUpdate, arg.DownloaderID, arg.LibraryID, arg.NameTemplateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RoutingRule
+	for rows.Next() {
+		var i RoutingRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Enabled,
+			&i.Position,
+			&i.Conditions,
+			&i.DownloaderID,
+			&i.LibraryID,
+			&i.NameTemplateID,
+			&i.Continue,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SaveTo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRoutingRules = `-- name: LockRoutingRules :exec
+lock table routing_rule in exclusive mode
+`
+
+// LockRoutingRules serializes writes that depend on the whole rule list
+// (create appends at the end, reorder permutes every rule) until the
+// surrounding transaction ends. Reads are not blocked.
+func (q *Queries) LockRoutingRules(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockRoutingRules)
+	return err
 }
 
 const updateRoutingRule = `-- name: UpdateRoutingRule :one

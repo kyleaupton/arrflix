@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/model"
 )
 
@@ -79,6 +80,8 @@ var configNouns = map[model.ActivitySubjectType]string{
 	SubjectVAPIDConfig:   "VAPID config",
 	SubjectSizeDefaults:  "size defaults",
 	SubjectTierBindings:  "tier bindings",
+	SubjectRoutingRule:   "routing rule",
+	SubjectNameTemplate:  "name template",
 }
 
 func (c ConfigChange) Subjects() []model.ActivitySubject {
@@ -133,9 +136,81 @@ func init() {
 		{SubjectQualityProfile, []string{"created", "updated", "deleted"}},
 		{SubjectCustomFormat, []string{"created", "updated", "deleted"}},
 		{SubjectTierBindings, []string{"updated"}},
+		{SubjectRoutingRule, []string{"created", "updated", "deleted"}},
+		{SubjectNameTemplate, []string{"created", "updated", "deleted"}},
 	} {
 		for _, v := range k.verbs {
 			Registered = append(Registered, configExample(k.subject, v))
 		}
 	}
+}
+
+// KindRoutingRulesReordered is the kind of RoutingRulesReordered.
+const KindRoutingRulesReordered = "routing_rules.reordered"
+
+// RuleRef is one routing rule in an order, as RoutingRulesReordered records it.
+type RuleRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// RoutingRulesReordered records the routing rule list being put in a new
+// order. It is not a ConfigChange: no single rule is the entity, and a rule's
+// snapshot leaves its position out, so this event is the only record of
+// order. The primary subject is routing_rule/all; every rule whose place in
+// the order changed is related.
+type RoutingRulesReordered struct {
+	Before, After []RuleRef
+}
+
+// RoutingRulesReorderedData is the payload of a RoutingRulesReordered event.
+type RoutingRulesReorderedData struct {
+	Before []RuleRef `json:"before"`
+	After  []RuleRef `json:"after"`
+}
+
+func (RoutingRulesReordered) Kind() string { return KindRoutingRulesReordered }
+
+// Retention: a reorder is an action by a person, kept like any other
+// configuration change.
+func (RoutingRulesReordered) Retention() Retention { return RetentionForever }
+
+func (RoutingRulesReordered) Summary() string { return "Routing rules reordered" }
+
+func (e RoutingRulesReordered) Subjects() []model.ActivitySubject {
+	out := []model.ActivitySubject{Primary(SubjectRoutingRule, "all")}
+	for _, id := range e.Moved() {
+		out = append(out, Related(SubjectRoutingRule, ID(id)))
+	}
+	return out
+}
+
+// Moved returns the rules whose index in After differs from their index in
+// Before, in After order.
+func (e RoutingRulesReordered) Moved() []uuid.UUID {
+	was := make(map[uuid.UUID]int, len(e.Before))
+	for i, r := range e.Before {
+		was[r.ID] = i
+	}
+	var out []uuid.UUID
+	for i, r := range e.After {
+		if j, ok := was[r.ID]; !ok || j != i {
+			out = append(out, r.ID)
+		}
+	}
+	return out
+}
+
+func (e RoutingRulesReordered) Data() any {
+	return RoutingRulesReorderedData(e)
+}
+
+func (RoutingRulesReordered) Evidence() *model.EvidenceRef { return nil }
+
+func init() {
+	a, b := uuid.MustParse("00000000-0000-4000-8000-00000000000a"), uuid.MustParse("00000000-0000-4000-8000-00000000000b")
+	Registered = append(Registered, RoutingRulesReordered{
+		Before: []RuleRef{{ID: a, Name: "a"}, {ID: b, Name: "b"}},
+		After:  []RuleRef{{ID: b, Name: "b"}, {ID: a, Name: "a"}},
+	})
 }

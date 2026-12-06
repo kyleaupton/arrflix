@@ -85,6 +85,30 @@ func (q *Queries) GetDefaultNameTemplate(ctx context.Context, type_ string) (Nam
 	return i, err
 }
 
+const getDefaultNameTemplateForUpdate = `-- name: GetDefaultNameTemplateForUpdate :one
+select id, name, type, template, movie_dir_template, series_show_template, series_season_template, "default", created_at, updated_at from name_template
+where type = $1 and "default" = true
+for update
+`
+
+func (q *Queries) GetDefaultNameTemplateForUpdate(ctx context.Context, type_ string) (NameTemplate, error) {
+	row := q.db.QueryRow(ctx, getDefaultNameTemplateForUpdate, type_)
+	var i NameTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Template,
+		&i.MovieDirTemplate,
+		&i.SeriesShowTemplate,
+		&i.SeriesSeasonTemplate,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getNameTemplate = `-- name: GetNameTemplate :one
 select id, name, type, template, movie_dir_template, series_show_template, series_season_template, "default", created_at, updated_at from name_template
 where id = $1
@@ -92,6 +116,30 @@ where id = $1
 
 func (q *Queries) GetNameTemplate(ctx context.Context, id pgtype.UUID) (NameTemplate, error) {
 	row := q.db.QueryRow(ctx, getNameTemplate, id)
+	var i NameTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Template,
+		&i.MovieDirTemplate,
+		&i.SeriesShowTemplate,
+		&i.SeriesSeasonTemplate,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getNameTemplateForUpdate = `-- name: GetNameTemplateForUpdate :one
+select id, name, type, template, movie_dir_template, series_show_template, series_season_template, "default", created_at, updated_at from name_template
+where id = $1
+for update
+`
+
+func (q *Queries) GetNameTemplateForUpdate(ctx context.Context, id pgtype.UUID) (NameTemplate, error) {
+	row := q.db.QueryRow(ctx, getNameTemplateForUpdate, id)
 	var i NameTemplate
 	err := row.Scan(
 		&i.ID,

@@ -140,6 +140,34 @@ func SnapshotTierBindings(bindings []model.TierBinding) Snapshot {
 	return grid
 }
 
+// SnapshotRoutingRule is a routing rule. Its position is left out: the order
+// of rules is recorded only by the routing_rules.reordered event.
+func SnapshotRoutingRule(r model.RoutingRule) Snapshot {
+	return Snapshot{
+		"name":           r.Name,
+		"enabled":        r.Enabled,
+		"conditions":     rawJSON(r.Conditions),
+		"downloaderId":   uuidStr(r.DownloaderID),
+		"libraryId":      uuidStr(r.LibraryID),
+		"nameTemplateId": uuidStr(r.NameTemplateID),
+		"saveTo":         str(r.SaveTo),
+		"continue":       r.Continue,
+	}
+}
+
+// SnapshotNameTemplate is a name template.
+func SnapshotNameTemplate(t model.NameTemplate) Snapshot {
+	return Snapshot{
+		"name":                 t.Name,
+		"type":                 t.Type,
+		"template":             t.Template,
+		"movieDirTemplate":     str(t.MovieDirTemplate),
+		"seriesShowTemplate":   str(t.SeriesShowTemplate),
+		"seriesSeasonTemplate": str(t.SeriesSeasonTemplate),
+		"default":              t.Default,
+	}
+}
+
 // SnapshotEmailProvider is the email provider.
 func SnapshotEmailProvider(p model.EmailProvider) Snapshot {
 	var port any
@@ -237,6 +265,19 @@ var Snapshots = []SnapshotExample{
 	{Kind: KindTierBindings, ID: "all", Snapshot: SnapshotTierBindings([]model.TierBinding{
 		{Tier: "HD", Domain: "movie", ProfileID: uuid.MustParse("6f1f3c2a-0000-4000-8000-000000000005")},
 	})},
+	{Kind: KindRoutingRule, ID: "6f1f3c2a-0000-4000-8000-000000000009", Snapshot: SnapshotRoutingRule(model.RoutingRule{
+		Name: "4K to the UHD library", Enabled: true, Position: 3,
+		Conditions:     json.RawMessage(`{"op":"==","left":{"field":"release.resolution"},"right":{"value":"2160p"}}`),
+		DownloaderID:   ptr(uuid.MustParse("6f1f3c2a-0000-4000-8000-000000000001")),
+		LibraryID:      ptr(uuid.MustParse("6f1f3c2a-0000-4000-8000-000000000002")),
+		NameTemplateID: ptr(uuid.MustParse("6f1f3c2a-0000-4000-8000-00000000000a")),
+		SaveTo:         ptr("/data/downloads/uhd"),
+		Continue:       true,
+	})},
+	{Kind: KindNameTemplate, ID: "6f1f3c2a-0000-4000-8000-00000000000a", Snapshot: SnapshotNameTemplate(model.NameTemplate{
+		Name: "Movies", Type: "movie", Template: "{{.Media.CleanTitle}} ({{.Media.Year}})",
+		MovieDirTemplate: ptr("{{.Media.CleanTitle}} ({{.Media.Year}})"), Default: true,
+	})},
 }
 
 func binSnapshot(b parsing.BinKey) map[string]any {
@@ -255,6 +296,13 @@ func binLess(a, b parsing.BinKey) bool {
 		return a.Resolution < b.Resolution
 	}
 	return a.Modifier < b.Modifier
+}
+
+func uuidStr(p *uuid.UUID) any {
+	if p == nil {
+		return nil
+	}
+	return p.String()
 }
 
 func str(p *string) any {

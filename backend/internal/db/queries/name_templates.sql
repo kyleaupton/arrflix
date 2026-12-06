@@ -6,9 +6,19 @@ order by name asc;
 select * from name_template
 where id = $1;
 
+-- name: GetNameTemplateForUpdate :one
+select * from name_template
+where id = $1
+for update;
+
 -- name: GetDefaultNameTemplate :one
 select * from name_template
 where type = $1 and "default" = true;
+
+-- name: GetDefaultNameTemplateForUpdate :one
+select * from name_template
+where type = $1 and "default" = true
+for update;
 
 -- name: CreateNameTemplate :one
 insert into name_template (name, type, template, series_show_template, series_season_template, movie_dir_template, "default")

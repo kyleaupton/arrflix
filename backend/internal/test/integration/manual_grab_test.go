@@ -351,7 +351,7 @@ func TestEnqueueCandidate_UntrackedYieldsLinkedWant(t *testing.T) {
 			return []indexer.SearchResult{cannedResult()}, nil
 		},
 	}
-	svc := service.NewDownloadCandidatesService(r, log, source, media, service.NewRoutingService(r))
+	svc := service.NewDownloadCandidatesService(r, log, source, media, service.NewRoutingService(r, service.NewActivityService(r)))
 
 	// Populate the candidate cache: EnqueueCandidate grabs by (indexerID, guid).
 	if _, err := svc.SearchDownloadCandidates(ctx, 603); err != nil {
