@@ -13,9 +13,9 @@ import (
 // Grouped by requirement. A few assignments are judgment calls worth stating:
 //   - The acquisition-operator surface (proposals-*, tracking-proposals,
 //     download-candidates-*, tracking-{set-autonomy,retry}, wants-cancel) maps
-//     to jobs.manage: admin and co_admin hold it, requester and viewer don't,
-//     so access is correct without a dedicated acquisition.manage key (a
-//     possible later addition).
+//     to jobs.manage: admin holds it and requester doesn't, so access is
+//     correct without a dedicated acquisition.manage key (a possible later
+//     addition).
 //   - tracking-requesters maps to requests.view.any: who asked for a title is
 //     the same authority as seeing the whole request queue, so a requester
 //     cannot list the other users sharing a tracking.

@@ -17,8 +17,8 @@ type Role struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
-// The roles a user may be invited with, created with, or assigned. The seeded
-// co_admin and viewer roles still exist in the catalog but are never offered.
+// The roles a user may be invited with, created with, or assigned. They are the
+// whole seeded role catalog.
 const (
 	RoleRequester = "requester"
 	RoleAdmin     = "admin"

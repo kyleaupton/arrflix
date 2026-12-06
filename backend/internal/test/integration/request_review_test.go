@@ -28,7 +28,8 @@ import (
 // /requests?status=pending with requests.view.any) holds approve and deny for
 // every media type, so each queued request is one its viewer can decide. A user
 // without review authority sees no one else's request: a requester's read is
-// scoped to their own requests, and a viewer cannot read requests at all.
+// scoped to their own requests, and a browse-only user cannot read requests at
+// all.
 func TestReqApprove005_QueueShowsOnlyDecidableRequests(t *testing.T) {
 	t.Parallel()
 	app, ctx := lifecycleApp(t)
@@ -38,11 +39,11 @@ func TestReqApprove005_QueueShowsOnlyDecidableRequests(t *testing.T) {
 	aReq := createMovieRequest(t, app, reqA)
 	bReq := createMovieRequest(t, app, reqB)
 
-	_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+	_, admin2 := app.UserToken(t, ctx, "admin2", "admin")
 	_, outsider := app.UserToken(t, ctx, "req_c", "requester")
-	_, viewer := app.UserToken(t, ctx, "viewer1", "viewer")
+	_, browseOnly := app.KeysToken(t, ctx, "browser1", authz.LibraryRead)
 
-	reviewers := map[string]string{"admin": app.Token, "co_admin": coAdmin}
+	reviewers := map[string]string{"admin": app.Token, "admin2": admin2}
 	for role, token := range reviewers {
 		var me struct {
 			Permissions []string `json:"permissions"`
@@ -83,7 +84,7 @@ func TestReqApprove005_QueueShowsOnlyDecidableRequests(t *testing.T) {
 	if len(outsiderQueue) != 0 {
 		t.Errorf("requester without review authority sees %d pending requests, want 0", len(outsiderQueue))
 	}
-	app.GETAs(t, viewer, "/api/v1/requests?status=pending", nil, http.StatusForbidden)
+	app.GETAs(t, browseOnly, "/api/v1/requests?status=pending", nil, http.StatusForbidden)
 }
 
 // REQ-APPROVE-006 — Two reviewers acting on the same request must not both
@@ -101,14 +102,14 @@ func TestReqApprove006_ConcurrentDecisionsOnlyOneSucceeds(t *testing.T) {
 	t.Run("approve vs deny", func(t *testing.T) {
 		t.Parallel()
 		app, pool, ctx := reviewRaceApp(t)
-		_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+		_, admin2 := app.UserToken(t, ctx, "admin2", "admin")
 		_, requester := app.UserToken(t, ctx, "requester1", "requester")
 		pending := createMovieRequest(t, app, requester)
 		base := "/api/v1/requests/" + pending.ID.String()
 
 		results := raceDecisions(t, app, pool, pending.ID, [2]decision{
 			{token: app.Token, path: base + "/approve"},
-			{token: coAdmin, path: base + "/deny", body: map[string]any{"reason": "no space"}},
+			{token: admin2, path: base + "/deny", body: map[string]any{"reason": "no space"}},
 		})
 		winner := oneWinner(t, results)
 
@@ -140,14 +141,14 @@ func TestReqApprove006_ConcurrentDecisionsOnlyOneSucceeds(t *testing.T) {
 	t.Run("approve vs approve", func(t *testing.T) {
 		t.Parallel()
 		app, pool, ctx := reviewRaceApp(t)
-		_, coAdmin := app.UserToken(t, ctx, "coadmin1", "co_admin")
+		_, admin2 := app.UserToken(t, ctx, "admin2", "admin")
 		_, requester := app.UserToken(t, ctx, "requester1", "requester")
 		pending := createMovieRequest(t, app, requester)
 		base := "/api/v1/requests/" + pending.ID.String()
 
 		results := raceDecisions(t, app, pool, pending.ID, [2]decision{
 			{token: app.Token, path: base + "/approve"},
-			{token: coAdmin, path: base + "/approve"},
+			{token: admin2, path: base + "/approve"},
 		})
 		winner := oneWinner(t, results)
 

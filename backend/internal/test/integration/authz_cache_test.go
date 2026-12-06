@@ -73,15 +73,15 @@ func TestAuthz_StaleUntilBust(t *testing.T) {
 	ctx := context.Background()
 
 	user, err := app.Repo.CreateUser(ctx, repo.CreateUserParams{
-		Email:    "viewer@test.local",
-		Username: "viewer",
+		Email:    "requester@test.local",
+		Username: "requester",
 		IsActive: true,
 	})
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	if err := app.Services.Users.AssignRole(ctx, user.ID, "viewer"); err != nil {
-		t.Fatalf("assign viewer: %v", err)
+	if err := app.Services.Users.AssignRole(ctx, user.ID, "requester"); err != nil {
+		t.Fatalf("assign requester: %v", err)
 	}
 
 	can := func() bool {
@@ -94,7 +94,7 @@ func TestAuthz_StaleUntilBust(t *testing.T) {
 
 	// First check loads and caches the (empty) grant set for jobs.manage.
 	if can() {
-		t.Fatal("viewer should not hold jobs.manage")
+		t.Fatal("requester should not hold jobs.manage")
 	}
 
 	// Insert a direct user grant behind the cache.
