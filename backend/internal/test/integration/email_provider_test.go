@@ -123,7 +123,7 @@ func TestEmailProvider_KeepPasswordOnUpdate(t *testing.T) {
 }
 
 // TestEmailProvider_RequiresSettingsWrite proves the endpoints sit behind the
-// admin.settings gate: a viewer is denied read and write (403), and an
+// admin.settings gate: a requester is denied read and write (403), and an
 // unauthenticated caller is a 401.
 func TestEmailProvider_RequiresSettingsWrite(t *testing.T) {
 	t.Parallel()
@@ -131,13 +131,13 @@ func TestEmailProvider_RequiresSettingsWrite(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	_, viewer := app.UserToken(t, ctx, "viewer1", "viewer")
+	_, requester := app.UserToken(t, ctx, "requester1", "requester")
 
-	if code := app.Status(t, viewer, http.MethodPut, "/api/v1/settings/email", validSMTPBody()); code != http.StatusForbidden {
-		t.Errorf("viewer save = %d, want 403", code)
+	if code := app.Status(t, requester, http.MethodPut, "/api/v1/settings/email", validSMTPBody()); code != http.StatusForbidden {
+		t.Errorf("requester save = %d, want 403", code)
 	}
-	if code := app.Status(t, viewer, http.MethodGet, "/api/v1/settings/email", nil); code != http.StatusForbidden {
-		t.Errorf("viewer get = %d, want 403", code)
+	if code := app.Status(t, requester, http.MethodGet, "/api/v1/settings/email", nil); code != http.StatusForbidden {
+		t.Errorf("requester get = %d, want 403", code)
 	}
 	if code := app.Status(t, "", http.MethodGet, "/api/v1/settings/email", nil); code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated get = %d, want 401", code)

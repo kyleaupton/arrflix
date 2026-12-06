@@ -66,11 +66,11 @@ The exact per-role grants are pinned in [Seed grants](#seed-grants-frozen--itera
 | Role           | Captures                                                                            |
 | -------------- | ----------------------------------------------------------------------------------- |
 | `admin`        | All permissions, including `admin.users.manage`. Cannot be the last admin removed.  |
-| `co_admin`     | Operational control (libraries, media, requests, jobs, settings) without `admin.users.manage`. The "spouse who can run the box but can't delete you" role. |
+| `co_admin`     | **Removed in V1.** Operational control (libraries, media, requests, jobs, settings) without `admin.users.manage`. The "spouse who can run the box but can't delete you" role. |
 | `requester`    | Browse + request HD content. No 4K, no approval power, no admin. The default new-user role. |
-| `viewer`       | Browse only. No requests, no admin. Read-only friend / houseguest.                  |
+| `viewer`       | **Removed in V1.** Browse only. No requests, no admin. Read-only friend / houseguest. |
 
-All four are seeded (migration `0022_rbac_catalog_freeze`). Per V1.md, `co_admin` and `viewer` stay seeded but hidden: invite and role pickers offer only `requester | admin`. **Unbuilt:** the invite API's `role` enum still accepts `requester, viewer, co_admin, admin`.
+Only `admin` and `requester` are seeded. Per V1.md, `co_admin` and `viewer` are removed (migration `0045_drop_unoffered_roles`): invite and role pickers, and the invite and role-assignment APIs, accept only `requester | admin`.
 
 Custom-role examples sit on top of this without changing the model: a `family` role granting HD movie + series request and auto-approve; a `kids` role with `library.read` scoped to a specific library UUID; a `co_admin` variant without the `admin.settings.write` they hold by default.
 
@@ -80,11 +80,11 @@ The exact `effect='allow'`, global (`resource_id IS NULL`) grant rows seeded per
 
 **`admin`** — the entire catalog. Every key, including `admin.users.manage`. Concretely: `requests.{create,auto_approve}:{movie,series}:{hd,4k}`, `requests.{approve,deny}:{movie,series}`, `requests.cancel.any`, `requests.view.any`, `library.{read,write,scan}`, `media.write`, `tracking.{create,cancel}.any`, `jobs.{read,manage}`, `hygiene.{read,resolve}`, `admin.users.manage`, `admin.settings.{read,write}`, `admin.{indexers,downloaders}.manage`.
 
-**`co_admin`** — `admin` minus `admin.users.manage`. Identical to admin across the request family and all operational domains; it simply cannot manage users. This is the entire admin/co_admin difference. (Holds `admin.settings.{read,write}` by default; the "co_admin without settings-write" variant noted above is a custom role, not this seed.)
+**`co_admin`** — *removed in V1.* `admin` minus `admin.users.manage`. Identical to admin across the request family and all operational domains; it simply cannot manage users. This is the entire admin/co_admin difference. (Holds `admin.settings.{read,write}` by default; the "co_admin without settings-write" variant noted above is a custom role, not this seed.)
 
 **`requester`** — `library.read` (global), `requests.create:{movie,series}:hd`, `requests.cancel.own`, `requests.view.own`. No `auto_approve` (their requests queue for review), no `4k`, no `approve` / `deny`, no admin. Tracking is spawned on their behalf by the request-approval service, so a requester needs no `tracking.*` grant to get content.
 
-**`viewer`** — `library.read` (global) only. Browse, nothing else.
+**`viewer`** — *removed in V1.* `library.read` (global) only. Browse, nothing else.
 
 The `.any`-satisfies-own rule means `admin` / `co_admin` need only the `.any` variants of `cancel` / `view`; `requester` gets the `.own` variants. New built-in tiers (e.g. a `family` role) are added as their own seed bundles without disturbing these four.
 
@@ -309,7 +309,7 @@ The user is the primary subject and every session concerned is a related subject
 
 ## Open questions
 
-1. **Built-in role set finalization.** The starter (`admin` / `co_admin` / `requester` / `viewer`) is directional. Should `co_admin` exist as built-in, or is it a custom role most installs don't need? Lean: keep it built-in; multi-admin households are common. **Superseded by [V1](../../V1.md):** `co_admin` is hidden; only `requester` and `admin` are offered (REQ-ROLE-001).
+1. **Built-in role set finalization.** The starter (`admin` / `co_admin` / `requester` / `viewer`) is directional. Should `co_admin` exist as built-in, or is it a custom role most installs don't need? Lean: keep it built-in; multi-admin households are common. **Superseded by [V1](../../V1.md):** `co_admin` is removed; only `requester` and `admin` are offered (REQ-ROLE-001).
 2. **Wildcard grants vs explicit seeding.** *Resolved (iteration 2): no wildcards.* Admins get every key via explicit seed grants (see [Seed grants](#seed-grants-frozen--iteration-2)); the runtime check stays string-equality. Adding a permission key — including a new tier's `requests.*` keys — requires an admin grant backfill, documented as part of "adding a permission key" in the contributor docs. **Answered by the code:** Explicit seed grants (`0022_rbac_catalog_freeze.up.sql:54-90`).
 3. **Permission-key catalog freeze.** *Resolved (iteration 2):* the [catalog](#catalog-frozen--iteration-2) and [per-role seed grants](#seed-grants-frozen--iteration-2) are pinned above, and the [dot/colon rule](#the-dotcolon-rule-frozen--iteration-2) reconciles the earlier naming drift (`approve`/`deny` split and type-qualified; `view`/`cancel` scoped with `.own`/`.any`). **Answered by the code:** The catalog is frozen in `0022_rbac_catalog_freeze.up.sql:14-30`.
 4. **Cache invalidation strategy.** Role and grant changes need to propagate. Options: short JWT TTL (15min) so caches expire naturally; explicit cache-bust on change; cache keyed by `(user_id, settings_version)`. Lean: explicit bust via in-process pub/sub; we're single-instance for the foreseeable future. — *Answered by the code: an in-process per-user cache with no TTL, dropped by `AuthzService.Bust` on role assignment.*

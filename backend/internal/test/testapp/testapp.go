@@ -162,9 +162,37 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 
 // UserToken creates an active user with the given seeded role and returns the
 // user plus the access token of a session opened for them. Roles are the catalog roles
-// ("admin", "co_admin", "requester", "viewer"). Use the returned token with the
-// *As request helpers to drive the API as a non-admin caller.
+// ("admin", "requester"). Use the returned token with the *As request helpers to
+// drive the API as a non-admin caller.
 func (a *App) UserToken(t *testing.T, ctx context.Context, username, role string) (model.User, string) {
+	t.Helper()
+	user := a.createUser(t, ctx, username)
+	if err := a.Services.Users.AssignRole(ctx, user.ID, role); err != nil {
+		t.Fatalf("testapp: assign role %q to %q: %v", role, username, err)
+	}
+	return user, a.openSession(t, ctx, user)
+}
+
+// KeysToken creates an active user who holds no role, only the given permission
+// keys as user-subject grants, and returns the user plus the access token of a
+// session opened for them. It stands in for a caller narrower than any catalog
+// role, such as a browse-only user holding just library.read.
+func (a *App) KeysToken(t *testing.T, ctx context.Context, username string, keys ...string) (model.User, string) {
+	t.Helper()
+	user := a.createUser(t, ctx, username)
+	for _, key := range keys {
+		if _, err := a.Pool.Exec(ctx,
+			"INSERT INTO permission_grant (subject_type, subject_id, permission_key, effect) VALUES ('user', $1, $2, 'allow')",
+			user.ID.String(), key,
+		); err != nil {
+			t.Fatalf("testapp: grant %q to %q: %v", key, username, err)
+		}
+	}
+	a.Services.Authz.Bust(user.ID)
+	return user, a.openSession(t, ctx, user)
+}
+
+func (a *App) createUser(t *testing.T, ctx context.Context, username string) model.User {
 	t.Helper()
 	email := username + "@test.local"
 	user, err := a.Repo.CreateUser(ctx, repo.CreateUserParams{
@@ -175,14 +203,16 @@ func (a *App) UserToken(t *testing.T, ctx context.Context, username, role string
 	if err != nil {
 		t.Fatalf("testapp: create user %q: %v", username, err)
 	}
-	if err := a.Services.Users.AssignRole(ctx, user.ID, role); err != nil {
-		t.Fatalf("testapp: assign role %q to %q: %v", role, username, err)
-	}
+	return user
+}
+
+func (a *App) openSession(t *testing.T, ctx context.Context, user model.User) string {
+	t.Helper()
 	issued, err := a.Services.Sessions.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
-		t.Fatalf("testapp: open session for %q: %v", username, err)
+		t.Fatalf("testapp: open session for %q: %v", user.Username, err)
 	}
-	return user, issued.AccessToken
+	return issued.AccessToken
 }
 
 func (a *App) GET(t *testing.T, path string, out any, wantStatus int) {

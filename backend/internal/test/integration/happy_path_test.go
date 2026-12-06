@@ -155,9 +155,8 @@ func TestReqFulfil005_OffersOnlyGrantedTiers(t *testing.T) {
 
 	_, friend := friendToken(t, ctx, app)
 	_, requester := app.UserToken(t, ctx, "requester", "requester")
-	_, viewer := app.UserToken(t, ctx, "viewer", "viewer")
-	fourK, fourKToken := app.UserToken(t, ctx, "fourk", "viewer")
-	grantUser(t, ctx, app, fourK.ID, "requests.create:movie:4k")
+	_, browse := app.KeysToken(t, ctx, "browse", authz.LibraryRead)
+	_, fourKToken := app.KeysToken(t, ctx, "fourk", authz.LibraryRead, "requests.create:movie:4k")
 
 	cases := []struct {
 		name  string
@@ -166,7 +165,7 @@ func TestReqFulfil005_OffersOnlyGrantedTiers(t *testing.T) {
 	}{
 		{"friend (HD create + auto-approve)", friend, []model.TitleActionTier{{Tier: "HD", RequiresApproval: false}}},
 		{"requester (HD create only)", requester, []model.TitleActionTier{{Tier: "HD", RequiresApproval: true}}},
-		{"viewer (no create)", viewer, nil},
+		{"browse (no create)", browse, nil},
 		{"4K create only", fourKToken, []model.TitleActionTier{{Tier: "4K", RequiresApproval: true}}},
 		{"admin (every grant)", app.Token, []model.TitleActionTier{
 			{Tier: "4K", RequiresApproval: false},
