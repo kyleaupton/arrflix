@@ -6,12 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"net/http"
 	"testing"
 	"time"
 
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
-	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
@@ -25,7 +25,7 @@ func newSessionSvc(t *testing.T) (*service.SessionService, *repo.Repository) {
 	t.Helper()
 	pool := dbtest.New(t)
 	r := repo.New(pool)
-	return service.NewSessionService(r, logger.New(false), "test-session-secret", 0, 0), r
+	return service.NewSessionService(r, service.NewActivityService(r), "test-session-secret", 0, 0), r
 }
 
 // TestSession_CreateAndRefreshRotates proves a created session issues an access +
@@ -36,7 +36,7 @@ func TestSession_CreateAndRefreshRotates(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-rotate@test.local")
 
-	first, err := svc.Create(ctx, user, service.SessionMeta{})
+	first, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestSession_CreateAndRefreshRotates(t *testing.T) {
 		t.Fatal("create returned empty tokens")
 	}
 
-	second, err := svc.Refresh(ctx, first.RefreshToken, nil)
+	second, err := svc.Refresh(ctx, first.RefreshToken, nil, "")
 	if err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
@@ -72,26 +72,26 @@ func TestSession_ReuseDetectionRevokesFamily(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-reuse@test.local")
 
-	rt1, err := svc.Create(ctx, user, service.SessionMeta{})
+	rt1, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	rt2, err := svc.Refresh(ctx, rt1.RefreshToken, nil) // rt1 -> prev
+	rt2, err := svc.Refresh(ctx, rt1.RefreshToken, nil, "") // rt1 -> prev
 	if err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	rt3, err := svc.Refresh(ctx, rt2.RefreshToken, nil) // rt2 -> prev, rt1 now stale
+	rt3, err := svc.Refresh(ctx, rt2.RefreshToken, nil, "") // rt2 -> prev, rt1 now stale
 	if err != nil {
 		t.Fatalf("refresh 2: %v", err)
 	}
 
 	// Replaying rt1 matches neither current (rt3) nor prev (rt2) → reuse.
-	if _, err := svc.Refresh(ctx, rt1.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, rt1.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("stale token reuse: err = %v, want Unauthenticated", err)
 	}
 
 	// The family is burned: the latest valid token no longer works either.
-	if _, err := svc.Refresh(ctx, rt3.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, rt3.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("post-reuse refresh of live token: err = %v, want Unauthenticated", err)
 	}
 }
@@ -112,20 +112,20 @@ func TestSession_RotationRaceLeapfrogs(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-race@test.local")
 
-	rt1, err := svc.Create(ctx, user, service.SessionMeta{})
+	rt1, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
 	// Tab A refreshes first: rt1 -> rt2, so rt1 becomes the graced previous secret.
-	tabA, err := svc.Refresh(ctx, rt1.RefreshToken, nil)
+	tabA, err := svc.Refresh(ctx, rt1.RefreshToken, nil, "")
 	if err != nil {
 		t.Fatalf("tab A refresh: %v", err)
 	}
 
 	// Tab B still holds rt1 and refreshes within the grace window. rt1 matches the
 	// previous secret (not the current), so it leapfrogs to its own fresh token.
-	tabB, err := svc.Refresh(ctx, rt1.RefreshToken, nil)
+	tabB, err := svc.Refresh(ctx, rt1.RefreshToken, nil, "")
 	if err != nil {
 		t.Fatalf("tab B refresh should leapfrog within grace, got: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestSession_RotationRaceLeapfrogs(t *testing.T) {
 	}
 
 	// The session is alive after the race: tab B's fresh token still refreshes.
-	if _, err := svc.Refresh(ctx, tabB.RefreshToken, nil); err != nil {
+	if _, err := svc.Refresh(ctx, tabB.RefreshToken, nil, ""); err != nil {
 		t.Fatalf("session should survive the race: %v", err)
 	}
 }
@@ -151,15 +151,15 @@ func TestSession_RefreshRejectsRevokedAndGarbage(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-revoke@test.local")
 
-	issued, err := svc.Create(ctx, user, service.SessionMeta{})
+	issued, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := svc.Revoke(ctx, issued.Session.ID); err != nil {
+	if err := svc.RevokeByRefreshToken(ctx, issued.RefreshToken, ""); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("refresh after revoke: err = %v, want Unauthenticated", err)
 	}
 
@@ -169,7 +169,7 @@ func TestSession_RefreshRejectsRevokedAndGarbage(t *testing.T) {
 		"not-a-uuid.secret",                 // bad session id
 		issued.Session.ID.String() + ".xxx", // real session, wrong secret
 	} {
-		if _, err := svc.Refresh(ctx, tok, nil); !apperrors.IsUnauthenticated(err) {
+		if _, err := svc.Refresh(ctx, tok, nil, ""); !apperrors.IsUnauthenticated(err) {
 			t.Fatalf("refresh %q: err = %v, want Unauthenticated", tok, err)
 		}
 	}
@@ -184,45 +184,46 @@ func TestSession_LogoutRevokesOwnSessionOnly(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-logout@test.local")
 
-	issued, err := svc.Create(ctx, user, service.SessionMeta{})
+	issued, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
 	// Wrong secret for the real session id: no-op, session survives.
-	if err := svc.RevokeByRefreshToken(ctx, issued.Session.ID.String()+".wrong"); err != nil {
+	if err := svc.RevokeByRefreshToken(ctx, issued.Session.ID.String()+".wrong", ""); err != nil {
 		t.Fatalf("revoke-by-token with wrong secret should be a no-op: %v", err)
 	}
-	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil); err != nil {
+	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil, ""); err != nil {
 		t.Fatalf("session should survive a bad-secret logout: %v", err)
 	}
 
 	// Re-read the current token (refresh above rotated it) and log out properly.
-	current, err := svc.Refresh(ctx, issued.RefreshToken, nil)
+	current, err := svc.Refresh(ctx, issued.RefreshToken, nil, "")
 	if err != nil {
 		t.Fatalf("refresh to get current token: %v", err)
 	}
-	if err := svc.RevokeByRefreshToken(ctx, current.RefreshToken); err != nil {
+	if err := svc.RevokeByRefreshToken(ctx, current.RefreshToken, ""); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
-	if _, err := svc.Refresh(ctx, current.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, current.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("refresh after logout: err = %v, want Unauthenticated", err)
 	}
 }
 
-// TestSession_RevokeAllForUser proves "log out everywhere" ends every active
-// session and empties the active-sessions list.
+// TestSession_RevokeAllForUser proves revoking every session of a user (what
+// disabling the account does) ends every active session, reports each one it
+// ended, and empties the active-sessions list.
 func TestSession_RevokeAllForUser(t *testing.T) {
 	t.Parallel()
 	svc, r := newSessionSvc(t)
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "session-revoke-all@test.local")
 
-	a, err := svc.Create(ctx, user, service.SessionMeta{})
+	a, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create a: %v", err)
 	}
-	b, err := svc.Create(ctx, user, service.SessionMeta{})
+	b, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create b: %v", err)
 	}
@@ -235,11 +236,15 @@ func TestSession_RevokeAllForUser(t *testing.T) {
 		t.Fatalf("active sessions = %d, want 2", len(list))
 	}
 
-	if err := svc.RevokeAllForUser(ctx, user.ID); err != nil {
+	ended, err := r.RevokeAllSessionsForUser(ctx, user.ID)
+	if err != nil {
 		t.Fatalf("revoke all: %v", err)
 	}
+	if len(ended) != 2 {
+		t.Fatalf("ended sessions = %d, want 2", len(ended))
+	}
 	for _, s := range []service.Issued{a, b} {
-		if _, err := svc.Refresh(ctx, s.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+		if _, err := svc.Refresh(ctx, s.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 			t.Fatalf("refresh after revoke-all: err = %v, want Unauthenticated", err)
 		}
 	}

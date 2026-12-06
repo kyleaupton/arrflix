@@ -31,10 +31,11 @@ UPDATE user_session
 SET revoked_at = now()
 WHERE id = $1 AND revoked_at IS NULL;
 
--- name: RevokeAllSessionsForUser :execrows
+-- name: RevokeAllSessionsForUser :many
 UPDATE user_session
 SET revoked_at = now()
-WHERE user_id = $1 AND revoked_at IS NULL;
+WHERE user_id = $1 AND revoked_at IS NULL
+RETURNING id;
 
 -- RevokeSessionForUser owner-scopes a single revoke: only a row belonging to the
 -- caller is touched, so a guessed id can't log out someone else. 0 rows affected =
@@ -46,10 +47,11 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND revoked_at IS NULL;
 
 -- RevokeOtherSessionsForUser is "log out other devices": every active session for
 -- the caller except the one they're currently on (keep_id = the token's sid).
--- name: RevokeOtherSessionsForUser :execrows
+-- name: RevokeOtherSessionsForUser :many
 UPDATE user_session
 SET revoked_at = now()
-WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep_id) AND revoked_at IS NULL;
+WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep_id) AND revoked_at IS NULL
+RETURNING id;
 
 -- ListActiveSessionDevicesByUser is the unified device list: each live session with
 -- its push subscription (if any). LEFT JOIN so a session without push still lists;
@@ -65,8 +67,8 @@ ORDER BY us.last_used_at DESC;
 -- past their absolute expiry) and have been so since before the retention cutoff.
 -- COALESCE keys off revoked_at when set, else refresh_expires_at; an active
 -- session's future expiry never falls before the cutoff, so only dead rows match.
--- The durable auth record lives in auth_audit (no session FK), so these rows are
--- pure garbage; each deleted session's push subscription cascades away with it.
+-- The durable auth record lives in activity_event (no session FK), so these rows
+-- are pure garbage; each deleted session's push subscription cascades away with it.
 -- name: DeleteTerminalSessions :execrows
 DELETE FROM user_session
 WHERE COALESCE(revoked_at, refresh_expires_at) < sqlc.arg(before);

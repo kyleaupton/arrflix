@@ -16,7 +16,7 @@ const (
 	sweepInterval = 12 * time.Hour
 	// sessionRetention keeps a terminal session row queryable for this long past
 	// the point it went terminal, as a debugging buffer. The durable auth record
-	// is auth_audit, so this can afford to be short.
+	// is activity_event, so this can afford to be short.
 	sessionRetention = 7 * 24 * time.Hour
 )
 

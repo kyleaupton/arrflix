@@ -4445,6 +4445,12 @@ export type AuthLoginResponse = AuthLoginResponses[keyof AuthLoginResponses];
 
 export type AuthLogoutData = {
     body?: never;
+    headers?: {
+        /**
+         * Client identity, captured server-side
+         */
+        'User-Agent'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/auth/logout';
@@ -4657,6 +4663,12 @@ export type UsersUpdateProfilePasswordResponse = UsersUpdateProfilePasswordRespo
 
 export type AuthRefreshData = {
     body?: never;
+    headers?: {
+        /**
+         * Client identity, captured server-side
+         */
+        'User-Agent'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/auth/refresh';

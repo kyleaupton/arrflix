@@ -16,7 +16,7 @@ This doc defines how Arrflix models users, how they get into the system, and wha
 - **Auto-approve is a permission, not a flag.** If you hold `requests.auto_approve:movie:hd`, your HD movie requests bypass the approval queue. Uniform with every other capability.
 - **Roles are bundles of grants, not magic.** Built-in roles are pre-seeded; custom roles work identically. `built_in=true` just prevents deletion. Effective permission set = union of role grants ⊕ direct user grants, with deny overriding allow.
 - **Onboarding strategies**: `invite_only` (default — admin issues a magic-link invite carrying a target role; the invitee redeems it) and `open` (anyone can self-register). `plex_friends` (auto-onboard anyone on the admin's Plex friends list) is unbuilt. Strategy is a system setting.
-- **`auth_audit` is the home for auth and admin-action history.** It records session lifecycle events today; admin actions (who promoted whom, who approved which request, who changed strategy) are unbuilt. Different shape from the [decision-artifact pattern](../../patterns/audit/README.md): that's automated decisions; this is humans-touching-other-humans.
+- **Auth and admin-action history are [activity events](../../patterns/audit/README.md).** Session lifecycle is recorded as `session.*` events today; admin actions (who promoted whom, who approved which request, who changed strategy) are unbuilt.
 - This spec **does not own the request entity, the approval flow, or notification delivery** (see [notifications](../notifications/README.md)). It defines the permission keys those things consult.
 
 ## Why this is its own spec
@@ -48,7 +48,7 @@ A **`user_session`** row is the source of truth for "this device is logged in as
 - **Only `sha256(secret)` is stored** (`refresh_hash`). `POST /auth/refresh` rotates the secret on every use; the previous hash stays valid for a one-minute grace window so a multi-tab race doesn't trip reuse detection. A secret matching neither generation is treated as theft and revokes the session.
 - **Revocation** — `auth-logout` revokes the cookie's session; `/auth/sessions` lists the caller's active sessions (joined to their push subscriptions as a devices list) and revokes one or all others. The access JWT is verified statelessly (`ChiJWT`), so a revoked session's outstanding access token stays valid until it expires.
 - Sessions record a best-effort `user_agent` and `ip`; the `label` column (a user-renamable device name) is not written by any endpoint. A background sweeper (`internal/jobs/session`) deletes rows that have been revoked or expired past a retention window.
-- Session create / refresh / revoke / reuse-detected events are written to [`auth_audit`](#admin-action-audit-auth_audit).
+- Session create / refresh / revoke / reuse-detected are recorded as `session.*` [activity events](#admin-action-audit), in the same transaction as the session change.
 
 ## Roles
 
@@ -261,13 +261,22 @@ For users with `requests.view.any` (without being full admin), scoping is bypass
 
 The scoping predicate is a single function the activity-view renderer calls per row, conceptually `is_visible_to(user, activity_row) -> bool`. The exact query shape is implementation.
 
-## Admin-action audit (`auth_audit`)
+## Admin-action audit
 
-The `auth_audit` table is the home for auth events and **human-on-human actions**: who promoted whom, who disabled which account, who approved which request, who changed the signup strategy. It's distinct from the per-decision audit pattern — that's automated decisions; this is administrative changes.
+Auth events and **human-on-human actions** (who promoted whom, who disabled which account, who approved which request, who changed the signup strategy) are [activity events](../../patterns/audit/README.md), with the acting user as actor and the affected user as a subject.
 
-Each row carries `user_id` (nullable, `ON DELETE SET NULL` so the trail survives account deletion), `event` (typed name), `detail` JSONB (event-specific payload), and `created_at`. **Unbuilt:** an admin action needs both an actor and a target user, and the table has only the one `user_id`.
+`SessionService` records the session lifecycle, retention class Authentication:
 
-The only writer is `SessionService`: `session.created`, `session.refreshed` (when the IP changes), `session.revoked`, `session.reuse_detected`. **Unbuilt:** the admin-action write points:
+| Kind | Actor | Data |
+| --- | --- | --- |
+| `session.created` | the user, through the new session | `method` (`password`, `plex`, `invite`), `ip` |
+| `session.refreshed` (only when the IP changes) | the user, through the refreshed session | `prev_ip`, `ip` |
+| `session.revoked` | the user (`logout`, `single`, `others`), the admin who disabled them, or the refreshed session of a disabled user (`disabled`) | `reason` |
+| `session.reuse_detected` | nobody: the presented token authenticated no one | `ip` |
+
+The user is the primary subject and every session concerned is a related subject. A revoke that ends no sessions records nothing.
+
+**Unbuilt:** the admin-action events:
 
 - Role assignment / unassignment
 - Permission grant / revoke (direct user grants)
@@ -276,8 +285,6 @@ The only writer is `SessionService`: `session.created`, `session.refreshed` (whe
 - Strategy change (system setting)
 - Request approve / deny (the requests spec writes these)
 - "View as" sessions start / stop
-
-Retention follows the same configurable cadence as the [decision-artifact retention policy](../../patterns/audit/README.md#retention), but is owned by the System → Retention surface there; this spec just declares the audit type exists.
 
 ## What this spec does NOT own
 
