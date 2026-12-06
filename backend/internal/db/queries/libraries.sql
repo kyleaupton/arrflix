@@ -6,6 +6,11 @@ order by name asc;
 select * from library
 where id = $1;
 
+-- name: GetLibraryForUpdate :one
+select * from library
+where id = $1
+for update;
+
 -- name: CreateLibrary :one
 insert into library (name, type, root_path, enabled, "default")
 values (sqlc.arg(name), sqlc.arg(type), sqlc.arg(root_path), sqlc.arg(enabled), sqlc.arg(is_default))

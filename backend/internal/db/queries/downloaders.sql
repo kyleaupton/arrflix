@@ -8,9 +8,19 @@ order by name asc;
 select * from downloader
 where id = $1;
 
+-- name: GetDownloaderForUpdate :one
+select * from downloader
+where id = $1
+for update;
+
 -- name: GetDefaultDownloader :one
 select * from downloader
 where protocol = $1 and "default" = true;
+
+-- name: GetDefaultDownloaderForUpdate :one
+select * from downloader
+where protocol = $1 and "default" = true
+for update;
 
 -- name: CreateDownloader :one
 insert into downloader (name, type, protocol, url, username, password, config_json, enabled, "default")

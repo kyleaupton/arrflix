@@ -2,6 +2,9 @@ package repo
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
 
 	dbgen "github.com/kyleaupton/arrflix/internal/db/sqlc"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
@@ -33,6 +36,20 @@ func (r *Repository) Get(ctx context.Context, key string) (model.Setting, error)
 		return model.Setting{}, apperrors.FromPg(err, "setting %q not found", key)
 	}
 	return toModelSetting(row), nil
+}
+
+// GetSettingForUpdate returns the stored row for key, if there is one, and
+// locks it until the surrounding transaction ends. A key with no row reports
+// false: it holds its registry default.
+func (r *Repository) GetSettingForUpdate(ctx context.Context, key string) (model.Setting, bool, error) {
+	row, err := r.Q.GetSettingForUpdate(ctx, key)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.Setting{}, false, nil
+		}
+		return model.Setting{}, false, apperrors.FromPg(err, "get setting %q", key)
+	}
+	return toModelSetting(row), true, nil
 }
 
 func (r *Repository) List(ctx context.Context) ([]model.Setting, error) {

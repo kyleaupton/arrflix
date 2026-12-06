@@ -99,6 +99,19 @@ func (r *Repository) GetEmailProvider(ctx context.Context) (model.EmailProvider,
 	return toModelEmailProvider(row), true, nil
 }
 
+// GetEmailProviderForUpdate is GetEmailProvider that also locks the row, when
+// there is one, until the surrounding transaction ends.
+func (r *Repository) GetEmailProviderForUpdate(ctx context.Context) (model.EmailProvider, bool, error) {
+	row, err := r.Q.GetEmailProviderForUpdate(ctx)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.EmailProvider{}, false, nil
+		}
+		return model.EmailProvider{}, false, apperrors.FromPg(err, "get email provider")
+	}
+	return toModelEmailProvider(row), true, nil
+}
+
 func (r *Repository) CreateEmailProvider(ctx context.Context, params CreateEmailProviderParams) (model.EmailProvider, error) {
 	row, err := r.Q.CreateEmailProvider(ctx, dbgen.CreateEmailProviderParams{
 		Provider:      params.Provider,

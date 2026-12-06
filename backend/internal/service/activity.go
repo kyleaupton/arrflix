@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/activity"
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/principal"
@@ -109,6 +111,44 @@ func (s *ActivityService) Record(ctx context.Context, r *repo.Repository, ev act
 
 	_, err := r.InsertActivityEvent(ctx, row)
 	return err
+}
+
+// configChange is one configuration entity's change, as recordConfigChange
+// takes it: unredacted snapshots straight from the Snapshot* functions.
+type configChange struct {
+	kind configmanifest.Kind
+	// id is the entity's subject id: its row id, or a setting's key.
+	id      string
+	name    string
+	before  configmanifest.Snapshot
+	after   configmanifest.Snapshot
+	related []model.ActivitySubject
+	cause   *activity.ConfigCause
+}
+
+// recordConfigChange records c through r, the producer's transactional
+// repository, unless nothing changed. The comparison runs on the unredacted
+// snapshots, so a change to a secret alone counts as a change; the event
+// stores them only after redaction through the manifest.
+func (s *ActivityService) recordConfigChange(ctx context.Context, r *repo.Repository, c configChange) error {
+	if reflect.DeepEqual(c.before, c.after) {
+		return nil
+	}
+	entity, ok := configmanifest.Lookup(c.kind)
+	if !ok {
+		return apperrors.Internalf("record config change: %q is not a configuration kind", c.kind).
+			Op("ActivityService.recordConfigChange").NotRetryable()
+	}
+	before, after := entity.Redact(c.id, c.before, c.after)
+	return s.Record(ctx, r, activity.ConfigChange{
+		Subject: model.ActivitySubjectType(c.kind),
+		ID:      c.id,
+		Name:    c.name,
+		Before:  before,
+		After:   after,
+		Related: c.related,
+		Cause:   c.cause,
+	})
 }
 
 // ActivityFilter selects events for List. Zero fields don't filter; set fields

@@ -51,9 +51,10 @@ func TestConstructors(t *testing.T) {
 	}
 }
 
-// TestSystemCallers fails when principal.System is called outside cmd/api or a
-// test file. A system principal anywhere else would let a request-path write be
-// attributed to Arrflix instead of the person who made it.
+// TestSystemCallers fails when principal.System is called outside cmd/api, the
+// testapp harness (which boots the app the way cmd/api does) or a test file. A
+// system principal anywhere else would let a request-path write be attributed
+// to Arrflix instead of the person who made it.
 func TestSystemCallers(t *testing.T) {
 	t.Parallel()
 
@@ -61,7 +62,11 @@ func TestSystemCallers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := filepath.Join(root, "cmd", "api") + string(filepath.Separator)
+	sep := string(filepath.Separator)
+	allowed := []string{
+		filepath.Join(root, "cmd", "api") + sep,
+		filepath.Join(root, "internal", "test", "testapp") + sep,
+	}
 
 	var offenders []string
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -74,9 +79,13 @@ func TestSystemCallers(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") ||
-			strings.HasPrefix(path, allowed) {
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
+		}
+		for _, dir := range allowed {
+			if strings.HasPrefix(path, dir) {
+				return nil
+			}
 		}
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
@@ -104,7 +113,7 @@ func TestSystemCallers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(offenders) > 0 {
-		t.Fatalf("principal.System may only be called from cmd/api or tests; called from:\n  %s",
+		t.Fatalf("principal.System may only be called from cmd/api, internal/test/testapp or tests; called from:\n  %s",
 			strings.Join(offenders, "\n  "))
 	}
 }

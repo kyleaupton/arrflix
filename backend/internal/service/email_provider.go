@@ -4,20 +4,22 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/repo"
 )
 
-// EmailProviderService is pure persistence + validation for the singleton
-// email provider. The test-send lives in the handler (which owns the email
-// Manager), mirroring how downloader connection tests live in the handler.
+// EmailProviderService is persistence + validation for the singleton email
+// provider. The test-send lives in the handler (which owns the email Manager),
+// mirroring how downloader connection tests live in the handler.
 type EmailProviderService struct {
-	repo *repo.Repository
+	repo     *repo.Repository
+	activity *ActivityService
 }
 
-func NewEmailProviderService(r *repo.Repository) *EmailProviderService {
-	return &EmailProviderService{repo: r}
+func NewEmailProviderService(r *repo.Repository, act *ActivityService) *EmailProviderService {
+	return &EmailProviderService{repo: r, activity: act}
 }
 
 // SaveEmailProviderParams is the domain-shaped write input. A nil Password
@@ -87,48 +89,65 @@ func (s *EmailProviderService) Save(ctx context.Context, params SaveEmailProvide
 		return model.EmailProvider{}, err.Op("EmailProviderService.Save")
 	}
 
-	existing, found, err := s.repo.GetEmailProvider(ctx)
-	if err != nil {
-		return model.EmailProvider{}, err
-	}
+	var out model.EmailProvider
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		existing, found, err := r.GetEmailProviderForUpdate(ctx)
+		if err != nil {
+			return err
+		}
 
-	password := params.Password
-	if password == nil && found {
-		password = existing.Password
-	}
+		password := params.Password
+		if password == nil && found {
+			password = existing.Password
+		}
 
-	if !found {
-		return s.repo.CreateEmailProvider(ctx, repo.CreateEmailProviderParams{
-			Provider:      params.Provider,
-			FromAddress:   params.FromAddress,
-			FromName:      params.FromName,
-			ReplyTo:       params.ReplyTo,
-			Host:          params.Host,
-			Port:          params.Port,
-			Security:      params.Security,
-			Auth:          params.Auth,
-			Username:      params.Username,
-			Password:      password,
-			SkipTLSVerify: params.SkipTLSVerify,
-			ConfigJSON:    params.ConfigJSON,
-			Enabled:       params.Enabled,
-		})
-	}
+		if !found {
+			out, err = r.CreateEmailProvider(ctx, repo.CreateEmailProviderParams{
+				Provider:      params.Provider,
+				FromAddress:   params.FromAddress,
+				FromName:      params.FromName,
+				ReplyTo:       params.ReplyTo,
+				Host:          params.Host,
+				Port:          params.Port,
+				Security:      params.Security,
+				Auth:          params.Auth,
+				Username:      params.Username,
+				Password:      password,
+				SkipTLSVerify: params.SkipTLSVerify,
+				ConfigJSON:    params.ConfigJSON,
+				Enabled:       params.Enabled,
+			})
+		} else {
+			out, err = r.UpdateEmailProvider(ctx, repo.UpdateEmailProviderParams{
+				ID:            existing.ID,
+				Provider:      params.Provider,
+				FromAddress:   params.FromAddress,
+				FromName:      params.FromName,
+				ReplyTo:       params.ReplyTo,
+				Host:          params.Host,
+				Port:          params.Port,
+				Security:      params.Security,
+				Auth:          params.Auth,
+				Username:      params.Username,
+				Password:      password,
+				SkipTLSVerify: params.SkipTLSVerify,
+				ConfigJSON:    params.ConfigJSON,
+				Enabled:       params.Enabled,
+			})
+		}
+		if err != nil {
+			return err
+		}
 
-	return s.repo.UpdateEmailProvider(ctx, repo.UpdateEmailProviderParams{
-		ID:            existing.ID,
-		Provider:      params.Provider,
-		FromAddress:   params.FromAddress,
-		FromName:      params.FromName,
-		ReplyTo:       params.ReplyTo,
-		Host:          params.Host,
-		Port:          params.Port,
-		Security:      params.Security,
-		Auth:          params.Auth,
-		Username:      params.Username,
-		Password:      password,
-		SkipTLSVerify: params.SkipTLSVerify,
-		ConfigJSON:    params.ConfigJSON,
-		Enabled:       params.Enabled,
+		c := configChange{
+			kind:  configmanifest.KindEmailProvider,
+			id:    out.ID.String(),
+			after: configmanifest.SnapshotEmailProvider(out),
+		}
+		if found {
+			c.before = configmanifest.SnapshotEmailProvider(existing)
+		}
+		return s.activity.recordConfigChange(ctx, r, c)
 	})
+	return out, err
 }

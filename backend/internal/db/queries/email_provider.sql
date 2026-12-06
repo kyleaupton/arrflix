@@ -4,6 +4,11 @@
 select * from email_provider
 limit 1;
 
+-- name: GetEmailProviderForUpdate :one
+select * from email_provider
+limit 1
+for update;
+
 -- name: CreateEmailProvider :one
 insert into email_provider (
   provider, from_address, from_name, reply_to,

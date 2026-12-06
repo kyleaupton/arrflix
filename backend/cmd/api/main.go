@@ -127,10 +127,10 @@ func main() {
 	// needs no operator setup. EnsureConfig makes the keypair a startup invariant
 	// (generated exactly once — regenerating would invalidate every subscription).
 	// A failure degrades push only; the rest of the app keeps running.
-	pushManager := push.NewManager(repo)
-	if _, err := pushManager.EnsureConfig(ctx); err != nil {
+	if _, err := services.VAPID.EnsureConfig(ctx); err != nil {
 		logg.Error().Err(err).Msg("failed to initialize VAPID config; push disabled")
 	}
+	pushManager := push.NewManager(repo)
 
 	// HTTP. NewServer wires chi (top-level) + humachi + Echo (catch-all);
 	// the chi router is what we bind to the listener.

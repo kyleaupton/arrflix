@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
 )
@@ -21,7 +22,7 @@ func TestUsers_PlexOnboardingAssignsRequester(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	if err := app.Services.Settings.Set(ctx, "auth.signup_strategy", "open"); err != nil {
+	if err := app.Services.Settings.Set(principal.With(ctx, principal.System("test")), "auth.signup_strategy", "open"); err != nil {
 		t.Fatalf("set signup strategy: %v", err)
 	}
 

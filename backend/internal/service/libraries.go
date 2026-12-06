@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/configmanifest"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
@@ -13,12 +14,13 @@ import (
 )
 
 type LibrariesService struct {
-	repo *repo.Repository
-	log  *logger.Logger
+	repo     *repo.Repository
+	log      *logger.Logger
+	activity *ActivityService
 }
 
-func NewLibrariesService(r *repo.Repository, l *logger.Logger) *LibrariesService {
-	return &LibrariesService{repo: r, log: l}
+func NewLibrariesService(r *repo.Repository, l *logger.Logger, act *ActivityService) *LibrariesService {
+	return &LibrariesService{repo: r, log: l, activity: act}
 }
 
 func (s *LibrariesService) List(ctx context.Context) ([]model.Library, error) {
@@ -37,31 +39,80 @@ func (s *LibrariesService) Create(ctx context.Context, name, typ, rootPath strin
 	if err := s.validateLibraryInput(name, typ, rootPath); err != nil {
 		return model.Library{}, err.Op("LibrariesService.Create")
 	}
-	return s.repo.CreateLibrary(ctx, repo.CreateLibraryParams{
-		Name:      name,
-		Type:      typ,
-		RootPath:  rootPath,
-		Enabled:   enabled,
-		IsDefault: isDefault,
+	var out model.Library
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		lib, err := r.CreateLibrary(ctx, repo.CreateLibraryParams{
+			Name:      name,
+			Type:      typ,
+			RootPath:  rootPath,
+			Enabled:   enabled,
+			IsDefault: isDefault,
+		})
+		if err != nil {
+			return err
+		}
+		out = lib
+		return s.recordChange(ctx, r, lib.ID, nil, &lib)
 	})
+	return out, err
 }
 
 func (s *LibrariesService) Update(ctx context.Context, id uuid.UUID, name, typ, rootPath string, enabled bool, isDefault bool) (model.Library, error) {
 	if err := s.validateLibraryInput(name, typ, rootPath); err != nil {
 		return model.Library{}, err.Op("LibrariesService.Update")
 	}
-	return s.repo.UpdateLibrary(ctx, repo.UpdateLibraryParams{
-		ID:        id,
-		Name:      name,
-		Type:      typ,
-		RootPath:  rootPath,
-		Enabled:   enabled,
-		IsDefault: isDefault,
+	var out model.Library
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := r.GetLibraryForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		lib, err := r.UpdateLibrary(ctx, repo.UpdateLibraryParams{
+			ID:        id,
+			Name:      name,
+			Type:      typ,
+			RootPath:  rootPath,
+			Enabled:   enabled,
+			IsDefault: isDefault,
+		})
+		if err != nil {
+			return err
+		}
+		out = lib
+		return s.recordChange(ctx, r, id, &before, &lib)
+	})
+	return out, err
+}
+
+// Delete removes the library. Deleting one that doesn't exist succeeds and
+// records nothing.
+func (s *LibrariesService) Delete(ctx context.Context, id uuid.UUID) error {
+	return s.repo.InTx(ctx, func(r *repo.Repository) error {
+		before, err := r.GetLibraryForUpdate(ctx, id)
+		if apperrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := r.DeleteLibrary(ctx, id); err != nil {
+			return err
+		}
+		return s.recordChange(ctx, r, id, &before, nil)
 	})
 }
 
-func (s *LibrariesService) Delete(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteLibrary(ctx, id)
+// recordChange records a library's change; a nil before is a create and a nil
+// after a delete.
+func (s *LibrariesService) recordChange(ctx context.Context, r *repo.Repository, id uuid.UUID, before, after *model.Library) error {
+	c := configChange{kind: configmanifest.KindLibrary, id: id.String()}
+	if before != nil {
+		c.before, c.name = configmanifest.SnapshotLibrary(*before), before.Name
+	}
+	if after != nil {
+		c.after, c.name = configmanifest.SnapshotLibrary(*after), after.Name
+	}
+	return s.activity.recordConfigChange(ctx, r, c)
 }
 
 // validateLibraryInput collects every field-level problem with the supplied

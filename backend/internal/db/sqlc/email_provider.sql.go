@@ -110,6 +110,36 @@ func (q *Queries) GetEmailProvider(ctx context.Context) (EmailProvider, error) {
 	return i, err
 }
 
+const getEmailProviderForUpdate = `-- name: GetEmailProviderForUpdate :one
+select id, provider, from_address, from_name, reply_to, host, port, security, auth, username, password, skip_tls_verify, config_json, enabled, created_at, updated_at from email_provider
+limit 1
+for update
+`
+
+func (q *Queries) GetEmailProviderForUpdate(ctx context.Context) (EmailProvider, error) {
+	row := q.db.QueryRow(ctx, getEmailProviderForUpdate)
+	var i EmailProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Provider,
+		&i.FromAddress,
+		&i.FromName,
+		&i.ReplyTo,
+		&i.Host,
+		&i.Port,
+		&i.Security,
+		&i.Auth,
+		&i.Username,
+		&i.Password,
+		&i.SkipTlsVerify,
+		&i.ConfigJson,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateEmailProvider = `-- name: UpdateEmailProvider :one
 update email_provider
 set provider = $1,

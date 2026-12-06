@@ -168,6 +168,16 @@ Which entities are configuration, which of their fields are secret, and how they
 - **Data:** the before and after snapshot of **that one entity** — one routing rule, one quality profile with its format scores — never the whole configuration. A few hundred bytes to a few KB. Secret fields are redacted per the manifest. Snapshots, not patches: the diff is computed when read, and a snapshot is what undo restores.
 - No evidence table; the snapshot is the evidence.
 
+**Snapshots.** Each kind has a snapshot function in `internal/configmanifest` (`SnapshotDownloader`, `SnapshotLibrary`, …) that builds the snapshot field by field, never by marshaling the `model.*` type: secrets are `json:"-"` on the models, so a plain marshal would drop them and redaction could never report one as changed. Each secret appears under the field name the manifest declares. A snapshot holds what the entity says: its settings, the entities it references by id, and its child rows in a stable order (a downloader's path mappings, sorted). It leaves out the entity's id (that is the subject), `createdAt`, `updatedAt`, a setting's `version`, and a routing rule's `position`.
+
+**Subjects.** The entity is primary: its row id, a setting's key, or `all` for a singleton that covers a whole table. The entities it references are related. A reorder (`routing_rules.reordered`) has `routing_rule/all` as its primary subject; positions live only in that event, which is why a rule's snapshot leaves `position` out.
+
+**Recording.** Every write runs in one transaction: read the before under a row lock, write, read the after, record. The before and after are compared **unredacted**, so a change to a secret alone is a change; an update that changes nothing records nothing. Only then are both snapshots redacted and stored. A write that fails or rolls back records nothing.
+
+**Cause.** `data.cause: {kind, id}` marks a change to this entity made by a write to another entity, not only by a delete. Making a downloader the default records `downloader.updated` for the previous default, with the promoted downloader as its cause. The cause is also a related subject, so the change appears on the causing entity's timeline.
+
+**Write paths.** Each kind records the writes it actually has. Downloaders and libraries: created, updated, deleted. The email provider and settings are saved by upsert: `.created` the first time, `.updated` after; neither has a delete. The VAPID config is generated once at startup: `.created` only. Startup seeds (the VAPID config, the TMDB key from the environment) record under the principal startup runs with, `System("startup")`.
+
 Change history is not a backup. Retention can prune it, and rebuilding the whole configuration at a past moment would mean replaying every event. Export, import and whole-configuration versions are the manifest's concern.
 
 ## Existing tables

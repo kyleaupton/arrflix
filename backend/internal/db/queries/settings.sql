@@ -1,6 +1,9 @@
 -- name: GetSetting :one
 SELECT key, type, value_json, version, updated_at FROM app_setting WHERE key = $1;
 
+-- name: GetSettingForUpdate :one
+SELECT key, type, value_json, version, updated_at FROM app_setting WHERE key = $1 FOR UPDATE;
+
 -- name: ListSettings :many
 SELECT key, type, value_json, version, updated_at FROM app_setting ORDER BY key;
 

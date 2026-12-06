@@ -75,6 +75,16 @@ func (r *Repository) GetLibrary(ctx context.Context, id uuid.UUID) (model.Librar
 	return toModelLibrary(row), nil
 }
 
+// GetLibraryForUpdate returns the library and locks its row until the
+// surrounding transaction ends.
+func (r *Repository) GetLibraryForUpdate(ctx context.Context, id uuid.UUID) (model.Library, error) {
+	row, err := r.Q.GetLibraryForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.Library{}, apperrors.FromPg(err, "library %s not found", id)
+	}
+	return toModelLibrary(row), nil
+}
+
 func (r *Repository) GetDefaultLibrary(ctx context.Context, typ string) (model.Library, error) {
 	row, err := r.Q.GetDefaultLibrary(ctx, typ)
 	if err != nil {

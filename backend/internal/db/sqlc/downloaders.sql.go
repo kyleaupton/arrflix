@@ -93,6 +93,32 @@ func (q *Queries) GetDefaultDownloader(ctx context.Context, protocol string) (Do
 	return i, err
 }
 
+const getDefaultDownloaderForUpdate = `-- name: GetDefaultDownloaderForUpdate :one
+select id, name, type, protocol, url, username, password, config_json, enabled, "default", created_at, updated_at from downloader
+where protocol = $1 and "default" = true
+for update
+`
+
+func (q *Queries) GetDefaultDownloaderForUpdate(ctx context.Context, protocol string) (Downloader, error) {
+	row := q.db.QueryRow(ctx, getDefaultDownloaderForUpdate, protocol)
+	var i Downloader
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Protocol,
+		&i.Url,
+		&i.Username,
+		&i.Password,
+		&i.ConfigJson,
+		&i.Enabled,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getDownloader = `-- name: GetDownloader :one
 select id, name, type, protocol, url, username, password, config_json, enabled, "default", created_at, updated_at from downloader
 where id = $1
@@ -100,6 +126,32 @@ where id = $1
 
 func (q *Queries) GetDownloader(ctx context.Context, id pgtype.UUID) (Downloader, error) {
 	row := q.db.QueryRow(ctx, getDownloader, id)
+	var i Downloader
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Protocol,
+		&i.Url,
+		&i.Username,
+		&i.Password,
+		&i.ConfigJson,
+		&i.Enabled,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getDownloaderForUpdate = `-- name: GetDownloaderForUpdate :one
+select id, name, type, protocol, url, username, password, config_json, enabled, "default", created_at, updated_at from downloader
+where id = $1
+for update
+`
+
+func (q *Queries) GetDownloaderForUpdate(ctx context.Context, id pgtype.UUID) (Downloader, error) {
+	row := q.db.QueryRow(ctx, getDownloaderForUpdate, id)
 	var i Downloader
 	err := row.Scan(
 		&i.ID,

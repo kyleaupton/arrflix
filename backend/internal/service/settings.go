@@ -13,20 +13,22 @@ import (
 
 type SettingsService struct {
 	repo     *repo.Repository
+	activity *ActivityService
 	mu       sync.RWMutex
 	mem      map[string]any
 	onChange map[string]func(ctx context.Context, val any) error
 }
 
-func NewSettingsService(r *repo.Repository) *SettingsService {
+func NewSettingsService(r *repo.Repository, act *ActivityService) *SettingsService {
 	return &SettingsService{
 		repo:     r,
+		activity: act,
 		mem:      make(map[string]any),
 		onChange: make(map[string]func(ctx context.Context, val any) error),
 	}
 }
 
-// OnChange registers a callback that fires after a setting is persisted.
+// OnChange registers a callback that fires after a setting change commits.
 func (s *SettingsService) OnChange(key string, fn func(ctx context.Context, val any) error) {
 	s.onChange[key] = fn
 }
@@ -39,28 +41,7 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]any, error) {
 	}
 	out := make(map[string]any, len(rows))
 	for _, it := range rows {
-		switch it.Type {
-		case string(configmanifest.SettingText):
-			var v string
-			_ = json.Unmarshal(it.ValueJSON, &v)
-			out[it.Key] = v
-		case string(configmanifest.SettingBool):
-			var v bool
-			_ = json.Unmarshal(it.ValueJSON, &v)
-			out[it.Key] = v
-		case string(configmanifest.SettingInt):
-			var v int64
-			_ = json.Unmarshal(it.ValueJSON, &v)
-			out[it.Key] = v
-		case string(configmanifest.SettingJSON):
-			var v any
-			_ = json.Unmarshal(it.ValueJSON, &v)
-			out[it.Key] = v
-		default:
-			var v any
-			_ = json.Unmarshal(it.ValueJSON, &v)
-			out[it.Key] = v
-		}
+		out[it.Key] = decodeSettingValue(it.Type, it.ValueJSON)
 	}
 	for k, spec := range configmanifest.Registry {
 		if _, ok := out[k]; !ok {
@@ -102,24 +83,7 @@ func (s *SettingsService) GetRaw(ctx context.Context, key string) (any, error) {
 	}
 	for _, it := range rows {
 		if it.Key == key {
-			switch it.Type {
-			case string(configmanifest.SettingText):
-				var v string
-				_ = json.Unmarshal(it.ValueJSON, &v)
-				return v, nil
-			case string(configmanifest.SettingBool):
-				var v bool
-				_ = json.Unmarshal(it.ValueJSON, &v)
-				return v, nil
-			case string(configmanifest.SettingInt):
-				var v int64
-				_ = json.Unmarshal(it.ValueJSON, &v)
-				return v, nil
-			default:
-				var v any
-				_ = json.Unmarshal(it.ValueJSON, &v)
-				return v, nil
-			}
+			return decodeSettingValue(it.Type, it.ValueJSON), nil
 		}
 	}
 	return spec.Default, nil
@@ -198,9 +162,31 @@ func (s *SettingsService) Set(ctx context.Context, key string, val any) error {
 	if b, err = json.Marshal(val); err != nil {
 		return apperrors.Internalf("marshal setting value: %v", err).Op("SettingsService.Set")
 	}
-	if err := s.repo.Upsert(ctx, key, typ, b); err != nil {
+	err = s.repo.InTx(ctx, func(r *repo.Repository) error {
+		c := configChange{kind: configmanifest.KindSetting, id: key, name: key}
+		before, found, err := r.GetSettingForUpdate(ctx, key)
+		if err != nil {
+			return err
+		}
+		if found {
+			c.before = configmanifest.SnapshotSetting(key, decodeSettingValue(before.Type, before.ValueJSON))
+		}
+		if err := r.Upsert(ctx, key, typ, b); err != nil {
+			return err
+		}
+		after, err := r.Get(ctx, key)
+		if err != nil {
+			return err
+		}
+		c.after = configmanifest.SnapshotSetting(key, decodeSettingValue(after.Type, after.ValueJSON))
+		return s.activity.recordConfigChange(ctx, r, c)
+	})
+	if err != nil {
 		return err
 	}
+
+	// The change is committed and recorded; a hook error below is returned
+	// but doesn't undo it.
 	s.mu.Lock()
 	s.mem[key] = val
 	s.mu.Unlock()
@@ -211,4 +197,26 @@ func (s *SettingsService) Set(ctx context.Context, key string, val any) error {
 		}
 	}
 	return nil
+}
+
+// decodeSettingValue decodes a stored setting value as its declared type.
+func decodeSettingValue(typ string, raw []byte) any {
+	switch typ {
+	case string(configmanifest.SettingText):
+		var v string
+		_ = json.Unmarshal(raw, &v)
+		return v
+	case string(configmanifest.SettingBool):
+		var v bool
+		_ = json.Unmarshal(raw, &v)
+		return v
+	case string(configmanifest.SettingInt):
+		var v int64
+		_ = json.Unmarshal(raw, &v)
+		return v
+	default:
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
 }

@@ -8,6 +8,7 @@ import (
 
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
 )
@@ -23,7 +24,7 @@ func TestAuth_PlexNewUserIdentityFailureWritesNothing(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	if err := app.Services.Settings.Set(ctx, "auth.signup_strategy", "open"); err != nil {
+	if err := app.Services.Settings.Set(principal.With(ctx, principal.System("test")), "auth.signup_strategy", "open"); err != nil {
 		t.Fatalf("set signup strategy: %v", err)
 	}
 
@@ -49,7 +50,7 @@ func TestAuth_PlexNewUserLinksIdentity(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	if err := app.Services.Settings.Set(ctx, "auth.signup_strategy", "open"); err != nil {
+	if err := app.Services.Settings.Set(principal.With(ctx, principal.System("test")), "auth.signup_strategy", "open"); err != nil {
 		t.Fatalf("set signup strategy: %v", err)
 	}
 

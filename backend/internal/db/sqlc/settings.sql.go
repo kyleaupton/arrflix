@@ -26,6 +26,23 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (AppSetting, error
 	return i, err
 }
 
+const getSettingForUpdate = `-- name: GetSettingForUpdate :one
+SELECT key, type, value_json, version, updated_at FROM app_setting WHERE key = $1 FOR UPDATE
+`
+
+func (q *Queries) GetSettingForUpdate(ctx context.Context, key string) (AppSetting, error) {
+	row := q.db.QueryRow(ctx, getSettingForUpdate, key)
+	var i AppSetting
+	err := row.Scan(
+		&i.Key,
+		&i.Type,
+		&i.ValueJson,
+		&i.Version,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listSettings = `-- name: ListSettings :many
 SELECT key, type, value_json, version, updated_at FROM app_setting ORDER BY key
 `

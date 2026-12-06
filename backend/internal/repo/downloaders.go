@@ -3,8 +3,10 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	dbgen "github.com/kyleaupton/arrflix/internal/db/sqlc"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
@@ -101,6 +103,30 @@ func (r *Repository) GetDownloader(ctx context.Context, id uuid.UUID) (model.Dow
 		return model.Downloader{}, apperrors.FromPg(err, "downloader %s not found", id)
 	}
 	return r.withPathMappings(ctx, toModelDownloader(row))
+}
+
+// GetDownloaderForUpdate returns the downloader with its path mappings and
+// locks its row until the surrounding transaction ends.
+func (r *Repository) GetDownloaderForUpdate(ctx context.Context, id uuid.UUID) (model.Downloader, error) {
+	row, err := r.Q.GetDownloaderForUpdate(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return model.Downloader{}, apperrors.FromPg(err, "downloader %s not found", id)
+	}
+	return r.withPathMappings(ctx, toModelDownloader(row))
+}
+
+// GetDefaultDownloaderForUpdate returns the protocol's default downloader, if
+// there is one, and locks its row until the surrounding transaction ends.
+func (r *Repository) GetDefaultDownloaderForUpdate(ctx context.Context, protocol string) (model.Downloader, bool, error) {
+	row, err := r.Q.GetDefaultDownloaderForUpdate(ctx, protocol)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.Downloader{}, false, nil
+		}
+		return model.Downloader{}, false, apperrors.FromPg(err, "get default %s downloader", protocol)
+	}
+	dl, err := r.withPathMappings(ctx, toModelDownloader(row))
+	return dl, err == nil, err
 }
 
 func (r *Repository) GetDefaultDownloader(ctx context.Context, protocol string) (model.Downloader, error) {

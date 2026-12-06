@@ -50,9 +50,10 @@ func Anonymous(client string) model.Principal {
 // System is Arrflix acting on its own behalf; component names the part doing
 // it ("startup", "import-worker", …).
 //
-// Only cmd/api (where background context roots are created) and tests may call
-// this; TestSystemCallers enforces it. Anywhere else, code acts as whatever
-// principal its context already carries.
+// Only cmd/api (where background context roots are created), the testapp
+// harness that boots the app the same way, and tests may call this;
+// TestSystemCallers enforces it. Anywhere else, code acts as whatever principal
+// its context already carries.
 func System(component string) model.Principal {
 	return model.Principal{
 		Credential: model.CredentialSystem,

@@ -309,7 +309,7 @@ func TestRouting_SaveToDeletedFailsManualGrabVisibly(t *testing.T) {
 
 	log := logger.New(true)
 	tmdbSvc := service.NewTmdbServiceWithClient(r, log, tmdbClient)
-	media := service.NewMediaService(r, log, tmdbSvc, service.NewSettingsService(r))
+	media := service.NewMediaService(r, log, tmdbSvc, service.NewSettingsService(r, service.NewActivityService(r)))
 	source := stubIndexerSource{
 		SearchFn: func(context.Context, indexer.SearchQuery) ([]indexer.SearchResult, error) {
 			return []indexer.SearchResult{cannedResult()}, nil

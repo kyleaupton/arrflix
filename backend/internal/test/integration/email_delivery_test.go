@@ -18,6 +18,7 @@ import (
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/notifications"
 	"github.com/kyleaupton/arrflix/internal/notifications/emailadapter"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
@@ -146,7 +147,8 @@ func (c *smtpCatcher) waitForEmail(t *testing.T) capturedEmail {
 func seedEmailProvider(t *testing.T, ctx context.Context, r *repo.Repository, host string, port int, enabled bool) {
 	t.Helper()
 	security := "none"
-	svc := service.NewEmailProviderService(r)
+	svc := service.NewEmailProviderService(r, service.NewActivityService(r))
+	ctx = principal.With(ctx, principal.System("test"))
 	if _, err := svc.Save(ctx, service.SaveEmailProviderParams{
 		Provider:    "smtp",
 		FromAddress: "arrflix@test.local",

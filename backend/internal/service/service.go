@@ -55,6 +55,7 @@ type Services struct {
 	Tmdb               *TmdbService
 	UnmatchedFiles     *UnmatchedFilesService
 	Users              *UsersService
+	VAPID              *VAPIDService
 	Wants              *WantService
 	Filesystem         *FilesystemService
 	Version            *VersionService
@@ -66,7 +67,8 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		o.apply(cfg)
 	}
 
-	settings := NewSettingsService(r)
+	activity := NewActivityService(r)
+	settings := NewSettingsService(r, activity)
 
 	// Resolve TMDB API key: prefer DB setting, fall back to env var
 	tmdbKey := c.TmdbAPIKey
@@ -131,13 +133,13 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	matchDecisionsSvc := NewMatchDecisionsService(r, l, tmdb, enrichment, metadataProvider, settings)
 
 	return &Services{
-		Activity:           NewActivityService(r),
+		Activity:           activity,
 		Acquisition:        NewAcquisitionService(r, l, indexerSource, routingSvc, quality, proposals),
 		Auth:               NewAuthService(r, cfg, settings, invites),
 		Authz:              authz,
-		Downloaders:        NewDownloadersService(r),
+		Downloaders:        NewDownloadersService(r, activity),
 		DownloadCandidates: NewDownloadCandidatesService(r, l, indexerSource, media, routingSvc),
-		EmailProvider:      NewEmailProviderService(r),
+		EmailProvider:      NewEmailProviderService(r, activity),
 		DownloadJobs:       downloadJobs,
 		Enrichment:         enrichment,
 		Invites:            invites,
@@ -146,7 +148,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Import:             NewImportService(r, l),
 		ImportTasks:        NewImportTasksService(r),
 		Indexer:            indexer,
-		Libraries:          NewLibrariesService(r, l),
+		Libraries:          NewLibrariesService(r, l, activity),
 		Matcher:            matcherSvc,
 		MatchDecisions:     matchDecisionsSvc,
 		Media:              media,
@@ -168,6 +170,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Tracking:           NewTrackingService(r, wants, authz),
 		UnmatchedFiles:     NewUnmatchedFilesService(r, l, tmdb),
 		Users:              users,
+		VAPID:              NewVAPIDService(r, activity),
 		Wants:              wants,
 		Version:            NewVersionService(r, l),
 	}

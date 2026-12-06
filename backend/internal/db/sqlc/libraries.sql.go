@@ -98,6 +98,28 @@ func (q *Queries) GetLibrary(ctx context.Context, id pgtype.UUID) (Library, erro
 	return i, err
 }
 
+const getLibraryForUpdate = `-- name: GetLibraryForUpdate :one
+select id, name, type, root_path, enabled, "default", created_at, updated_at from library
+where id = $1
+for update
+`
+
+func (q *Queries) GetLibraryForUpdate(ctx context.Context, id pgtype.UUID) (Library, error) {
+	row := q.db.QueryRow(ctx, getLibraryForUpdate, id)
+	var i Library
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.RootPath,
+		&i.Enabled,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listLibraries = `-- name: ListLibraries :many
 select id, name, type, root_path, enabled, "default", created_at, updated_at from library
 order by name asc

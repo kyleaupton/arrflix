@@ -35,6 +35,7 @@ import (
 	internalhttp "github.com/kyleaupton/arrflix/internal/http"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/push"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
@@ -74,7 +75,9 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 		fn(o)
 	}
 
-	ctx := t.Context()
+	// Setup runs as startup does, under the system principal, so the
+	// configuration it writes is recorded like a real boot's.
+	ctx := principal.With(t.Context(), principal.System("startup"))
 
 	jwtSecret := randomHex(t, 32)
 
@@ -135,10 +138,10 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 	}
 	token := issued.AccessToken
 
-	pm := push.NewManager(r)
-	if _, err := pm.EnsureConfig(ctx); err != nil {
+	if _, err := services.VAPID.EnsureConfig(ctx); err != nil {
 		t.Fatalf("testapp: ensure vapid config: %v", err)
 	}
+	pm := push.NewManager(r)
 
 	srv := internalhttp.NewServer(cfg, logg, pool, services, r, dm, em, pm, broker)
 
