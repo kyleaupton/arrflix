@@ -45,6 +45,7 @@ New work doesn't grow these specs. It gets a short per-ticket spec, and the owni
 | [Story 9: Not out yet](./stories/09-not-out-yet.md) | Asking for something that isn't released |
 | [Activity](./patterns/audit/README.md) | Events, evidence, and the story of the library (V1: configuration history) |
 | [Config manifest](./patterns/config-manifest/README.md) | What counts as configuration (V1: classification and secret fields) |
+| [MCP](./patterns/mcp/README.md) | The agent door: tool rules, authorization, results and errors |
 
 ### as-built
 
