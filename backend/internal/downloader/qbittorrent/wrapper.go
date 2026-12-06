@@ -155,9 +155,12 @@ func (c *qBittorrentClient) addTorrentFile(ctx context.Context, torrentURL strin
 	var result downloader.AddResult
 
 	// Fetch the .torrent file from the URL (e.g. Prowlarr proxy)
-	torrentBytes, torrentFilename, err := c.fetchTorrentFile(ctx, torrentURL)
+	torrentBytes, torrentFilename, magnetURL, err := c.fetchTorrentFile(ctx, torrentURL)
 	if err != nil {
 		return result, fmt.Errorf("fetch torrent file: %w", err)
+	}
+	if magnetURL != "" {
+		return c.addMagnet(ctx, magnetURL, opts, tags)
 	}
 
 	hash, err := downloader.TorrentInfoHash(torrentBytes)
@@ -388,27 +391,45 @@ func extractNameFromMagnet(magnetURL string) string {
 	return ""
 }
 
-// fetchTorrentFile downloads a .torrent file from the given URL.
-func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL string) ([]byte, string, error) {
+// fetchTorrentFile downloads a .torrent file from the given URL. Some
+// indexers answer a .torrent link with a redirect to a magnet: URI; that
+// redirect is not followed, and the magnet is returned instead of a file.
+// Redirects to http(s) URLs are followed as usual.
+func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL string) (data []byte, filename, magnetURL string, err error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", torrentURL, nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("create request: %w", err)
+		return nil, "", "", fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("User-Agent", "Arrflix/1.0")
 
-	httpClient := &http.Client{Timeout: 30 * time.Second}
+	httpClient := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if next.URL.Scheme == "magnet" {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		},
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("fetch torrent: %w", err)
+		return nil, "", "", fmt.Errorf("fetch torrent: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, "", fmt.Errorf("unexpected status %d: %s", resp.StatusCode, string(body[:min(len(body), 200)]))
+	if loc := resp.Header.Get("Location"); isRedirect(resp.StatusCode) && strings.HasPrefix(strings.ToLower(loc), "magnet:") {
+		return nil, "", loc, nil
 	}
 
-	filename := "download.torrent"
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, "", "", fmt.Errorf("unexpected status %d: %s", resp.StatusCode, string(body[:min(len(body), 200)]))
+	}
+
+	filename = "download.torrent"
 	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
 		if _, params, err := mime.ParseMediaType(cd); err == nil {
 			if fn, ok := params["filename"]; ok {
@@ -421,16 +442,25 @@ func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL str
 		}
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	data, err = io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, "", fmt.Errorf("read response: %w", err)
+		return nil, "", "", fmt.Errorf("read response: %w", err)
 	}
 
 	if len(data) == 0 {
-		return nil, "", fmt.Errorf("empty response")
+		return nil, "", "", fmt.Errorf("empty response")
 	}
 
-	return data, filename, nil
+	return data, filename, "", nil
+}
+
+func isRedirect(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	}
+	return false
 }
 
 // buildTorrentUploadForm creates a multipart form body for uploading a .torrent file.

@@ -79,7 +79,9 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 		}
 
 		// Update identity with fresh token
-		s.upsertIdentity(ctx, user.ID, plexSubject, username, plexToken, raw)
+		if err := upsertPlexIdentity(ctx, s.repo, user.ID, plexSubject, username, plexToken, raw); err != nil {
+			return model.User{}, err
+		}
 
 		return user, nil
 	}
@@ -88,7 +90,9 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 	existingUser, err := s.repo.GetUserByEmail(ctx, email)
 	if err == nil {
 		// Existing active user found — link Plex identity to their account
-		s.upsertIdentity(ctx, existingUser.ID, plexSubject, username, plexToken, raw)
+		if err := upsertPlexIdentity(ctx, s.repo, existingUser.ID, plexSubject, username, plexToken, raw); err != nil {
+			return model.User{}, err
+		}
 		return existingUser, nil
 	}
 
@@ -109,9 +113,9 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 		}
 	}
 
-	// The user and their requester role are written together so a failed role
-	// assignment never leaves a user with no role. Repo translates unique
-	// violations to Conflict.
+	// The user, their requester role and their Plex identity are written
+	// together so a failed write never leaves a user with no role or an
+	// unlinked Plex account. Repo translates unique violations to Conflict.
 	var user model.User
 	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
 		role, err := tx.GetRoleByName(ctx, model.RoleRequester)
@@ -122,20 +126,20 @@ func (s *AuthService) LoginWithPlex(ctx context.Context, plexSubject, email, use
 		if err != nil {
 			return err
 		}
-		return tx.AssignRole(ctx, user.ID, role.ID)
+		if err := tx.AssignRole(ctx, user.ID, role.ID); err != nil {
+			return err
+		}
+		return upsertPlexIdentity(ctx, tx, user.ID, plexSubject, username, plexToken, raw)
 	})
 	if err != nil {
 		return model.User{}, err
 	}
 
-	// Link Plex identity
-	s.upsertIdentity(ctx, user.ID, plexSubject, username, plexToken, raw)
-
 	return user, nil
 }
 
-func (s *AuthService) upsertIdentity(ctx context.Context, userID uuid.UUID, plexSubject, username, plexToken string, raw json.RawMessage) {
-	_, _ = s.repo.UpsertIdentity(ctx, repo.UpsertIdentityParams{
+func upsertPlexIdentity(ctx context.Context, r *repo.Repository, userID uuid.UUID, plexSubject, username, plexToken string, raw json.RawMessage) error {
+	_, err := r.UpsertIdentity(ctx, repo.UpsertIdentityParams{
 		UserID:      userID,
 		Provider:    model.AuthProviderPlex,
 		Subject:     plexSubject,
@@ -143,6 +147,7 @@ func (s *AuthService) upsertIdentity(ctx context.Context, userID uuid.UUID, plex
 		AccessToken: &plexToken,
 		Raw:         raw,
 	})
+	return err
 }
 
 func deref(s *string) string {

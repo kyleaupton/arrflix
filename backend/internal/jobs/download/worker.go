@@ -176,7 +176,7 @@ func (w *Worker) enqueueDownload(ctx context.Context, client downloader.Client, 
 
 	res, err := client.Add(ctx, addReq)
 	if err != nil {
-		w.log.Error().Err(err).Str("job_id", job.ID.String()).Msg("[DEBUG] Add() failed")
+		w.log.Error().Err(err).Str("job_id", job.ID.String()).Msg("downloader add failed")
 		return apperrors.BadGatewayf("downloader add: %w", err).
 			Op("DownloadWorker.enqueueDownload")
 	}
@@ -185,7 +185,7 @@ func (w *Worker) enqueueDownload(ctx context.Context, client downloader.Client, 
 		Str("job_id", job.ID.String()).
 		Str("external_id", res.ExternalID).
 		Str("name", res.Name).
-		Msg("[DEBUG] Add() succeeded")
+		Msg("download added to client")
 
 	updated, ok, err := w.repo.SetDownloadJobEnqueued(ctx, job.ID, res.ExternalID)
 	if err != nil {

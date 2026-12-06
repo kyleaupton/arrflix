@@ -42,6 +42,7 @@ type uploadQbit struct {
 
 	mu       sync.Mutex
 	torrents []TorrentInfo
+	magnets  []string // urls of each magnet add, in order
 }
 
 func (q *uploadQbit) register(tt testTorrent, addedOn int64) {
@@ -62,6 +63,13 @@ func (q *uploadQbit) start() string {
 		_ = json.NewEncoder(w).Encode(q.torrents)
 	})
 	mux.HandleFunc("POST /api/v2/torrents/add", func(w http.ResponseWriter, r *http.Request) {
+		if magnet := r.FormValue("urls"); magnet != "" {
+			q.mu.Lock()
+			q.magnets = append(q.magnets, magnet)
+			q.mu.Unlock()
+			_, _ = w.Write([]byte("Ok."))
+			return
+		}
 		f, _, err := r.FormFile("torrents")
 		if err != nil {
 			q.t.Errorf("upload without a torrents file: %v", err)
@@ -199,5 +207,86 @@ func TestAddTorrentFileMalformedNeverUploads(t *testing.T) {
 
 	if _, err := client.Add(context.Background(), downloader.AddRequest{MagnetURL: host.URL + "/x.torrent"}); err == nil {
 		t.Fatal("Add succeeded, want an error")
+	}
+}
+
+// TestAddTorrentLinkRedirectingToMagnetAddsMagnet: a .torrent link that answers
+// with a redirect to a magnet: URI is added as that magnet, and the add records
+// the magnet's info hash.
+func TestAddTorrentLinkRedirectingToMagnetAddsMagnet(t *testing.T) {
+	t.Parallel()
+	const hash = "0123456789abcdef0123456789abcdef01234567"
+	magnet := "magnet:?xt=urn:btih:" + strings.ToUpper(hash) + "&dn=Some.Release"
+	q := &uploadQbit{t: t}
+	q.onUpload = func(testTorrent) { t.Error("a .torrent was uploaded for a magnet redirect") }
+	client := NewQBittorrentClient("dl", q.start(), "admin", "admin")
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, magnet, http.StatusFound)
+	}))
+	t.Cleanup(host.Close)
+
+	res, err := client.Add(context.Background(), downloader.AddRequest{MagnetURL: host.URL + "/x.torrent"})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if res.ExternalID != hash {
+		t.Errorf("external id = %q, want %q", res.ExternalID, hash)
+	}
+	if res.Name != "Some.Release" {
+		t.Errorf("name = %q, want %q", res.Name, "Some.Release")
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.magnets) != 1 || q.magnets[0] != magnet {
+		t.Errorf("magnet adds = %q, want [%q]", q.magnets, magnet)
+	}
+}
+
+// TestAddTorrentLinkRedirectingToHTTPFollowsIt: a .torrent link that redirects
+// to another http URL is followed, and the file served there is uploaded.
+func TestAddTorrentLinkRedirectingToHTTPFollowsIt(t *testing.T) {
+	t.Parallel()
+	tt := testTorrent{info: "d4:name5:moved6:pieces20:rrrrrrrrrrrrrrrrrrrre"}
+	q := &uploadQbit{t: t, known: map[string]testTorrent{tt.body(): tt}}
+	q.onUpload = func(tt testTorrent) { q.register(tt, 100) }
+	client := NewQBittorrentClient("dl", q.start(), "admin", "admin")
+	files := serveTorrents(t, map[string]testTorrent{"moved": tt})
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, files+"/moved.torrent", http.StatusFound)
+	}))
+	t.Cleanup(host.Close)
+
+	res, err := client.Add(context.Background(), downloader.AddRequest{MagnetURL: host.URL + "/x.torrent"})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if res.ExternalID != tt.hash() {
+		t.Errorf("external id = %q, want %q", res.ExternalID, tt.hash())
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.magnets) != 0 {
+		t.Errorf("magnet adds = %q, want none", q.magnets)
+	}
+}
+
+// TestAddTorrentLinkRedirectingToMagnetWithoutHashFails: a redirect to a magnet
+// with no btih hash fails the add, as such a magnet given directly does.
+func TestAddTorrentLinkRedirectingToMagnetWithoutHashFails(t *testing.T) {
+	t.Parallel()
+	q := &uploadQbit{t: t}
+	q.onUpload = func(testTorrent) { t.Error("a .torrent was uploaded for a magnet redirect") }
+	client := NewQBittorrentClient("dl", q.start(), "admin", "admin")
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "magnet:?dn=No.Hash", http.StatusFound)
+	}))
+	t.Cleanup(host.Close)
+
+	res, err := client.Add(context.Background(), downloader.AddRequest{MagnetURL: host.URL + "/x.torrent"})
+	if err == nil {
+		t.Fatalf("Add succeeded with %+v, want an error", res)
+	}
+	if !strings.Contains(err.Error(), "no btih hash") {
+		t.Errorf("Add error = %v, want it to name the missing btih hash", err)
 	}
 }
