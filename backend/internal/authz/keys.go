@@ -50,6 +50,9 @@ const (
 	AdminSettingsWrite     = "admin.settings.write"
 	AdminIndexersManage    = "admin.indexers.manage"
 	AdminDownloadersManage = "admin.downloaders.manage"
+
+	APITokensManageOwn = "api_tokens.manage.own"
+	APITokensManageAny = "api_tokens.manage.any"
 )
 
 // flatKeys is every non-parameterized key, in catalog order. AllKeys appends
@@ -63,6 +66,7 @@ var flatKeys = []string{
 	HygieneRead, HygieneResolve,
 	AdminUsersManage, AdminSettingsRead, AdminSettingsWrite,
 	AdminIndexersManage, AdminDownloadersManage,
+	APITokensManageOwn, APITokensManageAny,
 }
 
 // allMediaTypes is the concrete media-type keyspace the parameterized families

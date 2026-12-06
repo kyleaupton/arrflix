@@ -14,6 +14,8 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
+	"github.com/kyleaupton/arrflix/internal/logger"
+	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
@@ -87,7 +89,7 @@ func hostOnly(remoteAddr string) string {
 
 // ChiPrincipal puts an anonymous principal (no user, credential none, door web,
 // the User-Agent as client hint) on every request. It runs ahead of ChiJWT,
-// which upgrades it to a session principal once a bearer token validates, so
+// which upgrades it to a session or token principal once a credential validates, so
 // every request context carries a principal even on public paths.
 func ChiPrincipal() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -98,25 +100,18 @@ func ChiPrincipal() func(http.Handler) http.Handler {
 	}
 }
 
-// UserIDFromContext extracts the caller's user id from the JWT subject claim
-// ChiJWT attached, parsing it as a UUID. It sits next to ClaimsFromContext
-// because both read the same context value the JWT middleware populated; the
-// authz gate and the handlers share this one implementation. The returned
-// errors are Unauthenticated (no op annotation — callers that want one wrap it).
+// UserIDFromContext returns the acting user from the principal ChiJWT put on
+// the context, whichever credential authenticated it (a session or an API
+// token). The authz gate and the handlers share this one implementation. The
+// returned errors are Unauthenticated (no op annotation — callers that want one
+// wrap it). Callers that need the session JWT's claims specifically use
+// ClaimsFromContext.
 func UserIDFromContext(ctx context.Context) (uuid.UUID, error) {
-	claims, ok := ClaimsFromContext(ctx)
-	if !ok {
+	p, ok := principal.From(ctx)
+	if !ok || p.UserID == nil {
 		return uuid.Nil, apperrors.Unauthenticatedf("missing credentials")
 	}
-	sub, ok := claims["sub"].(string)
-	if !ok {
-		return uuid.Nil, apperrors.Unauthenticatedf("invalid token subject")
-	}
-	id, err := uuid.Parse(sub)
-	if err != nil {
-		return uuid.Nil, apperrors.Unauthenticatedf("invalid token")
-	}
-	return id, nil
+	return *p.UserID, nil
 }
 
 // publicPathSet is the set of exact paths that bypass JWT validation in
@@ -187,19 +182,34 @@ func isPublicPath(path string) bool {
 	return !strings.HasPrefix(path, "/api/v1/")
 }
 
-// ChiJWT is the chi-shaped JWT auth middleware. Validates the Bearer
-// token, parses the claims, and attaches them to the request context along
-// with a session principal built from the token's sub and sid. Returns 401
-// (RFC 9457 application/problem+json) on missing or invalid credentials,
-// including a token without a sid: every access token is bound to a session,
-// so a session principal always names its credential.
+// TokenAuthenticator checks API tokens for ChiJWT. service.APITokenService
+// implements it.
+type TokenAuthenticator interface {
+	// Authenticate returns the user a presented token acts as, or an
+	// Unauthenticated error naming why it was refused. tokenID is the id parsed
+	// from the token whenever it was well-formed, refused or not.
+	Authenticate(ctx context.Context, raw string) (userID, tokenID uuid.UUID, err error)
+	// TouchLastUsed records a use of the token.
+	TouchLastUsed(ctx context.Context, tokenID uuid.UUID) error
+}
+
+// ChiJWT is the chi-shaped auth middleware for the two Bearer credentials.
 //
-// Public paths (see publicPathSet / publicPathPrefixes) bypass validation
-// entirely: the next handler is invoked with the request context unchanged.
+// A Bearer value starting with service.APITokenPrefix is an API token, checked
+// by tokens on every request; on success the context carries a token principal
+// through the api door. Each refusal is logged at warn with the reason, the
+// client ip and the token id, never the secret.
 //
-// Humachi handlers read claims via ClaimsFromContext(ctx); plain chi
-// handlers do the same off r.Context().
-func ChiJWT(secret string) func(http.Handler) http.Handler {
+// Anything else is a session's access JWT: ChiJWT validates it, attaches its
+// claims to the context, and puts on a session principal built from the
+// token's sub and sid. A JWT without a sid is refused: every access token is
+// bound to a session, so a session principal always names its credential.
+//
+// Both paths return 401 (RFC 9457 application/problem+json) on missing or
+// invalid credentials. Public paths (see publicPathSet / publicPathPrefixes)
+// bypass validation entirely: the next handler is invoked with the request
+// context unchanged.
+func ChiJWT(secret string, tokens TokenAuthenticator, log *logger.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isPublicPath(r.URL.Path) {
@@ -212,6 +222,10 @@ func ChiJWT(secret string) func(http.Handler) http.Handler {
 				return
 			}
 			raw := strings.TrimPrefix(authz, "Bearer ")
+			if strings.HasPrefix(raw, service.APITokenPrefix) {
+				serveToken(w, r, next, tokens, log, raw)
+				return
+			}
 			tok, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
 				if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 					return nil, apperrors.Unauthenticatedf("bad token method")
@@ -237,6 +251,40 @@ func ChiJWT(secret string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// serveToken is ChiJWT's API token path.
+func serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, tokens TokenAuthenticator, log *logger.Logger, raw string) {
+	ctx := r.Context()
+	if tokens == nil {
+		writeProblem(w, apperrors.Unauthenticatedf("invalid token"))
+		return
+	}
+	userID, tokenID, err := tokens.Authenticate(ctx, raw)
+	if err != nil {
+		if log != nil {
+			ev := log.Warn()
+			if !apperrors.IsUnauthenticated(err) {
+				ev = log.Error()
+			}
+			ev = ev.Err(err).Str("reason", apperrors.ToProblem(err).Detail)
+			if ip := ClientIPFromContext(ctx); ip != nil {
+				ev = ev.Str("ip", *ip)
+			}
+			if tokenID != uuid.Nil {
+				ev = ev.Str("token_id", tokenID.String())
+			}
+			ev.Msg("api token refused")
+		}
+		writeProblem(w, err)
+		return
+	}
+	// Best effort: a failure to record the use never fails the request.
+	if err := tokens.TouchLastUsed(ctx, tokenID); err != nil && log != nil {
+		log.Error().Err(err).Str("token_id", tokenID.String()).Msg("record api token use")
+	}
+	ctx = principal.With(ctx, principal.Token(userID, tokenID, model.DoorAPI, r.UserAgent()))
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // tokenIdentity reads the user (sub) and session (sid) a token was issued for.

@@ -22,6 +22,8 @@ import (
 
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/http/middlewares"
+	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
 
@@ -47,6 +49,9 @@ const (
 type requirement struct {
 	kind requirementKind
 	keys []string
+	// sessionOnly refuses (403) any principal that isn't a browser session,
+	// whatever keys it holds.
+	sessionOnly bool
 }
 
 // authPublic marks an operation the gate skips (login, setup, health, version).
@@ -66,6 +71,13 @@ func perm(key string) requirement { return requirement{kind: reqPerm, keys: []st
 // type:tier). Never a silent bypass — each anyOf op is backed by a mandatory
 // service check.
 func anyOf(keys ...string) requirement { return requirement{kind: reqAnyOf, keys: keys} }
+
+// sessionOnly marks r as needing a browser session: an API token gets 403 even
+// when its user and preset hold r's keys. Use it with authUser() or perm(...).
+func sessionOnly(r requirement) requirement {
+	r.sessionOnly = true
+	return r
+}
 
 // Register installs the fail-closed authorization gate as a huma middleware. It
 // runs on every registered operation, mapping the operation ID to its
@@ -91,6 +103,14 @@ func Register(api huma.API, authz *service.AuthzService) {
 		if err != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "unauthorized", err)
 			return
+		}
+
+		if req.sessionOnly {
+			if p, ok := principal.From(ctx.Context()); !ok || p.Credential != model.CredentialSession {
+				_ = huma.WriteErr(api, ctx, http.StatusForbidden, "forbidden",
+					apperrors.Forbiddenf("this operation needs a browser session").Op("authzgate.Register"))
+				return
+			}
 		}
 
 		switch req.kind {

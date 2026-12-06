@@ -1,5 +1,167 @@
 components:
   schemas:
+    APIToken:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/APIToken.json
+          format: uri
+          readOnly: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        expiresAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        lastUsedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+        preset:
+          enum:
+            - read_only
+            - full
+          type: string
+        revokedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        status:
+          enum:
+            - active
+            - expired
+            - revoked
+          type: string
+      required:
+        - id
+        - name
+        - preset
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - revokedAt
+        - status
+      type: object
+    APITokenCreated:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/APITokenCreated.json
+          format: uri
+          readOnly: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        expiresAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        lastUsedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+        preset:
+          enum:
+            - read_only
+            - full
+          type: string
+        revokedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        status:
+          enum:
+            - active
+            - expired
+            - revoked
+          type: string
+        token:
+          description: The full token, arrflix_pat_<id>_<secret>. Shown only in this response.
+          type: string
+      required:
+        - token
+        - id
+        - name
+        - preset
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - revokedAt
+        - status
+      type: object
+    APITokensCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/APITokensCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        expiresIn:
+          default: never
+          description: How long until the token expires
+          enum:
+            - 30d
+            - 90d
+            - 1y
+            - never
+          type: string
+        name:
+          description: What the token is for, e.g. "Claude" or "Home Assistant"
+          maxLength: 64
+          minLength: 1
+          type: string
+        preset:
+          description: What the token may do, within what its user may do
+          enum:
+            - read_only
+            - full
+          type: string
+      required:
+        - name
+        - preset
+      type: object
+    APITokensRenameInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/APITokensRenameInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          description: New name
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
     AcceptInviteInputBody:
       additionalProperties: false
       properties:
@@ -3504,13 +3666,13 @@ components:
           readOnly: true
           type: string
         email:
-          description: Email from JWT claims
+          description: The user's email
           type: string
         name:
-          description: Username from JWT claims
+          description: The user's username
           type: string
         permissions:
-          description: Effective global permission keys the user holds
+          description: Effective global permission keys the user holds; through an API token, narrowed to the token's preset
           items:
             type: string
           type:
@@ -3530,7 +3692,7 @@ components:
             - array
             - "null"
         sub:
-          description: User id (UUID string from JWT subject)
+          description: User id (UUID string)
           type: string
       required:
         - sub
@@ -7065,6 +7227,182 @@ paths:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Internal Server Error
       summary: Signup
+      tags:
+        - auth
+  /api/v1/auth/tokens:
+    delete:
+      operationId: api-tokens-revoke-all
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Error
+      summary: Revoke all my API tokens
+      tags:
+        - auth
+    get:
+      description: "Returns the caller's API tokens: active ones, plus revoked and expired ones until they are swept. Never includes a token's secret."
+      operationId: api-tokens-list
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/APIToken"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Error
+      summary: List my API tokens
+      tags:
+        - auth
+    post:
+      description: Creates a named token that acts as the caller, limited to its preset. The full token is in this response only. 409 while API access is turned off.
+      operationId: api-tokens-create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokensCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenCreated"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Create an API token
+      tags:
+        - auth
+  /api/v1/auth/tokens/{id}:
+    delete:
+      description: Revokes one of the caller's tokens; it is refused from the next request. Revoking a token that is already revoked or expired succeeds. 404 if the token isn't the caller's.
+      operationId: api-tokens-revoke
+      parameters:
+        - description: Token id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Token id
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Revoke an API token
+      tags:
+        - auth
+    patch:
+      description: Changes the name of one of the caller's tokens. Only the name can change. 404 if the token isn't the caller's.
+      operationId: api-tokens-rename
+      parameters:
+        - description: Token id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Token id
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokensRenameInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIToken"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Rename an API token
       tags:
         - auth
   /api/v1/bootstrap:
@@ -13321,6 +13659,130 @@ paths:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Internal Server Error
       summary: Assign role to user
+      tags:
+        - users
+  /api/v1/users/{id}/tokens:
+    delete:
+      operationId: users-tokens-revoke-all
+      parameters:
+        - description: User id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: User id
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Revoke all of a user's API tokens
+      tags:
+        - users
+    get:
+      operationId: users-tokens-list
+      parameters:
+        - description: User id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: User id
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/APIToken"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: List a user's API tokens
+      tags:
+        - users
+  /api/v1/users/{id}/tokens/{tokenId}:
+    delete:
+      description: 404 if the token isn't that user's.
+      operationId: users-tokens-revoke
+      parameters:
+        - description: User id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: User id
+            format: uuid
+            type: string
+        - description: Token id
+          in: path
+          name: tokenId
+          required: true
+          schema:
+            description: Token id
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Revoke a user's API token
       tags:
         - users
   /api/v1/version:

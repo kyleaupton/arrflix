@@ -168,7 +168,7 @@ func main() {
 		logg.Fatal().Err(err).Msg("failed to build notification worker")
 	}
 	notifWorker.SetEpisodeGroupFlusher(services.Notifications)
-	sessWorker := sessionworker.New(services.Sessions, logg)
+	sessWorker := sessionworker.New(services.Sessions, services.APITokens, logg)
 	go titles.Run(asSystem("title-notifier"))
 	go dlWorker.Run(asSystem("download-worker"))
 	go impWorker.Run(asSystem("import-worker"))

@@ -29,7 +29,7 @@ func signed(t *testing.T, claims jwt.MapClaims) string {
 func serve(t *testing.T, path, token string) (int, *model.Principal) {
 	t.Helper()
 	var seen *model.Principal
-	h := ChiPrincipal()(ChiJWT(testSecret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := ChiPrincipal()(ChiJWT(testSecret, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := principal.From(r.Context()); ok {
 			seen = &p
 		}
