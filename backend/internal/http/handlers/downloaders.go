@@ -57,6 +57,25 @@ func toPathMappings(in []pathMappingBody) []model.PathMapping {
 	return out
 }
 
+// downloaderResponse is the read DTO. The password is write-only on the wire:
+// model.Downloader never serializes it, and hasPassword reports whether one is
+// stored.
+type downloaderResponse struct {
+	model.Downloader
+	HasPassword bool `json:"hasPassword" doc:"Whether a password is stored; the password itself is never returned"`
+}
+
+func toDownloaderResponse(dl model.Downloader) downloaderResponse {
+	return downloaderResponse{
+		Downloader:  dl,
+		HasPassword: hasPassword(dl),
+	}
+}
+
+func hasPassword(dl model.Downloader) bool {
+	return dl.Password != nil && *dl.Password != ""
+}
+
 // ----- List -----
 
 type DownloadersListInput struct{}
@@ -81,6 +100,7 @@ func (h *Downloaders) List(ctx context.Context, _ *DownloadersListInput) (*Downl
 	for _, dl := range downloaders {
 		row := model.DownloaderWithStatus{
 			Downloader:  dl,
+			HasPassword: hasPassword(dl),
 			Initialized: initializedIDs[dl.ID.String()] && dl.Enabled,
 		}
 		if dl.Enabled {
@@ -102,7 +122,7 @@ type DownloadersGetInput struct {
 }
 
 type DownloadersGetOutput struct {
-	Body model.Downloader
+	Body downloaderResponse
 }
 
 func (h *Downloaders) Get(ctx context.Context, input *DownloadersGetInput) (*DownloadersGetOutput, error) {
@@ -110,7 +130,7 @@ func (h *Downloaders) Get(ctx context.Context, input *DownloadersGetInput) (*Dow
 	if err != nil {
 		return nil, err
 	}
-	return &DownloadersGetOutput{Body: dl}, nil
+	return &DownloadersGetOutput{Body: toDownloaderResponse(dl)}, nil
 }
 
 // ----- GetDefault -----
@@ -120,7 +140,7 @@ type DownloadersGetDefaultInput struct {
 }
 
 type DownloadersGetDefaultOutput struct {
-	Body model.Downloader
+	Body downloaderResponse
 }
 
 func (h *Downloaders) GetDefault(ctx context.Context, input *DownloadersGetDefaultInput) (*DownloadersGetDefaultOutput, error) {
@@ -128,7 +148,7 @@ func (h *Downloaders) GetDefault(ctx context.Context, input *DownloadersGetDefau
 	if err != nil {
 		return nil, err
 	}
-	return &DownloadersGetDefaultOutput{Body: dl}, nil
+	return &DownloadersGetDefaultOutput{Body: toDownloaderResponse(dl)}, nil
 }
 
 // ----- Create -----
@@ -138,7 +158,7 @@ type DownloadersCreateInput struct {
 }
 
 type DownloadersCreateOutput struct {
-	Body model.Downloader
+	Body downloaderResponse
 }
 
 func (h *Downloaders) Create(ctx context.Context, input *DownloadersCreateInput) (*DownloadersCreateOutput, error) {
@@ -165,7 +185,7 @@ func (h *Downloaders) Create(ctx context.Context, input *DownloadersCreateInput)
 		_ = h.downloaderManager.InitializeDownloader(ctx, dl.ID.String())
 	}
 
-	return &DownloadersCreateOutput{Body: dl}, nil
+	return &DownloadersCreateOutput{Body: toDownloaderResponse(dl)}, nil
 }
 
 // ----- Update -----
@@ -176,7 +196,7 @@ type DownloadersUpdateInput struct {
 }
 
 type DownloadersUpdateOutput struct {
-	Body model.Downloader
+	Body downloaderResponse
 }
 
 func (h *Downloaders) Update(ctx context.Context, input *DownloadersUpdateInput) (*DownloadersUpdateOutput, error) {
@@ -206,7 +226,7 @@ func (h *Downloaders) Update(ctx context.Context, input *DownloadersUpdateInput)
 
 	_ = h.downloaderManager.InitializeDownloader(ctx, dl.ID.String())
 
-	return &DownloadersUpdateOutput{Body: dl}, nil
+	return &DownloadersUpdateOutput{Body: toDownloaderResponse(dl)}, nil
 }
 
 // ----- Delete -----

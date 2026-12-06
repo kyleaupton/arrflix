@@ -82,7 +82,7 @@ export function downloader(overrides: Partial<DownloaderWithStatus> = {}): Downl
     protocol: 'torrent',
     url: 'http://qbittorrent:8080',
     username: null,
-    password: null,
+    hasPassword: false,
     configJson: {},
     enabled: true,
     default: true,

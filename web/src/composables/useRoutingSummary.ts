@@ -1,7 +1,7 @@
 import type {
   RoutingRule,
   FieldDefinition,
-  Downloader,
+  DownloaderResponse,
   Library,
   NameTemplate,
 } from '@/client/types.gen'
@@ -10,7 +10,7 @@ import { describeTree } from '@/lib/conditions'
 export function buildRoutingSummary(
   rule: RoutingRule,
   fields: FieldDefinition[],
-  downloaders: Downloader[],
+  downloaders: DownloaderResponse[],
   libraries: Library[],
   nameTemplates: NameTemplate[],
 ): string {

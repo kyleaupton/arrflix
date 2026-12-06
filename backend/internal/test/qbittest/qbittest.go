@@ -61,6 +61,7 @@ type Server struct {
 
 	loginAnswer LoginAnswer
 	logins      int
+	credentials *[2]string
 	cookieName  string
 	sessions    map[string]bool
 }
@@ -116,6 +117,14 @@ func (s *Server) AnswerLogins(a LoginAnswer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loginAnswer = a
+}
+
+// RequireCredentials makes every later login with any other username or
+// password answer as LoginRejected does.
+func (s *Server) RequireCredentials(username, password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credentials = &[2]string{username, password}
 }
 
 // Logins counts login requests, however they were answered.
@@ -194,11 +203,16 @@ func text(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }
 }
 
-func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.logins++
-	switch s.loginAnswer {
+	answer := s.loginAnswer
+	if answer == LoginOK && s.credentials != nil &&
+		(r.FormValue("username") != s.credentials[0] || r.FormValue("password") != s.credentials[1]) {
+		answer = LoginRejected
+	}
+	switch answer {
 	case LoginRejected:
 		_, _ = w.Write([]byte("Fails."))
 	case LoginBanned:

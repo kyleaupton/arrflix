@@ -1,5 +1,5 @@
 import { type TableColumn, type TableAction } from '../types'
-import { type Downloader } from '@/client/types.gen'
+import { type DownloaderResponse } from '@/client/types.gen'
 import { PrimeIcons } from '@/icons'
 
 /**
@@ -7,7 +7,7 @@ import { PrimeIcons } from '@/icons'
  * Arrflix can't see the downloader's downloads; connectionError is why
  * Arrflix's last login to it failed.
  */
-export type DownloaderRow = Downloader & {
+export type DownloaderRow = DownloaderResponse & {
   initialized?: boolean
   connectionError?: string
   pathWarning?: string

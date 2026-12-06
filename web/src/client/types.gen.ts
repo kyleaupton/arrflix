@@ -501,7 +501,12 @@ export type DownloadJobWithSummary = {
     updatedAt: string;
 };
 
-export type Downloader = {
+export type DownloaderPathCheck = {
+    check: PathCheck;
+    downloaderId: string;
+};
+
+export type DownloaderResponse = {
     /**
      * A URL to the JSON Schema for this object.
      */
@@ -510,20 +515,18 @@ export type Downloader = {
     createdAt: string;
     default: boolean;
     enabled: boolean;
+    /**
+     * Whether a password is stored; the password itself is never returned
+     */
+    hasPassword: boolean;
     id: string;
     name: string;
-    password: string | null;
     pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
     updatedAt: string;
     url: string;
     username: string | null;
-};
-
-export type DownloaderPathCheck = {
-    check: PathCheck;
-    downloaderId: string;
 };
 
 export type DownloaderWithStatus = {
@@ -535,10 +538,13 @@ export type DownloaderWithStatus = {
     createdAt: string;
     default: boolean;
     enabled: boolean;
+    /**
+     * Whether a password is stored; the password itself is never returned
+     */
+    hasPassword: boolean;
     id: string;
     initialized: boolean;
     name: string;
-    password: string | null;
     pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
@@ -3163,25 +3169,28 @@ export type DownloadJobWithSummaryWritable = {
     updatedAt: string;
 };
 
-export type DownloaderWritable = {
+export type DownloaderPathCheckWritable = {
+    check: PathCheckWritable;
+    downloaderId: string;
+};
+
+export type DownloaderResponseWritable = {
     configJson: unknown;
     createdAt: string;
     default: boolean;
     enabled: boolean;
+    /**
+     * Whether a password is stored; the password itself is never returned
+     */
+    hasPassword: boolean;
     id: string;
     name: string;
-    password: string | null;
     pathMappings: Array<PathMapping> | null;
     protocol: string;
     type: string;
     updatedAt: string;
     url: string;
     username: string | null;
-};
-
-export type DownloaderPathCheckWritable = {
-    check: PathCheckWritable;
-    downloaderId: string;
 };
 
 export type DownloaderWriteBodyWritable = {
@@ -5700,7 +5709,7 @@ export type DownloadersCreateResponses = {
     /**
      * Created
      */
-    201: Downloader;
+    201: DownloaderResponse;
 };
 
 export type DownloadersCreateResponse = DownloadersCreateResponses[keyof DownloadersCreateResponses];
@@ -5738,7 +5747,7 @@ export type DownloadersGetDefaultResponses = {
     /**
      * OK
      */
-    200: Downloader;
+    200: DownloaderResponse;
 };
 
 export type DownloadersGetDefaultResponse = DownloadersGetDefaultResponses[keyof DownloadersGetDefaultResponses];
@@ -5925,7 +5934,7 @@ export type DownloadersGetResponses = {
     /**
      * OK
      */
-    200: Downloader;
+    200: DownloaderResponse;
 };
 
 export type DownloadersGetResponse = DownloadersGetResponses[keyof DownloadersGetResponses];
@@ -5971,7 +5980,7 @@ export type DownloadersUpdateResponses = {
     /**
      * OK
      */
-    200: Downloader;
+    200: DownloaderResponse;
 };
 
 export type DownloadersUpdateResponse = DownloadersUpdateResponses[keyof DownloadersUpdateResponses];
