@@ -1,6 +1,6 @@
 // Package principal carries the acting model.Principal through a context.
 //
-// HTTP middleware puts an anonymous or session principal on every request;
+// HTTP middleware puts an anonymous, session or token principal on every request;
 // cmd/api wraps each background context root in a system principal. Services
 // read it with From, so attributing work needs no signature changes.
 package principal
@@ -34,6 +34,20 @@ func Session(userID, sessionID uuid.UUID, client string) model.Principal {
 		Credential:   model.CredentialSession,
 		CredentialID: &sessionID,
 		Door:         model.DoorWeb,
+		Client:       client,
+	}
+}
+
+// Token is a user acting through one of their API tokens. door is where the
+// token was presented (the REST API, or MCP); client is the User-Agent. What the
+// principal may do is the user's keys narrowed to the token's preset, which
+// AuthzService looks up by tokenID.
+func Token(userID, tokenID uuid.UUID, door model.Door, client string) model.Principal {
+	return model.Principal{
+		UserID:       &userID,
+		Credential:   model.CredentialToken,
+		CredentialID: &tokenID,
+		Door:         door,
 		Client:       client,
 	}
 }

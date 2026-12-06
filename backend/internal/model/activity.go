@@ -38,8 +38,8 @@ type EvidenceRef struct {
 // ActivityEvent is one story beat in activity_event, with its subjects.
 // ActorUserID nil means the system (or an anonymous caller: see ViaCredential).
 // ActorLabel and ViaCredentialLabel are snapshots taken when the event was
-// written. ViaCredentialLabel is the session's label as stored, nil when the
-// device was never named.
+// written. ViaCredentialLabel is the session's label as stored (nil when the
+// device was never named), or the API token's name at the time.
 type ActivityEvent struct {
 	ID                 uuid.UUID         `json:"id"`
 	OccurredAt         time.Time         `json:"occurredAt"`

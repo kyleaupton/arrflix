@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/config"
@@ -265,50 +264,40 @@ func (h *Auth) PlexExchange(ctx context.Context, input *PlexExchangeInput) (*Ple
 type AuthMeInput struct{}
 
 type MeResponse struct {
-	Sub         string   `json:"sub" doc:"User id (UUID string from JWT subject)"`
-	Email       *string  `json:"email,omitempty" doc:"Email from JWT claims"`
-	Name        *string  `json:"name,omitempty" doc:"Username from JWT claims"`
+	Sub         string   `json:"sub" doc:"User id (UUID string)"`
+	Email       *string  `json:"email,omitempty" doc:"The user's email"`
+	Name        *string  `json:"name,omitempty" doc:"The user's username"`
 	Roles       []string `json:"roles" doc:"Role names assigned to the user"`
 	Perspective string   `json:"perspective" enum:"operator,requester" doc:"Which look a screen shared by operators and requesters takes, derived from the user's role. Presentation only; actions are gated by permission keys."`
-	Permissions []string `json:"permissions" doc:"Effective global permission keys the user holds"`
+	Permissions []string `json:"permissions" doc:"Effective global permission keys the user holds; through an API token, narrowed to the token's preset"`
 }
 
 type AuthMeOutput struct {
 	Body MeResponse
 }
 
-// Me returns the authenticated principal. Identity fields (email/name) come from
-// the JWT claims for free; roles and the effective permission-key list are
-// loaded from the DB so the frontend can gate controls and pick the
-// "Add to Library" vs "Request" face without a second round-trip.
+// Me returns the authenticated user, whichever credential the request carries.
+// Identity fields, roles and the effective permission-key list are loaded from
+// the DB so the frontend can gate controls and pick the "Add to Library" vs
+// "Request" face without a second round-trip. Through an API token, the keys
+// are narrowed to the token's preset.
 func (h *Auth) Me(ctx context.Context, _ *AuthMeInput) (*AuthMeOutput, error) {
-	claims, ok := middlewares.ClaimsFromContext(ctx)
-	if !ok {
-		return nil, apperrors.Unauthenticatedf("missing credentials").
-			Op("AuthHandler.Me")
-	}
-	sub, _ := claims["sub"].(string)
-	if sub == "" {
-		return nil, apperrors.Unauthenticatedf("invalid token subject").
-			Op("AuthHandler.Me")
-	}
-	userID, err := uuid.Parse(sub)
+	userID, err := userIDFromCtx(ctx, "AuthHandler.Me")
 	if err != nil {
-		return nil, apperrors.Unauthenticatedf("invalid token subject").
-			Op("AuthHandler.Me")
-	}
-
-	resp := MeResponse{Sub: sub, Roles: []string{}, Permissions: []string{}}
-	if v, ok := claims["email"].(string); ok && v != "" {
-		resp.Email = &v
-	}
-	if v, ok := claims["name"].(string); ok && v != "" {
-		resp.Name = &v
+		return nil, err
 	}
 
 	user, err := h.svc.Users.Get(ctx, userID)
 	if err != nil {
 		return nil, err
+	}
+	resp := MeResponse{Sub: userID.String(), Roles: []string{}, Permissions: []string{}}
+	if user.Email != nil && *user.Email != "" {
+		resp.Email = user.Email
+	}
+	if user.Username != "" {
+		name := user.Username
+		resp.Name = &name
 	}
 	for _, role := range user.Roles {
 		resp.Roles = append(resp.Roles, role.Name)

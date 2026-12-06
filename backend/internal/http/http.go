@@ -49,7 +49,7 @@ func NewServer(cfg config.Config, log *logger.Logger, pool *pgxpool.Pool, servic
 	r.Use(middlewares.ChiClientIP())
 	r.Use(middlewares.ChiPrincipal())
 	r.Use(middlewares.ChiSetupMode(services))
-	r.Use(middlewares.ChiJWT(cfg.JWTSecret))
+	r.Use(middlewares.ChiJWT(cfg.JWTSecret, services.APITokens, log))
 
 	api := humachi.New(r, humaConfig(cfg))
 

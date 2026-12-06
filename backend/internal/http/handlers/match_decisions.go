@@ -9,8 +9,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	apperrors "github.com/kyleaupton/arrflix/internal/errors"
-	"github.com/kyleaupton/arrflix/internal/http/middlewares"
 	"github.com/kyleaupton/arrflix/internal/metadata"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/service"
@@ -167,23 +165,12 @@ func decisionToResponse(d model.MatchDecision, item *metadata.Item) MatchDecisio
 	return resp
 }
 
-// userIDFromContext pulls the JWT subject out of the request context.
-// All match-decision endpoints require an authenticated user — the
-// match_decision row's decided_by column carries the user id.
+// userIDFromContext returns the caller's user id, whichever credential
+// authenticated them. The match-decision, events and title-status endpoints all
+// require an authenticated user — the match_decision row's decided_by column
+// carries the user id.
 func userIDFromContext(ctx context.Context, op string) (uuid.UUID, error) {
-	claims, ok := middlewares.ClaimsFromContext(ctx)
-	if !ok {
-		return uuid.Nil, apperrors.Unauthenticatedf("missing credentials").Op(op)
-	}
-	sub, ok := claims["sub"].(string)
-	if !ok {
-		return uuid.Nil, apperrors.Unauthenticatedf("invalid token subject").Op(op)
-	}
-	id, err := uuid.Parse(sub)
-	if err != nil {
-		return uuid.Nil, apperrors.Unauthenticatedf("invalid token").Op(op)
-	}
-	return id, nil
+	return userIDFromCtx(ctx, op)
 }
 
 // ----- Match -----

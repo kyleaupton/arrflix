@@ -21,6 +21,7 @@ import (
 type Services struct {
 	Acquisition        *AcquisitionService
 	Activity           *ActivityService
+	APITokens          *APITokenService
 	Auth               *AuthService
 	Authz              *AuthzService
 	Downloaders        *DownloadersService
@@ -163,6 +164,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Scanner:            NewScannerService(r, l, tmdb, broker, matcherSvc, enrichment),
 		Scheduler:          scheduler,
 		Sessions:           sessions,
+		APITokens:          NewAPITokenService(r, activity, settings),
 		Settings:           settings,
 		Setup:              NewSetupService(r, users, settings, tmdb),
 		Tmdb:               tmdb,

@@ -6,8 +6,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
-	apperrors "github.com/kyleaupton/arrflix/internal/errors"
-	"github.com/kyleaupton/arrflix/internal/http/middlewares"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
@@ -68,17 +66,9 @@ type InvitesCreateOutput struct {
 }
 
 func (h *Invites) Create(ctx context.Context, input *InvitesCreateInput) (*InvitesCreateOutput, error) {
-	claims, ok := middlewares.ClaimsFromContext(ctx)
-	if !ok {
-		return nil, apperrors.Unauthenticatedf("missing credentials").Op("InvitesHandler.Create")
-	}
-	userIDStr, ok := claims["sub"].(string)
-	if !ok {
-		return nil, apperrors.Unauthenticatedf("invalid token subject").Op("InvitesHandler.Create")
-	}
-	invitedBy, err := uuid.Parse(userIDStr)
+	invitedBy, err := userIDFromCtx(ctx, "InvitesHandler.Create")
 	if err != nil {
-		return nil, apperrors.Unauthenticatedf("invalid token").Op("InvitesHandler.Create")
+		return nil, err
 	}
 
 	invite, rawToken, emailed, err := h.svc.Invites.Create(ctx, input.Body.Email, input.Body.Role,
