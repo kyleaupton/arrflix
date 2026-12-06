@@ -10,8 +10,7 @@ import {
   invitesListQueryKey,
   invitesDeleteMutation,
 } from '@/client/@tanstack/vue-query.gen'
-import type { Invite } from '@/client/types.gen'
-import type { User } from '@/components/tables/configs/userTableConfig'
+import type { Invite, User } from '@/client/types.gen'
 import DataTable from '@/components/tables/DataTable.vue'
 import { userColumns, createUserActions } from '@/components/tables/configs/userTableConfig'
 import { useModal } from '@/composables/useModal'

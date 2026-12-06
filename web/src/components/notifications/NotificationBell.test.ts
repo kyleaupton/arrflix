@@ -12,14 +12,7 @@ import {
 import type { InboxNotification } from '@/client/types.gen'
 import { server } from '@/test/server'
 import { renderWithApp } from '@/test/render'
-import { useAuthStore } from '@/stores/auth'
 import NotificationBell from './NotificationBell.vue'
-
-// The bell's queries run only for a signed-in session, which the token marks.
-function renderBell() {
-  renderWithApp(NotificationBell)
-  useAuthStore().token = 'test-token'
-}
 
 function pendingRequest(overrides: Partial<InboxNotification> = {}): InboxNotification {
   return {
@@ -46,7 +39,7 @@ test('REQ-APPROVE-003: a decided request shows dimmed with its outcome and is no
     handleNotificationsList({ body: [decided, open] }),
   )
   const user = userEvent.setup()
-  renderBell()
+  renderWithApp(NotificationBell)
 
   const bell = screen.getByRole('button', { name: 'Notifications' })
   expect(await within(bell).findByText('1')).toBeInTheDocument()
@@ -78,7 +71,7 @@ test.each([
     }),
   )
   const user = userEvent.setup()
-  renderBell()
+  renderWithApp(NotificationBell)
 
   await user.click(screen.getByRole('button', { name: 'Notifications' }))
   const row = (await screen.findByText('New request: Arrival')).closest('button')!
@@ -147,7 +140,6 @@ test.each([
   )
   const user = userEvent.setup()
   renderWithApp(BellWithLocation)
-  useAuthStore().token = 'test-token'
 
   await user.click(screen.getByRole('button', { name: 'Notifications' }))
   await user.click((await screen.findByText(n.title)).closest('button')!)
@@ -168,7 +160,6 @@ test('tapping a resolved entry opens its target without marking it read', async 
   )
   const user = userEvent.setup()
   renderWithApp(BellWithLocation)
-  useAuthStore().token = 'test-token'
 
   await user.click(screen.getByRole('button', { name: 'Notifications' }))
   await user.click((await screen.findByText('New request: Arrival')).closest('button')!)

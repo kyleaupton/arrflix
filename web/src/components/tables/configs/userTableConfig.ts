@@ -1,17 +1,5 @@
+import type { User } from '@/client/types.gen'
 import { type TableColumn, type TableAction } from '../types'
-
-// Define user type based on API response structure
-export interface User {
-  id: string
-  email: string | null
-  username: string | null
-  isActive: boolean
-  roles?: unknown // JSONB from database; runtime-narrowed in render below
-  autoApprove?: boolean
-  allow4k?: boolean
-  createdAt: string
-  updatedAt: string
-}
 
 export const userColumns: TableColumn<User>[] = [
   {
@@ -31,20 +19,8 @@ export const userColumns: TableColumn<User>[] = [
     label: 'Role',
     sortable: false,
     width: '220px',
-    render: (value: unknown, user: User) => {
-      // Parse roles from JSONB array
-      let roleName = 'none'
-      if (value) {
-        try {
-          const roles = typeof value === 'string' ? JSON.parse(value) : value
-          if (Array.isArray(roles) && roles.length > 0) {
-            roleName = (roles[0] as { name?: string }).name || 'none'
-          }
-        } catch {
-          roleName = 'none'
-        }
-      }
-
+    render: (_value: unknown, user: User) => {
+      const roleName = user.roles?.[0]?.name ?? 'none'
       const colorMap: Record<string, string> = {
         admin: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
         requester: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
