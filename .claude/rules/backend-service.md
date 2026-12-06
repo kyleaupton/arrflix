@@ -43,6 +43,9 @@ These rules apply to both service code (`internal/service/`) and worker code (`i
 8. **Default to holding `*repo.Repository` directly; add an interface seam only for a real test need, and declare it here.**
    A service's repo field is the concrete `*repo.Repository`, not a hand-rolled interface — that's the norm across this package. Introduce a repo-shaped interface seam only when a service has enough untested internal logic to justify faking the repo in a co-located unit test (the per-service design decision called out under [Tests](#fakes-for-service-method-tests-for-when-seams-land)). When you do, the interface is declared in the service file next to its consumer — never in a domain package, and never as a way to let a domain package reach persistence. Domain types the engine returns (e.g. `matcher.MatchOutcomeRecord`) stay in the domain package; the `domain-record → repo.<Method>Params` translation lives in the service, the only layer allowed to know both shapes.
 
+9. **A method that writes more than once, or writes based on what it just read, runs in one `repo.InTx`.**
+   Every write goes through the transaction's repository, and a row the method is about to change is read `FOR UPDATE` first. A crash or error between two writes must never leave half a change, and two concurrent callers must never both act on the same stale read. Errors from any write inside are returned, never discarded with `_, _ =`. Side effects outside the database (a cache update, a hook, a notification) run after the transaction commits; an upstream call whose result the write needs runs before the transaction opens, never inside it. Configuration writes also record their activity event inside that transaction ([audit pattern](../../specs/patterns/audit/README.md)).
+
 ## Patterns
 
 ### Pass-through (the common case)
