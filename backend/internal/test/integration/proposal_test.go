@@ -104,7 +104,7 @@ func newProposeSvcs(r *repo.Repository, results []indexer.SearchResult) (*servic
 			return results, nil
 		},
 	}
-	quality := service.NewQualityProfileService(r)
+	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
 	proposals := service.NewProposalService(r, quality, nil, nil, logger.New(true))
 	acq := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality, proposals)
 	return acq, proposals

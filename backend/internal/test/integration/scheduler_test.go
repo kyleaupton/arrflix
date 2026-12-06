@@ -38,7 +38,7 @@ func TestScheduler_NextSearchAt(t *testing.T) {
 	app := testapp.New(t, pool)
 	ctx := context.Background()
 
-	if err := app.Services.QualityProfiles.SeedDefaults(ctx); err != nil {
+	if err := app.Services.QualityProfiles.SeedDefaults(asStartup(ctx)); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	seriesProfile, err := app.Services.QualityProfiles.ResolveByTier(ctx, qualityprofile.TierHD, parsing.DomainSeries)

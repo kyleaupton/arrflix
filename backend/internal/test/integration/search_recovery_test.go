@@ -23,7 +23,7 @@ import (
 // newAcquisitionWorker wires an acquisition worker over the given indexer source on
 // the hot retryTestConfig cadence.
 func newAcquisitionWorker(r *repo.Repository, source indexer.IndexerSource) *acquisitionworker.Worker {
-	quality := service.NewQualityProfileService(r)
+	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality, service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 	return acquisitionworker.NewWithConfig(r, svc, service.NewSchedulerService(r, logger.New(true)), logger.New(true), nil, nil, retryTestConfig())
 }

@@ -255,7 +255,7 @@ func TestRouting_SaveToDeletedFailsGrab(t *testing.T) {
 			return []indexer.SearchResult{uhdRelease()}, nil
 		},
 	}
-	quality := service.NewQualityProfileService(r)
+	quality := service.NewQualityProfileService(r, service.NewActivityService(r))
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 

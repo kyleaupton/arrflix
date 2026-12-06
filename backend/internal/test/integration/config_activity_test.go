@@ -23,6 +23,12 @@ import (
 
 // --- helpers -----------------------------------------------------------------
 
+// asStartup is ctx acting as startup does, for tests that run a startup seed
+// themselves.
+func asStartup(ctx context.Context) context.Context {
+	return principal.With(ctx, principal.System("startup"))
+}
+
 // subjectEvents returns every event naming the subject, oldest first.
 func subjectEvents(t *testing.T, app *testapp.App, typ model.ActivitySubjectType, id string) []model.ActivityEvent {
 	t.Helper()
