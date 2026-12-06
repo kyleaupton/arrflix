@@ -112,7 +112,12 @@ func ID(id uuid.UUID) string { return id.String() }
 // Registered lists one example of every event type, so its kinds, retention
 // classes and subjects can be checked in a test. A producer appends its types
 // here; a type that computes its kind appends one value per kind.
-var Registered = []Event{}
+var Registered = []Event{
+	SessionCreated{Method: SessionMethodPassword},
+	SessionRefreshed{},
+	SessionRevoked{SessionIDs: []uuid.UUID{uuid.Nil}, Reason: SessionRevokeLogout},
+	SessionReuseDetected{},
+}
 
 // CheckSubjects reports what is wrong with an event's subjects, or nil: there
 // must be exactly one primary, every subject needs a type, an id and a known

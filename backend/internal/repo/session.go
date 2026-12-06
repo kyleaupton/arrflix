@@ -131,16 +131,16 @@ func (r *Repository) RevokeSessionForUser(ctx context.Context, userID, sessionID
 }
 
 // RevokeOtherSessionsForUser revokes every active session for the caller except
-// keepID (the current session). Returns the rows affected.
-func (r *Repository) RevokeOtherSessionsForUser(ctx context.Context, userID, keepID uuid.UUID) (int64, error) {
-	n, err := r.Q.RevokeOtherSessionsForUser(ctx, dbgen.RevokeOtherSessionsForUserParams{
+// keepID (the current session). Returns the ids of the sessions it ended.
+func (r *Repository) RevokeOtherSessionsForUser(ctx context.Context, userID, keepID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.Q.RevokeOtherSessionsForUser(ctx, dbgen.RevokeOtherSessionsForUserParams{
 		UserID: pgtypeFromUUID(userID),
 		KeepID: pgtypeFromUUID(keepID),
 	})
 	if err != nil {
-		return 0, apperrors.FromPg(err, "revoke other sessions for user %s", userID)
+		return nil, apperrors.FromPg(err, "revoke other sessions for user %s", userID)
 	}
-	return n, nil
+	return uuidsFromPgtype(rows), nil
 }
 
 // RotateSession installs newHash as the current refresh hash, shifting the old
@@ -173,13 +173,13 @@ func (r *Repository) RevokeSession(ctx context.Context, id uuid.UUID) (int64, er
 }
 
 // RevokeAllSessionsForUser soft-revokes every active session for a user. Returns
-// the rows affected.
-func (r *Repository) RevokeAllSessionsForUser(ctx context.Context, userID uuid.UUID) (int64, error) {
-	n, err := r.Q.RevokeAllSessionsForUser(ctx, pgtypeFromUUID(userID))
+// the ids of the sessions it ended.
+func (r *Repository) RevokeAllSessionsForUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.Q.RevokeAllSessionsForUser(ctx, pgtypeFromUUID(userID))
 	if err != nil {
-		return 0, apperrors.FromPg(err, "revoke sessions for user %s", userID)
+		return nil, apperrors.FromPg(err, "revoke sessions for user %s", userID)
 	}
-	return n, nil
+	return uuidsFromPgtype(rows), nil
 }
 
 // SweepTerminalSessions hard-deletes terminal sessions (revoked, or past absolute

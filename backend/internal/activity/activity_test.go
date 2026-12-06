@@ -120,3 +120,12 @@ func TestConfigSubjectsMatchManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionKindsAreAuthentication(t *testing.T) {
+	t.Parallel()
+	for _, ev := range Registered {
+		if strings.HasPrefix(ev.Kind(), "session.") && ev.Retention() != RetentionAuthentication {
+			t.Errorf("%s retention = %s, want authentication", ev.Kind(), ev.Retention())
+		}
+	}
+}

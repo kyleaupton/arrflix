@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"io"
 	nethttp "net/http"
 	"net/http/httptest"
@@ -132,7 +133,7 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 		t.Fatalf("testapp: lookup admin user: %v", err)
 	}
 
-	issued, err := services.Sessions.Create(ctx, user, service.SessionMeta{})
+	issued, err := services.Sessions.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("testapp: open admin session: %v", err)
 	}
@@ -177,7 +178,7 @@ func (a *App) UserToken(t *testing.T, ctx context.Context, username, role string
 	if err := a.Services.Users.AssignRole(ctx, user.ID, role); err != nil {
 		t.Fatalf("testapp: assign role %q to %q: %v", role, username, err)
 	}
-	issued, err := a.Services.Sessions.Create(ctx, user, service.SessionMeta{})
+	issued, err := a.Services.Sessions.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("testapp: open session for %q: %v", username, err)
 	}

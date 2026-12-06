@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/config"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/http/middlewares"
@@ -68,15 +69,16 @@ func (h *Auth) clearRefreshCookie() http.Cookie {
 	}
 }
 
-// sessionMeta captures best-effort device context for a new session: the
-// User-Agent header for a device label and the client ip (from ChiClientIP) for
-// the last-seen address. Either may be absent.
-func sessionMeta(userAgent string, ip *string) service.SessionMeta {
+// sessionMeta captures the context of a new session: how the user signed in,
+// plus best-effort device context: the User-Agent header for a device label and
+// the client ip (from ChiClientIP) for the last-seen address. Either may be
+// absent.
+func sessionMeta(method activity.SessionMethod, userAgent string, ip *string) service.SessionMeta {
 	var ua *string
 	if userAgent != "" {
 		ua = &userAgent
 	}
-	return service.SessionMeta{UserAgent: ua, IP: ip}
+	return service.SessionMeta{Method: method, UserAgent: ua, IP: ip}
 }
 
 // ----- Login -----
@@ -103,7 +105,7 @@ func (h *Auth) Login(ctx context.Context, input *LoginInput) (*LoginOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(input.UserAgent, middlewares.ClientIPFromContext(ctx)))
+	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(activity.SessionMethodPassword, input.UserAgent, middlewares.ClientIPFromContext(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +198,7 @@ func (h *Auth) AcceptInvite(ctx context.Context, input *AcceptInviteInput) (*Acc
 		return nil, err
 	}
 
-	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(input.UserAgent, middlewares.ClientIPFromContext(ctx)))
+	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(activity.SessionMethodInvite, input.UserAgent, middlewares.ClientIPFromContext(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +261,7 @@ func (h *Auth) PlexExchange(ctx context.Context, input *PlexExchangeInput) (*Ple
 	if err != nil {
 		return nil, err
 	}
-	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(input.UserAgent, middlewares.ClientIPFromContext(ctx)))
+	issued, err := h.svc.Sessions.Create(ctx, user, sessionMeta(activity.SessionMethodPlex, input.UserAgent, middlewares.ClientIPFromContext(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +371,8 @@ func (h *Auth) PlexStart(w http.ResponseWriter, r *http.Request) {
 // ----- Refresh -----
 
 type RefreshInput struct {
-	Cookie http.Cookie `cookie:"arrflix_rt"`
+	UserAgent string      `header:"User-Agent" doc:"Client identity, captured server-side"`
+	Cookie    http.Cookie `cookie:"arrflix_rt"`
 }
 
 type RefreshResponse struct {
@@ -386,7 +389,7 @@ type RefreshOutput struct {
 // still renew. A missing/invalid/reused refresh token is a 401 the frontend treats
 // as "log out".
 func (h *Auth) Refresh(ctx context.Context, input *RefreshInput) (*RefreshOutput, error) {
-	issued, err := h.svc.Sessions.Refresh(ctx, input.Cookie.Value, middlewares.ClientIPFromContext(ctx))
+	issued, err := h.svc.Sessions.Refresh(ctx, input.Cookie.Value, middlewares.ClientIPFromContext(ctx), input.UserAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +402,8 @@ func (h *Auth) Refresh(ctx context.Context, input *RefreshInput) (*RefreshOutput
 // ----- Logout -----
 
 type LogoutInput struct {
-	Cookie http.Cookie `cookie:"arrflix_rt"`
+	UserAgent string      `header:"User-Agent" doc:"Client identity, captured server-side"`
+	Cookie    http.Cookie `cookie:"arrflix_rt"`
 }
 
 type LogoutOutput struct {
@@ -409,7 +413,7 @@ type LogoutOutput struct {
 // Logout revokes the session the cookie belongs to and clears the cookie.
 // Idempotent: an absent or already-revoked session still succeeds.
 func (h *Auth) Logout(ctx context.Context, input *LogoutInput) (*LogoutOutput, error) {
-	if err := h.svc.Sessions.RevokeByRefreshToken(ctx, input.Cookie.Value); err != nil {
+	if err := h.svc.Sessions.RevokeByRefreshToken(ctx, input.Cookie.Value, input.UserAgent); err != nil {
 		return nil, err
 	}
 	return &LogoutOutput{SetCookie: h.clearRefreshCookie()}, nil

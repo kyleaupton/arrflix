@@ -147,8 +147,6 @@ var NotConfig = map[string]NotConfigReason{
 	"notification_episode_pending": ReasonState,
 	"activity_event":               ReasonState,
 	"activity_event_subject":       ReasonState,
-	// auth_audit stays classified until the table is dropped.
-	"auth_audit": ReasonState,
 
 	"api_cache":             ReasonCache,
 	"media_metadata_source": ReasonCache,

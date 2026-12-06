@@ -6,7 +6,7 @@ status: v1
 
 Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-> **Beyond what's built:** producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), but nothing records an event yet, and there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, `auth_audit` records session lifecycle only, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events (`REQ-ACT-*` in [V1.md](../../V1.md)) and session events in place of `auth_audit`. Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
+> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), and the session lifecycle is recorded as `session.*` events; there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)). Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
 
 ## TL;DR
 
@@ -186,7 +186,7 @@ Change history is not a backup. Retention can prune it, and rebuilding the whole
 | --- | --- |
 | `match_decision` | Evidence. Each decision also writes a `match.decided` event. `decided_by` is a nullable FK to `app_user` with `ON DELETE SET NULL`, plus a `decision_auto` flag (as on `request`), so the matcher's own views keep working after the actor is deleted. |
 | `download_job_event`, `import_task_event` | Evidence: the per-job operational log, unchanged. Milestones (grabbed, completed, failed, imported) write events, and so does a person's action on a job (requesting a reimport), with its actor. Deleting a job cascades its log away; the events survive and render "details expired". |
-| `auth_audit` | Dropped. Session lifecycle becomes `session.*` events with the user as actor and subject; admin actions become events with an actor and a user subject. Only state lives in `user_session`; its history is events. |
+| `auth_audit` | Dropped (migration `0044`), replaced by the `session.*` kinds: `session.created`, `session.refreshed`, `session.revoked`, `session.reuse_detected`, with the user as primary subject and, except for reuse detection, as actor ([users](../../modules/users/README.md#admin-action-audit)). Admin actions become events with an actor and a user subject. Only state lives in `user_session`; its history is events. |
 | Request `decided_by` / `decided_at` | Stay as current state. Each transition also writes a `request.*` event, which is the history the [requests spec](../../modules/requests/README.md#audit) asks for. |
 
 Evidence tables need no pointer back to their event; the event's `evidence_ref` carries the link. `match_decision` is keyed by `BIGSERIAL` and the rest by UUID, so `evidence_ref` holds an id of either form.
@@ -213,7 +213,7 @@ Existing rows are not backfilled into events; timelines start when their produce
 - [Acquisition](../../modules/acquisition/README.md) — search history producer
 - [Matching](../../modules/matching/README.md) — `match_decision` evidence
 - [Requests](../../modules/requests/README.md) — request lifecycle events
-- [Users](../../modules/users/README.md) — actors, `auth_audit`, visibility scoping
+- [Users](../../modules/users/README.md) — actors, session events, visibility scoping
 - [Hygiene](../../modules/hygiene/README.md) — findings as events and evidence
 - [Title status](../../modules/title-status/README.md) — state, where this is history
 - [Config manifest](../config-manifest/README.md) — which entities config-change events cover, and which fields are secret

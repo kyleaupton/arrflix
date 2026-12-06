@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"net/http"
 	"testing"
 
@@ -26,18 +27,18 @@ func TestReqHard002_RefreshRefusesInactiveUser(t *testing.T) {
 	ctx := context.Background()
 	user := newNotifUser(t, ctx, r, "hard002-refresh@test.local")
 
-	issued, err := svc.Create(ctx, user, service.SessionMeta{})
+	issued, err := svc.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
 	setUserActive(t, ctx, r, user, false)
 
-	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("refresh as inactive user: err = %v, want Unauthenticated", err)
 	}
 
 	setUserActive(t, ctx, r, user, true)
-	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil); !apperrors.IsUnauthenticated(err) {
+	if _, err := svc.Refresh(ctx, issued.RefreshToken, nil, ""); !apperrors.IsUnauthenticated(err) {
 		t.Fatalf("refresh after re-enable: err = %v, want Unauthenticated (session must stay revoked)", err)
 	}
 }
@@ -104,15 +105,18 @@ func TestReqHard002_DisablingUserRevokesSessions(t *testing.T) {
 	if n := activeSessions(); n != 0 {
 		t.Fatalf("active sessions after disable = %d, want 0", n)
 	}
-	var audited int64
+	var recorded int64
 	if err := pool.QueryRow(ctx, `
-		SELECT (detail->>'count')::bigint FROM auth_audit
-		WHERE user_id = $1 AND event = 'session.revoked' AND detail->>'scope' = 'disabled'`,
-		user.ID).Scan(&audited); err != nil {
-		t.Fatalf("read disable audit row: %v", err)
+		SELECT count(*) FROM activity_event e
+		JOIN activity_event_subject s ON s.event_id = e.id AND s.subject_type = 'session'
+		WHERE e.kind = 'session.revoked' AND e.data->>'reason' = 'disabled'
+		  AND EXISTS (SELECT 1 FROM activity_event_subject u
+		              WHERE u.event_id = e.id AND u.subject_type = 'user' AND u.subject_id = $1)`,
+		user.ID.String()).Scan(&recorded); err != nil {
+		t.Fatalf("read disable event: %v", err)
 	}
-	if audited != 2 {
-		t.Fatalf("disable audit count = %d, want 2", audited)
+	if recorded != 2 {
+		t.Fatalf("sessions on the disable event = %d, want 2", recorded)
 	}
 	for i, c := range cookies {
 		if resp := postWithCookie(t, app.URL+"/api/v1/auth/refresh", c); resp.StatusCode != http.StatusUnauthorized {

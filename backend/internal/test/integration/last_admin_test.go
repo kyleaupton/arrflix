@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
 )
@@ -161,5 +162,8 @@ func TestUsers_ConcurrentDemotionsKeepAnAdmin(t *testing.T) {
 }
 
 func setActive(ctx context.Context, app *testapp.App, u model.User, active bool) (model.User, error) {
+	// Deactivating records session.revoked, which needs a principal; these
+	// tests drive the service directly rather than through a request.
+	ctx = principal.With(ctx, principal.System("last-admin-test"))
 	return app.Services.Users.Update(ctx, u.ID, *u.Email, u.Username, active)
 }

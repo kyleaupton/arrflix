@@ -54,3 +54,12 @@ func pgtypeFromUUIDPtr(id *uuid.UUID) pgtype.UUID {
 	}
 	return pgtype.UUID{Bytes: *id, Valid: true}
 }
+
+// uuidsFromPgtype converts a slice of pgtype.UUID into domain UUIDs.
+func uuidsFromPgtype(ps []pgtype.UUID) []uuid.UUID {
+	out := make([]uuid.UUID, len(ps))
+	for i, p := range ps {
+		out[i] = uuidFromPgtype(p)
+	}
+	return out
+}

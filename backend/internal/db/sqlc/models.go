@@ -288,14 +288,6 @@ type AppUser struct {
 	UpdatedAt    time.Time   `json:"updated_at"`
 }
 
-type AuthAudit struct {
-	ID        pgtype.UUID `json:"id"`
-	UserID    pgtype.UUID `json:"user_id"`
-	Event     string      `json:"event"`
-	Detail    []byte      `json:"detail"`
-	CreatedAt time.Time   `json:"created_at"`
-}
-
 type CustomFormat struct {
 	ID         pgtype.UUID `json:"id"`
 	Name       string      `json:"name"`

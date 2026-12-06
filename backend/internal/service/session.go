@@ -6,15 +6,15 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
-	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/repo"
 )
 
@@ -30,54 +30,25 @@ const (
 // token at login, rotating on refresh (with reuse detection), and revocation. The
 // refresh token is opaque ("<sessionId>.<secret>"); only sha256(secret) is
 // persisted, so a database read can never reconstruct a usable token.
+//
+// Every lifecycle change records its session.* activity event in the same
+// transaction; if recording fails, the change rolls back.
 type SessionService struct {
 	repo       *repo.Repository
-	log        *logger.Logger
+	activity   *ActivityService
 	jwtSecret  string
 	accessTTL  time.Duration
 	sessionTTL time.Duration
 }
 
-func NewSessionService(r *repo.Repository, log *logger.Logger, jwtSecret string, accessTTL, sessionTTL time.Duration) *SessionService {
+func NewSessionService(r *repo.Repository, act *ActivityService, jwtSecret string, accessTTL, sessionTTL time.Duration) *SessionService {
 	if accessTTL <= 0 {
 		accessTTL = defaultAccessTTL
 	}
 	if sessionTTL <= 0 {
 		sessionTTL = defaultSessionTTL
 	}
-	return &SessionService{repo: r, log: log, jwtSecret: jwtSecret, accessTTL: accessTTL, sessionTTL: sessionTTL}
-}
-
-// auth_audit event names for the session lifecycle.
-const (
-	auditSessionCreated       = "session.created"
-	auditSessionRefreshed     = "session.refreshed"
-	auditSessionRevoked       = "session.revoked"
-	auditSessionReuseDetected = "session.reuse_detected"
-)
-
-// auditDetail is the JSONB payload of an auth_audit row. Fields are omitempty so
-// each event records only what's relevant to it.
-type auditDetail struct {
-	SessionID string `json:"session_id,omitempty"`
-	IP        string `json:"ip,omitempty"`
-	PrevIP    string `json:"prev_ip,omitempty"`
-	UserAgent string `json:"user_agent,omitempty"`
-	Scope     string `json:"scope,omitempty"`
-	Count     int64  `json:"count,omitempty"`
-}
-
-// audit writes a best-effort auth_audit row. A marshal or write failure is logged
-// and swallowed — auditing must never fail the operation it records.
-func (s *SessionService) audit(ctx context.Context, userID uuid.UUID, event string, detail auditDetail) {
-	raw, err := json.Marshal(detail)
-	if err != nil {
-		s.log.Error().Err(err).Str("event", event).Msg("marshal auth audit detail")
-		return
-	}
-	if err := s.repo.InsertAuthAudit(ctx, repo.InsertAuthAuditParams{UserID: userID, Event: event, Detail: raw}); err != nil {
-		s.log.Error().Err(err).Str("event", event).Msg("write auth audit")
-	}
+	return &SessionService{repo: r, activity: act, jwtSecret: jwtSecret, accessTTL: accessTTL, sessionTTL: sessionTTL}
 }
 
 // Issued is the result of creating or refreshing a session: a short-lived access
@@ -91,41 +62,59 @@ type Issued struct {
 	Session      model.Session
 }
 
-// SessionMeta is the best-effort device context captured at login.
+// SessionMeta is the context captured at login: how the user signed in, and
+// the best-effort device context (either may be absent).
 type SessionMeta struct {
+	Method    activity.SessionMethod
 	UserAgent *string
 	IP        *string
 }
 
-// Create opens a new session for an already-authenticated user.
+// Create opens a new session for an already-authenticated user and records
+// session.created under the new session's principal.
 func (s *SessionService) Create(ctx context.Context, user model.User, meta SessionMeta) (Issued, error) {
+	const op = "SessionService.Create"
+	if !meta.Method.Valid() {
+		return Issued{}, apperrors.Internalf("unknown sign-in method %q", meta.Method).Op(op).NotRetryable()
+	}
 	secret, hash, err := newRefreshSecret()
 	if err != nil {
-		return Issued{}, apperrors.Internalf("generate refresh secret: %v", err).Op("SessionService.Create")
+		return Issued{}, apperrors.Internalf("generate refresh secret: %v", err).Op(op)
 	}
-	sess, err := s.repo.CreateSession(ctx, repo.CreateSessionParams{
-		UserID:           user.ID,
-		RefreshHash:      hash,
-		RefreshExpiresAt: time.Now().Add(s.sessionTTL),
-		UserAgent:        meta.UserAgent,
-		IP:               meta.IP,
+	var sess model.Session
+	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		var err error
+		sess, err = tx.CreateSession(ctx, repo.CreateSessionParams{
+			UserID:           user.ID,
+			RefreshHash:      hash,
+			RefreshExpiresAt: time.Now().Add(s.sessionTTL),
+			UserAgent:        meta.UserAgent,
+			IP:               meta.IP,
+		})
+		if err != nil {
+			return err
+		}
+		actx := principal.With(ctx, principal.Session(user.ID, sess.ID, derefOr(meta.UserAgent)))
+		return s.activity.Record(actx, tx, activity.SessionCreated{
+			UserID:    user.ID,
+			Username:  user.Username,
+			SessionID: sess.ID,
+			Method:    meta.Method,
+			IP:        derefOr(meta.IP),
+		})
 	})
 	if err != nil {
 		return Issued{}, err
 	}
-	s.audit(ctx, user.ID, auditSessionCreated, auditDetail{
-		SessionID: sess.ID.String(),
-		IP:        derefOr(meta.IP),
-		UserAgent: derefOr(meta.UserAgent),
-	})
 	return s.issue(sess, user, secret)
 }
 
 // Refresh validates the presented refresh token, rotates it, and returns a fresh
 // access + refresh token. ip (nil when unknown) refreshes the session's last-seen
-// address. A token that matches neither the current nor the grace-window previous
-// secret is treated as reuse and revokes the session.
-func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *string) (Issued, error) {
+// address; userAgent is the presenting client. A token that matches neither the
+// current nor the grace-window previous secret is treated as reuse and revokes
+// the session.
+func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *string, userAgent string) (Issued, error) {
 	sid, secret, ok := splitRefreshToken(rawToken)
 	if !ok {
 		return Issued{}, apperrors.Unauthenticatedf("invalid refresh token").Op("SessionService.Refresh")
@@ -148,11 +137,33 @@ func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *strin
 		// matches the just-superseded secret within the grace window — a benign
 		// multi-tab race; rotate again so the two tabs leapfrog
 	default:
-		// reuse / theft — burn the whole session so the real user must re-login
-		_, _ = s.repo.RevokeSession(ctx, sess.ID)
-		s.audit(ctx, sess.UserID, auditSessionReuseDetected, auditDetail{SessionID: sess.ID.String()})
+		// reuse / theft — burn the whole session so the real user must re-login.
+		// The presented token authenticated nobody, so the event is anonymous
+		// whatever principal the request carries.
+		err := s.repo.InTx(ctx, func(tx *repo.Repository) error {
+			n, err := tx.RevokeSession(ctx, sess.ID)
+			if err != nil || n == 0 {
+				return err
+			}
+			user, err := tx.GetUserByID(ctx, sess.UserID)
+			if err != nil {
+				return err
+			}
+			actx := principal.With(ctx, principal.Anonymous(userAgent))
+			return s.activity.Record(actx, tx, activity.SessionReuseDetected{
+				UserID:    user.ID,
+				Username:  user.Username,
+				SessionID: sess.ID,
+				IP:        derefOr(ip),
+			})
+		})
+		if err != nil {
+			return Issued{}, err
+		}
 		return Issued{}, apperrors.Unauthenticatedf("refresh token reuse detected").Op("SessionService.Refresh")
 	}
+
+	sessionCtx := principal.With(ctx, principal.Session(sess.UserID, sess.ID, userAgent))
 
 	// A disabled user's session is burned, not just refused, so re-enabling the
 	// account never revives it — they sign in again.
@@ -161,10 +172,21 @@ func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *strin
 		return Issued{}, err
 	}
 	if !user.IsActive {
-		if _, err := s.repo.RevokeSession(ctx, sess.ID); err != nil {
+		err := s.repo.InTx(ctx, func(tx *repo.Repository) error {
+			n, err := tx.RevokeSession(ctx, sess.ID)
+			if err != nil || n == 0 {
+				return err
+			}
+			return s.activity.Record(sessionCtx, tx, activity.SessionRevoked{
+				UserID:     user.ID,
+				Username:   user.Username,
+				SessionIDs: []uuid.UUID{sess.ID},
+				Reason:     activity.SessionRevokeDisabled,
+			})
+		})
+		if err != nil {
 			return Issued{}, err
 		}
-		s.audit(ctx, sess.UserID, auditSessionRevoked, auditDetail{SessionID: sess.ID.String(), Scope: "inactive"})
 		return Issued{}, apperrors.Unauthenticatedf("account is disabled").Op("SessionService.Refresh")
 	}
 
@@ -172,7 +194,30 @@ func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *strin
 	if err != nil {
 		return Issued{}, apperrors.Internalf("generate refresh secret: %v", err).Op("SessionService.Refresh")
 	}
-	rotated, updated, err := s.repo.RotateSession(ctx, sess.ID, newHash, ip)
+	var (
+		rotated model.Session
+		updated bool
+	)
+	err = s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		var err error
+		rotated, updated, err = tx.RotateSession(ctx, sess.ID, newHash, ip)
+		if err != nil || !updated {
+			return err
+		}
+		// Only record a refresh when the source ip moves — routine same-network
+		// rotations every access-TTL would otherwise bury the meaningful signal
+		// (a session suddenly used from a new location).
+		if !ipChanged(sess.IP, ip) {
+			return nil
+		}
+		return s.activity.Record(sessionCtx, tx, activity.SessionRefreshed{
+			UserID:    user.ID,
+			Username:  user.Username,
+			SessionID: sess.ID,
+			PrevIP:    derefOr(sess.IP),
+			IP:        derefOr(ip),
+		})
+	})
 	if err != nil {
 		return Issued{}, err
 	}
@@ -181,25 +226,14 @@ func (s *SessionService) Refresh(ctx context.Context, rawToken string, ip *strin
 		return Issued{}, apperrors.Unauthenticatedf("invalid refresh token").Op("SessionService.Refresh")
 	}
 
-	// Only audit a refresh when the source ip moves — routine same-network
-	// rotations every access-TTL would otherwise bury the meaningful signal (a
-	// session suddenly used from a new location).
-	if ipChanged(sess.IP, ip) {
-		s.audit(ctx, rotated.UserID, auditSessionRefreshed, auditDetail{
-			SessionID: sess.ID.String(),
-			PrevIP:    derefOr(sess.IP),
-			IP:        derefOr(ip),
-		})
-	}
-
 	return s.issue(rotated, user, newSecret)
 }
 
 // RevokeByRefreshToken logs out the session the cookie belongs to. It verifies the
 // presented secret matches the session before revoking, so a guessed session id
 // cannot force-log-out someone else. Idempotent — an absent/foreign/garbage token
-// is a no-op.
-func (s *SessionService) RevokeByRefreshToken(ctx context.Context, rawToken string) error {
+// is a no-op. userAgent is the presenting client.
+func (s *SessionService) RevokeByRefreshToken(ctx context.Context, rawToken, userAgent string) error {
 	sid, secret, ok := splitRefreshToken(rawToken)
 	if !ok {
 		return nil
@@ -217,26 +251,14 @@ func (s *SessionService) RevokeByRefreshToken(ctx context.Context, rawToken stri
 	if !matches {
 		return nil
 	}
-	n, err := s.repo.RevokeSession(ctx, sid)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		s.audit(ctx, sess.UserID, auditSessionRevoked, auditDetail{SessionID: sid.String(), Scope: "logout"})
-	}
-	return nil
-}
-
-// Revoke ends one session by id (owner enforcement is the caller's responsibility).
-func (s *SessionService) Revoke(ctx context.Context, sessionID uuid.UUID) error {
-	_, err := s.repo.RevokeSession(ctx, sessionID)
-	return err
-}
-
-// RevokeAllForUser ends every active session for a user ("log out everywhere").
-func (s *SessionService) RevokeAllForUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := s.repo.RevokeAllSessionsForUser(ctx, userID)
-	return err
+	sessionCtx := principal.With(ctx, principal.Session(sess.UserID, sid, userAgent))
+	return s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		n, err := tx.RevokeSession(ctx, sid)
+		if err != nil || n == 0 {
+			return err
+		}
+		return s.recordRevoked(sessionCtx, tx, sess.UserID, []uuid.UUID{sid}, activity.SessionRevokeLogout)
+	})
 }
 
 // ListForUser returns the user's active sessions for the devices UI.
@@ -254,28 +276,53 @@ func (s *SessionService) ListDevicesForUser(ctx context.Context, userID uuid.UUI
 // caller's (or doesn't exist) affects 0 rows and is a 404 — it never reveals that
 // the id belongs to someone else.
 func (s *SessionService) RevokeForUser(ctx context.Context, userID, sessionID uuid.UUID) error {
-	n, err := s.repo.RevokeSessionForUser(ctx, userID, sessionID)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return apperrors.NotFoundf("session %s not found", sessionID).Op("SessionService.RevokeForUser")
-	}
-	s.audit(ctx, userID, auditSessionRevoked, auditDetail{SessionID: sessionID.String(), Scope: "single"})
-	return nil
+	return s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		n, err := tx.RevokeSessionForUser(ctx, userID, sessionID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return apperrors.NotFoundf("session %s not found", sessionID).Op("SessionService.RevokeForUser")
+		}
+		return s.recordRevoked(ctx, tx, userID, []uuid.UUID{sessionID}, activity.SessionRevokeSingle)
+	})
 }
 
 // RevokeOthersForUser revokes every active session for the caller except the one
-// they're currently on ("log out other devices").
+// they're currently on ("log out other devices"). Returns how many it ended.
 func (s *SessionService) RevokeOthersForUser(ctx context.Context, userID, keepSessionID uuid.UUID) (int64, error) {
-	n, err := s.repo.RevokeOtherSessionsForUser(ctx, userID, keepSessionID)
+	var ended []uuid.UUID
+	err := s.repo.InTx(ctx, func(tx *repo.Repository) error {
+		var err error
+		ended, err = tx.RevokeOtherSessionsForUser(ctx, userID, keepSessionID)
+		if err != nil {
+			return err
+		}
+		return s.recordRevoked(ctx, tx, userID, ended, activity.SessionRevokeOthers)
+	})
 	if err != nil {
-		return n, err
+		return 0, err
 	}
-	if n > 0 {
-		s.audit(ctx, userID, auditSessionRevoked, auditDetail{Scope: "others", Count: n})
+	return int64(len(ended)), nil
+}
+
+// recordRevoked records session.revoked for the sessions of userID that ended,
+// under ctx's principal, through the transactional repository tx. Ending no
+// sessions records nothing.
+func (s *SessionService) recordRevoked(ctx context.Context, tx *repo.Repository, userID uuid.UUID, ended []uuid.UUID, reason activity.SessionRevokeReason) error {
+	if len(ended) == 0 {
+		return nil
 	}
-	return n, nil
+	user, err := tx.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return s.activity.Record(ctx, tx, activity.SessionRevoked{
+		UserID:     userID,
+		Username:   user.Username,
+		SessionIDs: ended,
+		Reason:     reason,
+	})
 }
 
 // SweepTerminal garbage-collects sessions that have been terminal (revoked or
@@ -339,7 +386,7 @@ func hashSecret(secret string) []byte {
 }
 
 // derefOr returns *p, or "" when p is nil — for folding a nullable ip/user-agent
-// into the omitempty audit detail.
+// into an event's data or principal.
 func derefOr(p *string) string {
 	if p == nil {
 		return ""
@@ -349,7 +396,7 @@ func derefOr(p *string) string {
 
 // ipChanged reports whether cur is a new, non-nil address distinct from old. A
 // nil cur (this refresh carried no ip) is never a change — it leaves the stored
-// address untouched (see RotateSession's COALESCE), so there's nothing to audit.
+// address untouched (see RotateSession's COALESCE), so there's nothing to record.
 func ipChanged(old, cur *string) bool {
 	return cur != nil && (old == nil || *old != *cur)
 }

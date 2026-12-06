@@ -61,8 +61,8 @@ WHERE COALESCE(revoked_at, refresh_expires_at) < $1
 // past their absolute expiry) and have been so since before the retention cutoff.
 // COALESCE keys off revoked_at when set, else refresh_expires_at; an active
 // session's future expiry never falls before the cutoff, so only dead rows match.
-// The durable auth record lives in auth_audit (no session FK), so these rows are
-// pure garbage; each deleted session's push subscription cascades away with it.
+// The durable auth record lives in activity_event (no session FK), so these rows
+// are pure garbage; each deleted session's push subscription cascades away with it.
 func (q *Queries) DeleteTerminalSessions(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTerminalSessions, before)
 	if err != nil {
@@ -197,24 +197,38 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, userID pgtype.UU
 	return items, nil
 }
 
-const revokeAllSessionsForUser = `-- name: RevokeAllSessionsForUser :execrows
+const revokeAllSessionsForUser = `-- name: RevokeAllSessionsForUser :many
 UPDATE user_session
 SET revoked_at = now()
 WHERE user_id = $1 AND revoked_at IS NULL
+RETURNING id
 `
 
-func (q *Queries) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeAllSessionsForUser, userID)
+func (q *Queries) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeAllSessionsForUser, userID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const revokeOtherSessionsForUser = `-- name: RevokeOtherSessionsForUser :execrows
+const revokeOtherSessionsForUser = `-- name: RevokeOtherSessionsForUser :many
 UPDATE user_session
 SET revoked_at = now()
 WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
+RETURNING id
 `
 
 type RevokeOtherSessionsForUserParams struct {
@@ -224,12 +238,24 @@ type RevokeOtherSessionsForUserParams struct {
 
 // RevokeOtherSessionsForUser is "log out other devices": every active session for
 // the caller except the one they're currently on (keep_id = the token's sid).
-func (q *Queries) RevokeOtherSessionsForUser(ctx context.Context, arg RevokeOtherSessionsForUserParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeOtherSessionsForUser, arg.UserID, arg.KeepID)
+func (q *Queries) RevokeOtherSessionsForUser(ctx context.Context, arg RevokeOtherSessionsForUserParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeOtherSessionsForUser, arg.UserID, arg.KeepID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeSession = `-- name: RevokeSession :execrows

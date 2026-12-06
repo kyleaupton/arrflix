@@ -6663,6 +6663,12 @@ paths:
       description: Revokes the current session and clears the refresh cookie.
       operationId: auth-logout
       parameters:
+        - description: Client identity, captured server-side
+          in: header
+          name: User-Agent
+          schema:
+            description: Client identity, captured server-side
+            type: string
         - in: cookie
           name: arrflix_rt
           schema:
@@ -6893,6 +6899,12 @@ paths:
       description: Rotates the refresh-token cookie and returns a fresh access token. Authenticated by the refresh cookie, not a bearer token.
       operationId: auth-refresh
       parameters:
+        - description: Client identity, captured server-side
+          in: header
+          name: User-Agent
+          schema:
+            description: Client identity, captured server-side
+            type: string
         - in: cookie
           name: arrflix_rt
           schema:

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/authz"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
@@ -124,11 +125,9 @@ func (s *UsersService) Update(ctx context.Context, id uuid.UUID, email, username
 
 	// Saving a user as inactive revokes every session in the same transaction, so
 	// a disabled user can't refresh their way back in. Re-enabling restores
-	// nothing: the old sessions stay revoked and the user signs in again.
-	var (
-		user    model.User
-		revoked int64
-	)
+	// nothing: the old sessions stay revoked and the user signs in again. The
+	// revocation is recorded under the caller's principal in that transaction.
+	var user model.User
 	err := s.withLastAdminGuard(ctx, "cannot deactivate the last active admin", "UsersService.Update", func(r *repo.Repository) error {
 		if _, err := r.UpdateUser(ctx, repo.UpdateUserParams{
 			ID:       id,
@@ -139,9 +138,11 @@ func (s *UsersService) Update(ctx context.Context, id uuid.UUID, email, username
 			return err
 		}
 		if !isActive {
-			var err error
-			revoked, err = r.RevokeAllSessionsForUser(ctx, id)
+			ended, err := r.RevokeAllSessionsForUser(ctx, id)
 			if err != nil {
+				return err
+			}
+			if err := s.sessions.recordRevoked(ctx, r, id, ended, activity.SessionRevokeDisabled); err != nil {
 				return err
 			}
 		}
@@ -152,11 +153,6 @@ func (s *UsersService) Update(ctx context.Context, id uuid.UUID, email, username
 	})
 	if err != nil {
 		return model.User{}, err
-	}
-	// Audited after commit: the write is best-effort, and a failed insert inside
-	// the transaction would abort the disable it records.
-	if revoked > 0 {
-		s.sessions.audit(ctx, id, auditSessionRevoked, auditDetail{Scope: "disabled", Count: revoked})
 	}
 	return user, nil
 }
