@@ -131,13 +131,15 @@ func (c *qBittorrentClient) Add(ctx context.Context, req downloader.AddRequest) 
 func (c *qBittorrentClient) addMagnet(ctx context.Context, magnetURL string, opts map[string]string, tags []string) (downloader.AddResult, error) {
 	var result downloader.AddResult
 
-	if err := c.client.AddMagnet(ctx, magnetURL, opts); err != nil {
-		return result, fmt.Errorf("add magnet: %w", err)
-	}
-
+	// The hash is the job's only handle on the torrent, so a magnet without one
+	// is refused before qBittorrent holds a torrent Arrflix can't track.
 	hash, err := extractHashFromMagnet(magnetURL)
 	if err != nil {
 		return result, fmt.Errorf("extract hash from magnet URL: %w", err)
+	}
+
+	if err := c.client.AddMagnet(ctx, magnetURL, opts); err != nil {
+		return result, fmt.Errorf("add magnet: %w", err)
 	}
 
 	result.ExternalID = hash
@@ -398,7 +400,7 @@ func extractNameFromMagnet(magnetURL string) string {
 func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL string) (data []byte, filename, magnetURL string, err error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", torrentURL, nil)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("create request: %w", err)
+		return nil, "", "", fmt.Errorf("create request: %w", redactURLError(err))
 	}
 	req.Header.Set("User-Agent", "Arrflix/1.0")
 
@@ -416,7 +418,7 @@ func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL str
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("fetch torrent: %w", err)
+		return nil, "", "", fmt.Errorf("fetch torrent: %w", redactURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -452,6 +454,16 @@ func (c *qBittorrentClient) fetchTorrentFile(ctx context.Context, torrentURL str
 	}
 
 	return data, filename, "", nil
+}
+
+// redactURLError strips the link in a *url.Error down to its redacted form:
+// the error text names the URL, whose query may hold an indexer API key.
+func redactURLError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		urlErr.URL = downloader.RedactLink(urlErr.URL)
+	}
+	return err
 }
 
 func isRedirect(status int) bool {
