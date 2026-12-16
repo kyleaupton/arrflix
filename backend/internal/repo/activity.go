@@ -173,6 +173,13 @@ func (r *Repository) withSubjects(ctx context.Context, rows []dbgen.ActivityEven
 	return events, nil
 }
 
+// LockBatch makes every other transaction that locks the batch wait until the
+// surrounding one ends. Adding to a batch and undoing it both lock it, before
+// anything else, so an undo sees all of a batch or none of it.
+func (r *Repository) LockBatch(ctx context.Context, batchID uuid.UUID) error {
+	return apperrors.FromPg(r.Q.LockBatch(ctx, pgtypeFromUUID(batchID)), "lock batch %s", batchID)
+}
+
 // ListActivityEventsByBatch returns every event of one batch, oldest first,
 // with its subjects.
 func (r *Repository) ListActivityEventsByBatch(ctx context.Context, batchID uuid.UUID) ([]model.ActivityEvent, error) {

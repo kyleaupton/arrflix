@@ -106,3 +106,13 @@ func (f routingRuleFields) input() service.RoutingRuleInput {
 		LibraryID: f.LibraryID, NameTemplateID: f.NameTemplateID, SaveTo: f.SaveTo, Continue: f.Continue,
 	}
 }
+
+type nameTemplateFields struct {
+	Name                 string          `json:"name"`
+	Type                 model.MediaType `json:"type"`
+	Template             string          `json:"template" jsonschema:"File name"`
+	MovieDirTemplate     *string         `json:"movieDirTemplate,omitempty" jsonschema:"Folder name; required for type movie"`
+	SeriesShowTemplate   *string         `json:"seriesShowTemplate,omitempty"`
+	SeriesSeasonTemplate *string         `json:"seriesSeasonTemplate,omitempty"`
+	Default              bool            `json:"default" jsonschema:"Use it for its type when no routing rule sets one. The current default stops being it."`
+}

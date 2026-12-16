@@ -8,6 +8,22 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 )
 
+// Batch makes the transactions of the context it is put on record their
+// configuration events under ID.
+type Batch struct {
+	ID uuid.UUID
+	// Around runs in the transaction, around the write, and must call write
+	// unless it refuses.
+	Around func(ctx context.Context, r *Repository, write func() error) error
+}
+
+type batchKey struct{}
+
+// WithBatch returns ctx carrying b, for InTx to apply.
+func WithBatch(ctx context.Context, b Batch) context.Context {
+	return context.WithValue(ctx, batchKey{}, b)
+}
+
 // newBatchID is where a transaction's batch id comes from: every configuration
 // event one transaction records shares it.
 func newBatchID() uuid.UUID { return uuid.New() }
@@ -26,6 +42,9 @@ func newBatchID() uuid.UUID { return uuid.New() }
 // error is returned unchanged (it's already typed by the callee). The
 // BeginTx error is also wrapped via apperrors.FromPg.
 //
+// A Batch on ctx (WithBatch) names the transaction's batch and wraps fn;
+// otherwise the transaction is a batch of its own.
+//
 // Default isolation is pgx's default (read committed), which is the right
 // choice for the common case. If a callsite needs Serializable, add a
 // dedicated helper rather than parameterizing this one.
@@ -43,7 +62,14 @@ func (r *Repository) InTx(ctx context.Context, fn func(*Repository) error) error
 		batchID: newBatchID(),
 	}
 
-	if err := fn(txRepo); err != nil {
+	write := func() error { return fn(txRepo) }
+	if batch, ok := ctx.Value(batchKey{}).(Batch); ok {
+		txRepo.batchID = batch.ID
+		err = batch.Around(ctx, txRepo, write)
+	} else {
+		err = write()
+	}
+	if err != nil {
 		return err
 	}
 

@@ -25,7 +25,7 @@ type Repository struct {
 func (r *Repository) InTransaction() bool { return r.inTx }
 
 // BatchID is the batch the configuration events recorded through r belong to.
-// InTx gives each transaction a fresh one; it is uuid.Nil outside a
+// InTx gives each transaction a fresh one unless its context carries a Batch; it is uuid.Nil outside a
 // transaction.
 func (r *Repository) BatchID() uuid.UUID { return r.batchID }
 

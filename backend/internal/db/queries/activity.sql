@@ -71,6 +71,10 @@ FROM activity_event_subject
 WHERE event_id = ANY(sqlc.arg(event_ids)::uuid[])
 ORDER BY event_id, (role = 'primary') DESC, subject_type, subject_id;
 
+-- name: LockBatch :exec
+-- A batch isn't a row, so its lock is an advisory one.
+SELECT pg_advisory_xact_lock(hashtextextended('activity_batch:' || (sqlc.arg(batch_id)::uuid)::text, 0));
+
 -- name: ListActivityEventsByBatch :many
 -- Every event of one batch, oldest first.
 SELECT * FROM activity_event

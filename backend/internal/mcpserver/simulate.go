@@ -225,14 +225,14 @@ func (s *server) simulateQuality(ctx context.Context, in simulateQualityInput) (
 		profile.ID, profile.Draft, draftProfile = d.ID, &input, draftID(d.ID)
 	}
 	if profile.ID != nil {
-		if _, err := s.services.QualityProfiles.GetProfile(ctx, *profile.ID); err != nil {
-			return none, withHint(err, "get_configuration lists the quality profiles")
+		if err := s.profileExists(ctx, *profile.ID); err != nil {
+			return none, err
 		}
 	}
 	if d := in.CustomFormat; d != nil {
 		if d.ID != nil {
-			if _, err := s.services.QualityProfiles.GetCustomFormat(ctx, *d.ID); err != nil {
-				return none, withHint(err, "get_configuration lists the custom formats")
+			if err := s.customFormatExists(ctx, *d.ID); err != nil {
+				return none, err
 			}
 		}
 		profile.Format, draftFormat = &service.SimulatedFormat{ID: d.ID, Format: d.input()}, draftID(d.ID)
@@ -314,8 +314,8 @@ func (s *server) simulateRouting(ctx context.Context, in simulateRoutingInput) (
 	var draftRule *uuid.UUID
 	if d := in.Rule; d != nil {
 		if d.ID != nil {
-			if _, err := s.services.Routing.Get(ctx, *d.ID); err != nil {
-				return none, withHint(err, "get_configuration lists the routing rules")
+			if err := s.routingRuleExists(ctx, *d.ID); err != nil {
+				return none, err
 			}
 		}
 		draft, draftRule = &service.RoutingDraft{ID: d.ID, Position: d.Position, Rule: d.input()}, draftID(d.ID)

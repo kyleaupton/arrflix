@@ -65,6 +65,14 @@ func TestNetChanges(t *testing.T) {
 				{kind: cf, id: "x", before: snap("1"), after: nil},
 			},
 		},
+		{
+			name: "changed by something else in between",
+			changes: []batchChange{
+				{kind: rule, id: "a", before: snap("1"), after: snap("2")},
+				{kind: rule, id: "a", before: snap("other"), after: snap("3")},
+			},
+			want: []netChange{{kind: rule, id: "a", before: snap("1"), after: snap("3"), gap: &timeSpan{}}},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,7 +83,7 @@ func TestNetChanges(t *testing.T) {
 			}
 			for i := range got {
 				g, w := got[i], tc.want[i]
-				if g.kind != w.kind || g.id != w.id || !sameJSON(g.before, w.before) || !sameJSON(g.after, w.after) {
+				if g.kind != w.kind || g.id != w.id || !sameJSON(g.before, w.before) || !sameJSON(g.after, w.after) || (g.gap == nil) != (w.gap == nil) {
 					t.Errorf("change %d = %+v, want %+v", i, g, w)
 				}
 			}

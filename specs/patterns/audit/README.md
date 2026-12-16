@@ -56,7 +56,7 @@ The columns of `activity_event`:
 | `summary` | A plain-text sentence, written at event time, with names as they were then. The fallback for any reader without a renderer for this kind, including agents. |
 | `data` | Small JSONB the renderer needs: name snapshots, outcome, counts, and for configuration changes the before/after snapshot. Bounded; anything large is evidence. |
 | `evidence_type`, `evidence_id` | Optional pointer to the producer's evidence row, for drill-down. Both or neither. The id is text, since evidence is keyed by UUID or bigint. |
-| `batch_id` | The [batch](#undo) a configuration event belongs to: every configuration event one transaction records shares it. NULL on other events and on events from before batches existed. |
+| `batch_id` | The [batch](#undo) a configuration event belongs to: every configuration event one transaction records shares it, and a later write can join it. NULL on other events and on events from before batches existed. |
 | `undoes_batch_id` | Set on the events an undo records: the batch it reversed. |
 
 And, one-to-many:
@@ -197,11 +197,11 @@ Which entities are configuration, which of their fields are secret, and how they
 
 ### Undo
 
-**Batches.** Every configuration write gets a `batch_id`, through any door, and all the events the write records share it, cascades and default demotions included: `Repository.InTx` gives each transaction a fresh batch id, and `ActivityService.Record` stores it on configuration events (`ConfigChange` and `routing_rules.reordered`). Other events (sessions, tokens) have none. Through [MCP](../mcp/README.md#changing-the-rules), later writes can join an earlier batch. Events from before batches existed have none and can't be undone.
+**Batches.** Every configuration write gets a `batch_id`, through any door, and all the events the write records share it, cascades and default demotions included: `Repository.InTx` gives each transaction a fresh batch id, and `ActivityService.Record` stores it on configuration events (`ConfigChange` and `routing_rules.reordered`). Other events (sessions, tokens) have none. Through [MCP](../mcp/README.md#changing-the-rules), later writes can join an earlier batch (`ActivityService.InBatch`): only the credential that started it may add to it, not once it has been undone, and never to an undo's own batch. Joining and undoing both lock the batch first, so an undo sees all of a joined write or none of it. Events from before batches existed have none and can't be undone.
 
 **What can be undone.** A batch whose events are all about rules: quality profiles, custom formats, tier bindings, routing rules and name templates. One that also touches a downloader, library or setting is refused, since a redacted secret can't be restored and those are facts about the server, not choices. A batch written by the system, such as the startup seeds, is refused too.
 
-**How.** Undo (`UndoService`) works out each entity's net change across the batch, the first event's before and the last event's after, then restores the before, in one transaction and in an order that satisfies references: custom formats, quality profiles with their format scores, tier cells, name templates (clearing a default before setting another), routing rules, the rule order, and last the deletes of what the batch created. An entity created and deleted within the batch, or left as it began, needs nothing; a batch with no net change is refused.
+**How.** Undo (`UndoService`) works out each entity's net change across the batch, the first event's before and the last event's after, then restores the before, in one transaction and in an order that satisfies references: custom formats, quality profiles with their format scores, tier cells, name templates (first giving up every name and default the batch changed, since both are unique), routing rules, the rule order, and last the deletes of what the batch created. An entity created and deleted within the batch, or left as it began, needs nothing; a batch with no net change is refused.
 
 - **An updated entity** gets its earlier snapshot back.
 - **A created entity** is deleted.
@@ -212,8 +212,9 @@ Each rule kind's snapshot has an inverse in `internal/configmanifest` (`RestoreR
 
 **It refuses instead of overwriting.** Each of these is a Conflict, and nothing is written:
 
-- **An entity differs from the batch's after**, is missing, or exists when the batch deleted it. The detail names the entity and, from its latest event after the batch, what happened, who did it and when, up to three, then "and N more". If the batch was already undone, it says so instead. The tier grid is compared only in the cells the batch changed. Snapshots are compared after a JSON round trip, so a stored number equals a fresh one.
+- **An entity differs from the batch's after**, is missing, or exists when the batch deleted it. The detail names the entity and, from its latest event after the batch, what happened, who did it and when, up to three, then "and N more". If the batch was already undone, it says so instead. The tier grid is folded and compared cell by cell, so only the cells the batch changed count. Snapshots are compared after a JSON round trip, so a stored number equals a fresh one.
 - **Something outside the batch now uses what the batch created**: a profile that scores the format, a rule that uses the template, a tier bound to the profile, a tracking on the profile. Deleting it would cascade into that entity unrecorded.
+- **Something else changed an entity in the middle of the batch**, between two of its writes: one of the batch's events doesn't start where its previous one ended. Going back to the first before would lose that change, so it is refused in the same words.
 - **The restored entity isn't valid any more.** It runs the checks a save runs, against the undo's transaction, so it sees entities restored a moment earlier. A rule whose library is gone, or whose "Save to" folder is missing, is refused with that reason.
 - **The snapshot has different fields from today's.** It was recorded by another version of Arrflix, and a guess could lose a setting.
 

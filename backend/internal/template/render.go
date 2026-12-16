@@ -12,12 +12,7 @@ import (
 
 // Render renders a template string with the provided variables.
 func Render(tmplStr string, data any) (string, error) {
-	funcMap := template.FuncMap{
-		"sanitize": sanitizeValue,
-		"clean":    cleanQualityValue,
-	}
-
-	t, err := template.New("naming").Funcs(funcMap).Parse(tmplStr)
+	t, err := parse(tmplStr)
 	if err != nil {
 		return "", err
 	}
@@ -28,6 +23,20 @@ func Render(tmplStr string, data any) (string, error) {
 	}
 
 	return buf.String(), nil
+}
+
+// Check reports why a template string can't be parsed, or nil. A field that
+// doesn't exist still parses.
+func Check(tmplStr string) error {
+	_, err := parse(tmplStr)
+	return err
+}
+
+func parse(tmplStr string) (*template.Template, error) {
+	return template.New("naming").Funcs(template.FuncMap{
+		"sanitize": sanitizeValue,
+		"clean":    cleanQualityValue,
+	}).Parse(tmplStr)
 }
 
 func sanitizeValue(s string) string {
