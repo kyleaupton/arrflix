@@ -30,6 +30,7 @@ var requirements = map[capability][]string{
 	{kindTool, "simulate_routing"}:           {authz.AdminRulesRead},
 	{kindTool, "search_library"}:             {authz.LibraryRead},
 	{kindTool, "get_title"}:                  {authz.LibraryRead, authz.JobsRead},
+	{kindTool, "get_search_history"}:         {authz.JobsRead},
 	{kindTool, "list_configuration_changes"}: {authz.ActivityRead},
 	{kindTool, "create_quality_profile"}:     {authz.AdminRulesWrite},
 	{kindTool, "update_quality_profile"}:     {authz.AdminRulesWrite},

@@ -160,7 +160,7 @@ func (p *ProwlarrSource) searchIndexer(ctx context.Context, id int64, query inde
 	out.Duration = time.Since(began)
 	if err != nil {
 		out.Status = indexer.OutcomeFailed
-		out.Error = indexer.TruncateOutcomeError(err.Error())
+		out.Error = indexer.CleanOutcomeError(err.Error())
 		return nil, out
 	}
 

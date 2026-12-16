@@ -104,7 +104,8 @@ func (s *SearchHistoryService) Record(ctx context.Context, r *repo.Repository, r
 		params.QualityProfileID = &pid
 	}
 	if run.OutcomeDetail != "" {
-		detail := run.OutcomeDetail
+		// A failed grab's cause can quote a release link and its API key.
+		detail := indexer.CleanOutcomeError(run.OutcomeDetail)
 		params.OutcomeDetail = &detail
 	}
 	if err := r.InsertSearchRun(ctx, params); err != nil {
@@ -332,6 +333,19 @@ func (s *SearchHistoryService) Run(ctx context.Context, id uuid.UUID) (model.Sea
 	run, err := s.repo.GetSearchRun(ctx, id)
 	if err != nil {
 		return model.SearchRunDetail{}, err
+	}
+	return s.runDetail(ctx, run)
+}
+
+// RunOfWant is Run for a run of the given want. A run of another want is
+// NotFound, as a missing one is.
+func (s *SearchHistoryService) RunOfWant(ctx context.Context, wantID, id uuid.UUID) (model.SearchRunDetail, error) {
+	run, err := s.repo.GetSearchRun(ctx, id)
+	if err != nil {
+		return model.SearchRunDetail{}, err
+	}
+	if run.WantID != wantID {
+		return model.SearchRunDetail{}, apperrors.NotFoundf("search run %s not found for want %s", id, wantID).Op("SearchHistoryService.RunOfWant")
 	}
 	return s.runDetail(ctx, run)
 }

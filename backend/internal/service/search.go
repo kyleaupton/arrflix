@@ -44,7 +44,7 @@ func (s *SearchService) Search(ctx context.Context, src model.SearchSource, want
 			Status:      string(o.Status),
 			ResultCount: o.ResultCount,
 			Duration:    o.Duration,
-			Error:       indexer.TruncateOutcomeError(o.Error),
+			Error:       indexer.CleanOutcomeError(o.Error),
 		}
 	}
 	if err := s.repo.InsertIndexerSearchOutcomes(ctx, repo.InsertIndexerSearchOutcomesParams{

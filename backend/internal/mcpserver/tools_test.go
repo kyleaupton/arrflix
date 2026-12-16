@@ -29,6 +29,8 @@ func TestThirdPartyTextIsLabelledInSchemas(t *testing.T) {
 		"plain field":     {titleView{}, "title"},
 		"optional field":  {downloadView{}, "lastError"},
 		"condition trace": {ruleResultView{}, "conditions"},
+		"search release":  {searchReleaseView{}, "reason"},
+		"indexer error":   {indexerAnswerView{}, "error"},
 	} {
 		schema, err := jsonschema.ForType(reflect.TypeOf(field.in), schemaOptions)
 		if err != nil {
@@ -144,5 +146,52 @@ func TestChangeByArrflixItselfHasNoActor(t *testing.T) {
 	}
 	if v.Actor != nil || v.Action != "created" || v.Entity.Name != "HD" || v.After != nil || len([]rune(string(v.Via.Client))) != maxName+1 {
 		t.Errorf("got %+v", v)
+	}
+}
+
+func TestSearchDetailCountsTheWholeSearchAndPages(t *testing.T) {
+	t.Parallel()
+	quality, relevance := model.SearchStageQuality, model.SearchStageRelevance
+	rejected := func(stage *model.SearchReleaseStage, gate, detail string) model.SearchRunRelease {
+		return model.SearchRunRelease{GUID: "secret-guid", Verdict: model.SearchVerdictRejected, Stage: stage, Gate: &gate, Detail: &detail}
+	}
+	var rels model.SearchRunReleases
+	rels.Picked = []model.SearchRunRelease{{Title: "pick", Verdict: model.SearchVerdictPicked}}
+	for i := range 30 {
+		rels.Rejected = append(rels.Rejected, rejected(&quality, "bin", strings.Repeat("r", i)))
+	}
+	for range 8 {
+		rels.Rejected = append(rels.Rejected, rejected(&relevance, "relevance", "wrong title"))
+	}
+	run := model.SearchRun{ID: uuid.New()}
+	d := model.SearchRunDetail{Run: run, ReleasesFromRunID: run.ID, Releases: rels}
+
+	first := viewSearchDetail(d, nil, 0, defaultReleasePage)
+	r := first.Releases
+	if r.Totals == nil || r.Totals.Picked != 1 || r.Totals.Rejected != 38 {
+		t.Errorf("totals = %+v, want the whole search", r.Totals)
+	}
+	want := []rejectionCount{{Stage: "quality", Gate: "bin", Count: 30}, {Stage: "relevance", Gate: "relevance", Count: 8}}
+	if !reflect.DeepEqual(r.Rejections, want) {
+		t.Errorf("rejections = %+v, want %+v", r.Rejections, want)
+	}
+	if len(r.Items) != defaultReleasePage || r.Items[0].Verdict != "picked" || r.Next == nil || r.Next.RunID != run.ID.String() || r.Next.ReleaseOffset != defaultReleasePage {
+		t.Errorf("first page = %d items, next %+v", len(r.Items), r.Next)
+	}
+	last := viewSearchDetail(d, nil, 20, defaultReleasePage).Releases
+	if len(last.Items) != 19 || last.Next != nil {
+		t.Errorf("last page = %d items, next %+v", len(last.Items), last.Next)
+	}
+	raw, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "secret-guid") {
+		t.Error("a release's guid is in the result")
+	}
+
+	d.ReleasesExpired, d.Releases = true, model.SearchRunReleases{}
+	if e := viewSearchDetail(d, nil, 0, defaultReleasePage).Releases; !e.Expired || e.Totals != nil || len(e.Items) != 0 {
+		t.Errorf("expired = %+v", e)
 	}
 }

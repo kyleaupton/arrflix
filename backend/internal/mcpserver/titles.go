@@ -28,7 +28,7 @@ Example: {"query": "dune", "mediaType": "movie"}`
 
 const getTitleDescription = `Returns where a title stands: what the library has, what Arrflix is still trying to get (its wants), and its downloads. Use it to answer "why don't I have this yet?".
 
-A want is one movie or episode Arrflix is after, with its last error and when it will next be tried. A series comes back as a summary per season, with its unfinished wants and latest downloads; pass season to get every episode, want and download in it.
+A want is one movie or episode Arrflix is after, with its last error and when it will next be tried. Pass a want's id to get_search_history to see what its searches found and why each release was rejected. A series comes back as a summary per season, with its unfinished wants and latest downloads; pass season to get every episode, want and download in it.
 
 Example: {"mediaItemId": "…", "season": 2}`
 

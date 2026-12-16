@@ -37,7 +37,7 @@ const instructions = `Arrflix manages a movie and series library: it finds relea
 
 To review someone's setup, start with get_configuration. Quality profiles decide which release is grabbed. Routing rules decide where a grab goes. Name templates decide what the imported file is called. Confirm what you think a rule does with simulate_quality and simulate_routing before saying so.
 
-To explain what happened to a movie or series, find it with search_library and read it with get_title.
+To explain what happened to a movie or series, find it with search_library and read it with get_title. To explain why a want isn't downloading, pass its id to get_search_history, which says what its searches found and why each release was rejected.
 
 If you have tools that change the rules, agree the change with the person first. Simulate it before you make it. Pass the batchId a write returns to your next write, so that changes made for one reason can be undone together with undo_changes. Afterwards, say what changed, going by the changes the write returned.
 
@@ -88,6 +88,7 @@ func newServer(services *service.Services, log *logger.Logger) *server {
 	s.addConfigurationTools()
 	s.addSimulationTools()
 	s.addTitleTools()
+	s.addSearchHistoryTools()
 	s.addChangeTools()
 	s.addWriteTools()
 	return s
