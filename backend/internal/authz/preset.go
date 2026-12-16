@@ -37,8 +37,13 @@ var flatAccess = map[string]Access{
 	AdminUsersManage:       AccessWrite,
 	AdminSettingsRead:      AccessRead,
 	AdminSettingsWrite:     AccessWrite,
+	AdminRulesRead:         AccessRead,
+	AdminRulesWrite:        AccessWrite,
+	AdminIndexersRead:      AccessRead,
 	AdminIndexersManage:    AccessWrite,
+	AdminDownloadersRead:   AccessRead,
 	AdminDownloadersManage: AccessWrite,
+	ActivityRead:           AccessRead,
 	APITokensManageOwn:     AccessWrite,
 	APITokensManageAny:     AccessWrite,
 }
@@ -71,6 +76,7 @@ var tokenManageKeys = map[string]bool{APITokensManageOwn: true, APITokensManageA
 
 // PresetKeys returns the keys a token of preset p may use:
 //   - read_only: every read key;
+//   - rules: every read key plus admin.rules.write;
 //   - full: every key except api_tokens.manage.*.
 //
 // The sets are resolved from AllKeys on each call, so a new key joins the right
@@ -78,11 +84,14 @@ var tokenManageKeys = map[string]bool{APITokensManageOwn: true, APITokensManageA
 func PresetKeys(p model.APITokenPreset) (map[string]bool, bool) {
 	out := make(map[string]bool)
 	switch p {
-	case model.APITokenPresetReadOnly:
+	case model.APITokenPresetReadOnly, model.APITokenPresetRules:
 		for _, k := range AllKeys() {
 			if a, _ := AccessOf(k); a == AccessRead {
 				out[k] = true
 			}
+		}
+		if p == model.APITokenPresetRules {
+			out[AdminRulesWrite] = true
 		}
 	case model.APITokenPresetFull:
 		for _, k := range AllKeys() {

@@ -93,7 +93,7 @@ func (s *APITokenService) Create(ctx context.Context, userID uuid.UUID, name str
 		fields = append(fields, f)
 	}
 	if !preset.Valid() {
-		fields = append(fields, apperrors.Field("body.preset", "must be 'read_only' or 'full'"))
+		fields = append(fields, apperrors.Field("body.preset", "must be 'read_only', 'rules' or 'full'"))
 	}
 	expiresAt, ok := expiresIn.at(time.Now())
 	if !ok {

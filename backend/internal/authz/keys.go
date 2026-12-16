@@ -48,8 +48,14 @@ const (
 	AdminUsersManage       = "admin.users.manage"
 	AdminSettingsRead      = "admin.settings.read"
 	AdminSettingsWrite     = "admin.settings.write"
+	AdminRulesRead         = "admin.rules.read"
+	AdminRulesWrite        = "admin.rules.write"
+	AdminIndexersRead      = "admin.indexers.read"
 	AdminIndexersManage    = "admin.indexers.manage"
+	AdminDownloadersRead   = "admin.downloaders.read"
 	AdminDownloadersManage = "admin.downloaders.manage"
+
+	ActivityRead = "activity.read"
 
 	APITokensManageOwn = "api_tokens.manage.own"
 	APITokensManageAny = "api_tokens.manage.any"
@@ -65,7 +71,10 @@ var flatKeys = []string{
 	JobsRead, JobsManage,
 	HygieneRead, HygieneResolve,
 	AdminUsersManage, AdminSettingsRead, AdminSettingsWrite,
-	AdminIndexersManage, AdminDownloadersManage,
+	AdminRulesRead, AdminRulesWrite,
+	AdminIndexersRead, AdminIndexersManage,
+	AdminDownloadersRead, AdminDownloadersManage,
+	ActivityRead,
 	APITokensManageOwn, APITokensManageAny,
 }
 

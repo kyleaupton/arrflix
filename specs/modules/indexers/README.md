@@ -193,7 +193,20 @@ CRUD proxies to Prowlarr; search (and, by design, stats) are Arrflix-native. All
 | `indexers-test-all`        | POST   | `/api/v1/indexers/testall`                  | Test all indexers (heavy; operator-triggered only, never on cadence).     |
 | `indexer-override` *(unbuilt)* | PUT | `/api/v1/indexer/{id}/health-override`     | Set/clear `manual_override`. Admin-action audited.                        |
 
-Permissions (defined in [users](../users/README.md)): every indexer endpoint is gated on the single `admin.indexers.manage` key. (A read / write / test split is not in the frozen catalog.)
+Permissions (defined in [users](../users/README.md)): `indexers-list-configured`, `indexers-get` and `indexers-get-schema` are gated on `admin.indexers.read`; every save, delete, toggle, action and test stays on `admin.indexers.manage`, because tests reach the indexer sites and can put an indexer into Prowlarr's back-off.
+
+**Private fields.** Prowlarr masks a setting only when the indexer marks it private: a field with a `privacy` of `password` or `apiKey` comes back as `********` on the list and the single read, and a save carrying `********` keeps the stored value. Two kinds of secret come back in clear (checked against the bundled Prowlarr 2.3.0's `/api/v1/indexer/schema`):
+
+- Cardigann indexers (every definition-driven tracker). Prowlarr maps their settings through `MapCardigannField`, which sets no privacy, so passwords, cookies, API keys and passkeys come back in clear. Definitions keep those in `password` settings and in plain `text` settings (a `textbox` on the wire).
+- Some built-in indexers declare a secret with no privacy: `mamId` (MyAnonamouse), `passkey` (SceneHD), `apiKey` (RetroFlix, SpeedApp), `twoFactorAuthCode` (Libble, NorBits), `cookie` (Torrent RSS Feed), `additionalParameters` (Newznab, Torznab), and the Torrent RSS Feed's `baseUrl`, which usually embeds the user's passkey.
+
+Arrflix therefore masks them itself, in `IndexerService`, before any indexer leaves Arrflix (list, single read, and the save and toggle responses). A non-empty field is returned as `********` when it is:
+
+- on a Cardigann indexer, a `password` or `textbox` field other than `username`, `definitionFile` and Prowlarr's dotted base settings (`baseSettings.*`, `torrentBaseSettings.*`);
+- on any built-in indexer, `mamId`, `passkey`, `cookie`, `apiKey`, `twoFactorAuthCode` or `additionalParameters`;
+- `baseUrl` on the Torrent RSS Feed indexer (`TorrentRssIndexer`) only. Every other indexer's `baseUrl` is a public site address and stays visible.
+
+When a save or an unsaved test for an existing indexer sends `********` back in a field, the service restores the value Prowlarr holds for that field before forwarding, so the edit form can change a non-secret field without wiping a secret, and typing a new value replaces it. Toggling and testing a saved indexer read the stored configuration from Prowlarr directly and never send the mask. `admin.indexers.read`, and so the `read_only` token preset, exposes no secret.
 
 Search itself is not a public indexer endpoint — it is reached through the download-candidates surface (`/api/v1/movie/{id}/candidates`, `/api/v1/series/{id}/candidates`, gated on `jobs.manage`) and the AcquisitionWorker, both of which call `IndexerSource.Search`.
 

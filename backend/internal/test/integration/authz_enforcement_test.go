@@ -9,9 +9,14 @@ import (
 	"testing"
 
 	tmdb "github.com/cyruzin/golang-tmdb"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kyleaupton/arrflix/internal/activity"
 	"github.com/kyleaupton/arrflix/internal/authz"
+	"github.com/kyleaupton/arrflix/internal/db"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/service"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 	"github.com/kyleaupton/arrflix/internal/test/testapp"
 	"github.com/kyleaupton/arrflix/internal/test/tmdbtest"
@@ -75,8 +80,8 @@ func TestAuthzGate_CoarseRoleMatrix(t *testing.T) {
 		{"jobs.read", http.MethodGet, "/api/v1/download-jobs", nil, roleSet("operator", "admin")},
 		{"admin.settings.read", http.MethodGet, "/api/v1/settings", nil, roleSet("operator", "admin")},
 		{"admin.users.manage", http.MethodGet, "/api/v1/users", nil, roleSet("admin")},
-		{"admin.indexers.manage", http.MethodGet, "/api/v1/indexers/configured", nil, roleSet("operator", "admin")},
-		{"admin.downloaders.manage", http.MethodGet, "/api/v1/downloaders", nil, roleSet("operator", "admin")},
+		{"admin.indexers.read", http.MethodGet, "/api/v1/indexers/configured", nil, roleSet("operator", "admin")},
+		{"admin.downloaders.read", http.MethodGet, "/api/v1/downloaders", nil, roleSet("operator", "admin")},
 		{"library.write", http.MethodPost, "/api/v1/libraries", map[string]any{}, roleSet("operator", "admin")},
 		{"jobs.manage", http.MethodPost, "/api/v1/tracking/" + nilUUID + "/retry", nil, roleSet("operator", "admin")},
 		{"admin.settings.write", http.MethodPatch, "/api/v1/settings", map[string]any{}, roleSet("operator", "admin")},
@@ -280,4 +285,199 @@ func TestReqRole002_AuthMeDerivesPerspectiveFromRole(t *testing.T) {
 	if reqMe.Perspective != "requester" {
 		t.Errorf("requester /auth/me perspective = %q, want %q", reqMe.Perspective, "requester")
 	}
+}
+
+// splitOp is one operation whose key moved off admin.settings.* or an
+// admin.*.manage key, with the key that now gates it.
+type splitOp struct {
+	id     string
+	key    string
+	method string
+	path   string
+}
+
+// splitOps is every operation the rules/read key split moved.
+func splitOps() []splitOp {
+	const id = "/00000000-0000-0000-0000-000000000000"
+	rr, rw := authz.AdminRulesRead, authz.AdminRulesWrite
+	dr, ir := authz.AdminDownloadersRead, authz.AdminIndexersRead
+	return []splitOp{
+		{"quality-list-profiles", rr, http.MethodGet, "/api/v1/quality-profiles"},
+		{"quality-get-profile", rr, http.MethodGet, "/api/v1/quality-profiles" + id},
+		{"quality-list-custom-formats", rr, http.MethodGet, "/api/v1/custom-formats"},
+		{"quality-get-custom-format", rr, http.MethodGet, "/api/v1/custom-formats" + id},
+		{"quality-list-tiers", rr, http.MethodGet, "/api/v1/quality-tiers"},
+		{"quality-list-bins", rr, http.MethodGet, "/api/v1/quality-bins?domain=movie"},
+		{"quality-list-size-defaults", rr, http.MethodGet, "/api/v1/quality-size-defaults?domain=movie"},
+		{"quality-test-profile", rr, http.MethodPost, "/api/v1/quality-profiles" + id + "/test"},
+		{"routing-list-rules", rr, http.MethodGet, "/api/v1/routing/rules"},
+		{"routing-get-rule", rr, http.MethodGet, "/api/v1/routing/rules" + id},
+		{"routing-get-fields", rr, http.MethodGet, "/api/v1/routing/fields"},
+		{"routing-evaluate", rr, http.MethodPost, "/api/v1/routing/evaluate"},
+		{"name-templates-list", rr, http.MethodGet, "/api/v1/name-templates"},
+		{"name-templates-get", rr, http.MethodGet, "/api/v1/name-templates" + id},
+		{"name-templates-get-default", rr, http.MethodGet, "/api/v1/name-templates/default/movie"},
+
+		{"quality-create-profile", rw, http.MethodPost, "/api/v1/quality-profiles"},
+		{"quality-update-profile", rw, http.MethodPut, "/api/v1/quality-profiles" + id},
+		{"quality-delete-profile", rw, http.MethodDelete, "/api/v1/quality-profiles" + id},
+		{"quality-create-custom-format", rw, http.MethodPost, "/api/v1/custom-formats"},
+		{"quality-update-custom-format", rw, http.MethodPut, "/api/v1/custom-formats" + id},
+		{"quality-delete-custom-format", rw, http.MethodDelete, "/api/v1/custom-formats" + id},
+		{"quality-bind-tier", rw, http.MethodPut, "/api/v1/quality-tiers"},
+		{"routing-create-rule", rw, http.MethodPost, "/api/v1/routing/rules"},
+		{"routing-update-rule", rw, http.MethodPut, "/api/v1/routing/rules" + id},
+		{"routing-delete-rule", rw, http.MethodDelete, "/api/v1/routing/rules" + id},
+		{"routing-reorder-rules", rw, http.MethodPut, "/api/v1/routing/rules/positions"},
+		{"name-templates-create", rw, http.MethodPost, "/api/v1/name-templates"},
+		{"name-templates-update", rw, http.MethodPut, "/api/v1/name-templates" + id},
+		{"name-templates-delete", rw, http.MethodDelete, "/api/v1/name-templates" + id},
+
+		{"downloaders-list", dr, http.MethodGet, "/api/v1/downloaders"},
+		{"downloaders-get", dr, http.MethodGet, "/api/v1/downloaders" + id},
+		{"downloaders-get-default", dr, http.MethodGet, "/api/v1/downloaders/default/torrent"},
+		{"downloaders-path-checks", dr, http.MethodGet, "/api/v1/downloaders/path-checks"},
+
+		{"indexers-list-configured", ir, http.MethodGet, "/api/v1/indexers/configured"},
+		{"indexers-get", ir, http.MethodGet, "/api/v1/indexer/1"},
+		{"indexers-get-schema", ir, http.MethodGet, "/api/v1/indexers/schema"},
+	}
+}
+
+// TestAuthzGate_SplitKeys: every operation moved to admin.rules.*,
+// admin.downloaders.read or admin.indexers.read clears the gate for an admin
+// and for a caller holding only its new key, and is refused to a requester and
+// to a caller holding only the key it moved from.
+func TestAuthzGate_SplitKeys(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	app := testapp.New(t, pool)
+	ctx := context.Background()
+
+	_, requester := app.UserToken(t, ctx, "requester1", "requester")
+	movedFrom := map[string]string{
+		authz.AdminRulesRead:       authz.AdminSettingsRead,
+		authz.AdminRulesWrite:      authz.AdminSettingsWrite,
+		authz.AdminDownloadersRead: authz.AdminDownloadersManage,
+		authz.AdminIndexersRead:    authz.AdminIndexersManage,
+	}
+	holders := map[string]string{}
+	oldHolders := map[string]string{}
+	for newKey, oldKey := range movedFrom {
+		_, holders[newKey] = app.KeysToken(t, ctx, "holds-"+newKey, newKey)
+		_, oldHolders[newKey] = app.KeysToken(t, ctx, "holds-only-"+oldKey, oldKey)
+	}
+
+	for _, op := range splitOps() {
+		if got := app.Status(t, app.Token, op.method, op.path, map[string]any{}); got == http.StatusForbidden {
+			t.Errorf("%s: admin got 403", op.id)
+		}
+		if got := app.Status(t, holders[op.key], op.method, op.path, map[string]any{}); got == http.StatusForbidden {
+			t.Errorf("%s: a holder of %s got 403", op.id, op.key)
+		}
+		if got := app.Status(t, requester, op.method, op.path, map[string]any{}); got != http.StatusForbidden {
+			t.Errorf("%s: requester got %d, want 403", op.id, got)
+		}
+		if got := app.Status(t, oldHolders[op.key], op.method, op.path, map[string]any{}); got != http.StatusForbidden {
+			t.Errorf("%s: a holder of only %s got %d, want 403", op.id, movedFrom[op.key], got)
+		}
+	}
+
+	// admin.settings.* keeps general settings and the email provider.
+	_, settingsOnly := app.KeysToken(t, ctx, "settings-only", authz.AdminSettingsRead, authz.AdminSettingsWrite)
+	_, rulesOnly := app.KeysToken(t, ctx, "rules-only", authz.AdminRulesRead, authz.AdminRulesWrite)
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/settings"},
+		{http.MethodPatch, "/api/v1/settings"},
+		{http.MethodGet, "/api/v1/settings/email"},
+	} {
+		if got := app.Status(t, settingsOnly, c.method, c.path, map[string]any{}); got == http.StatusForbidden {
+			t.Errorf("%s %s: admin.settings.* holder got 403", c.method, c.path)
+		}
+		if got := app.Status(t, rulesOnly, c.method, c.path, map[string]any{}); got != http.StatusForbidden {
+			t.Errorf("%s %s: admin.rules.* holder got %d, want 403", c.method, c.path, got)
+		}
+	}
+}
+
+// TestAuthMe_AdminHoldsSplitKeys: the admin role holds every new key, and a
+// requester none of them.
+func TestAuthMe_AdminHoldsSplitKeys(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.New(t)
+	app := testapp.New(t, pool)
+	ctx := context.Background()
+
+	_, requester := app.UserToken(t, ctx, "requester1", "requester")
+	newKeys := []string{authz.AdminRulesRead, authz.AdminRulesWrite, authz.AdminDownloadersRead, authz.AdminIndexersRead, authz.ActivityRead}
+
+	var adminMe, reqMe meWire
+	app.GET(t, "/api/v1/auth/me", &adminMe, http.StatusOK)
+	app.GETAs(t, requester, "/api/v1/auth/me", &reqMe, http.StatusOK)
+	for _, k := range newKeys {
+		if !slices.Contains(adminMe.Permissions, k) {
+			t.Errorf("admin is missing %q", k)
+		}
+		if slices.Contains(reqMe.Permissions, k) {
+			t.Errorf("requester holds %q", k)
+		}
+	}
+}
+
+// TestPermissionSplitMigration_KeepsUserDeny: a user-level deny on
+// admin.settings.write made before the split still blocks rule changes after
+// it, because the migration copies deny grants to the new key.
+func TestPermissionSplitMigration_KeepsUserDeny(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := dbtest.NewUnmigrated(t)
+	if err := db.MigrateTo(dsn, 46); err != nil {
+		t.Fatalf("migrate to 46: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var userID uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO app_user (username, email, is_active) VALUES ('denied', 'denied@test.local', true) RETURNING id`,
+	).Scan(&userID); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO user_role (user_id, role_id) SELECT $1, id FROM role WHERE name = 'admin'`, userID,
+	); err != nil {
+		t.Fatalf("assign admin: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO permission_grant (subject_type, subject_id, permission_key, effect)
+		 VALUES ('user', $1, 'admin.settings.write', 'deny')`, userID,
+	); err != nil {
+		t.Fatalf("seed deny: %v", err)
+	}
+
+	if err := db.ApplyMigrations(dsn); err != nil {
+		t.Fatalf("apply remaining migrations: %v", err)
+	}
+
+	app := testapp.New(t, pool)
+	user, err := app.Repo.GetUserByLogin(ctx, "denied")
+	if err != nil {
+		t.Fatalf("lookup user: %v", err)
+	}
+	issued, err := app.Services.Sessions.Create(ctx, user, service.SessionMeta{Method: activity.SessionMethodPassword})
+	if err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+
+	rule := makeRoutingRuleBody("denied", resolutionCondition("2160p"))
+	if got := app.Status(t, issued.AccessToken, http.MethodPost, "/api/v1/routing/rules", rule); got != http.StatusForbidden {
+		t.Errorf("routing-create-rule with a pre-split deny = %d, want 403", got)
+	}
+	// The deny is the only thing in the way: the user still reads rules, and an
+	// admin without the deny creates the rule.
+	app.GETAs(t, issued.AccessToken, "/api/v1/routing/rules", nil, http.StatusOK)
+	app.POST(t, "/api/v1/routing/rules", rule, nil, http.StatusCreated)
 }

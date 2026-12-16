@@ -96,9 +96,10 @@ const router = createRouter({
       redirect: '/settings/users',
     },
     {
-      // Per-user preferences — every authenticated role, no capability gate
-      // (unlike the admin-only /settings tree). Full-bleed sidebar layout like
-      // Settings; sections are Notifications, Devices, Access tokens and Developer.
+      // Per-user preferences — every authenticated role, unlike the admin-only
+      // /settings tree; only Access tokens has its own capability gate.
+      // Full-bleed sidebar layout like Settings; sections are Notifications,
+      // Devices, Access tokens and Developer.
       path: '/preferences',
       component: () => import('@/views/preferences/PreferencesLayout.vue'),
       meta: { layout: 'sidebar' },

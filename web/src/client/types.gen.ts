@@ -14,7 +14,7 @@ export type ApiToken = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
     revokedAt: string | null;
     status: 'active' | 'expired' | 'revoked';
 };
@@ -29,7 +29,7 @@ export type ApiTokenCreated = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
     revokedAt: string | null;
     status: 'active' | 'expired' | 'revoked';
     /**
@@ -54,7 +54,7 @@ export type ApiTokensCreateInputBody = {
     /**
      * What the token may do, within what its user may do
      */
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
 };
 
 export type ApiTokensRenameInputBody = {
@@ -3011,7 +3011,7 @@ export type ApiTokenWritable = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
     revokedAt: string | null;
     status: 'active' | 'expired' | 'revoked';
 };
@@ -3022,7 +3022,7 @@ export type ApiTokenCreatedWritable = {
     id: string;
     lastUsedAt: string | null;
     name: string;
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
     revokedAt: string | null;
     status: 'active' | 'expired' | 'revoked';
     /**
@@ -3043,7 +3043,7 @@ export type ApiTokensCreateInputBodyWritable = {
     /**
      * What the token may do, within what its user may do
      */
-    preset: 'read_only' | 'full';
+    preset: 'read_only' | 'rules' | 'full';
 };
 
 export type ApiTokensRenameInputBodyWritable = {

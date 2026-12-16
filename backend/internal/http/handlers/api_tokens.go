@@ -48,7 +48,7 @@ func (h *APITokens) List(ctx context.Context, _ *APITokensListInput) (*APITokens
 type APITokensCreateInput struct {
 	Body struct {
 		Name      string               `json:"name" required:"true" minLength:"1" maxLength:"64" doc:"What the token is for, e.g. \"Claude\" or \"Home Assistant\""`
-		Preset    model.APITokenPreset `json:"preset" required:"true" enum:"read_only,full" doc:"What the token may do, within what its user may do"`
+		Preset    model.APITokenPreset `json:"preset" required:"true" enum:"read_only,rules,full" doc:"What the token may do, within what its user may do"`
 		ExpiresIn string               `json:"expiresIn,omitempty" enum:"30d,90d,1y,never" default:"never" doc:"How long until the token expires"`
 	}
 }
