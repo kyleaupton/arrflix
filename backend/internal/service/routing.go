@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -297,10 +298,10 @@ func recordRuleCascade(ctx context.Context, act *ActivityService, r *repo.Reposi
 	return nil
 }
 
-// validateSaveTo checks a save-to path at save time. Empty or nil is unset
-// (nil, ""); otherwise it must be an absolute path to a directory Arrflix can
-// see. It returns the cleaned path, or the field problem.
-func validateSaveTo(saveTo *string) (*string, string) {
+// cleanSaveTo checks a save-to path without looking at the disk. Empty or nil
+// is unset (nil, ""); otherwise it must be absolute. It returns the cleaned
+// path, or the field problem.
+func cleanSaveTo(saveTo *string) (*string, string) {
 	if saveTo == nil || *saveTo == "" {
 		return nil, ""
 	}
@@ -308,14 +309,24 @@ func validateSaveTo(saveTo *string) (*string, string) {
 		return nil, "must be an absolute path"
 	}
 	clean := filepath.Clean(*saveTo)
-	info, err := os.Stat(clean)
+	return &clean, ""
+}
+
+// validateSaveTo is cleanSaveTo for a path about to be saved, which must also
+// be a directory Arrflix can see.
+func validateSaveTo(saveTo *string) (*string, string) {
+	clean, problem := cleanSaveTo(saveTo)
+	if clean == nil {
+		return nil, problem
+	}
+	info, err := os.Stat(*clean)
 	switch {
 	case err != nil:
 		return nil, fmt.Sprintf("not accessible: %v", err)
 	case !info.IsDir():
 		return nil, "not a directory"
 	}
-	return &clean, ""
+	return clean, ""
 }
 
 // validateInput runs every authoring-time check and returns the canonical
@@ -323,6 +334,11 @@ func validateSaveTo(saveTo *string) (*string, string) {
 // collected so the editor can flag everything at once. References are looked
 // up through r.
 func (s *RoutingService) validateInput(ctx context.Context, r *repo.Repository, in RoutingRuleInput, op string) ([]byte, *string, error) {
+	return s.checkInput(ctx, r, in, validateSaveTo, op)
+}
+
+// checkInput is validateInput with the save-to check given by the caller.
+func (s *RoutingService) checkInput(ctx context.Context, r *repo.Repository, in RoutingRuleInput, checkSaveTo func(*string) (*string, string), op string) ([]byte, *string, error) {
 	var fields []apperrors.FieldError
 	if in.Name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
@@ -382,7 +398,7 @@ func (s *RoutingService) validateInput(ctx context.Context, r *repo.Repository, 
 	}
 
 	// Post-save disappearance of the folder fails the grab instead (SavePath).
-	saveTo, problem := validateSaveTo(in.SaveTo)
+	saveTo, problem := checkSaveTo(in.SaveTo)
 	if problem != "" {
 		fields = append(fields, apperrors.Field("body.saveTo", problem))
 	}
@@ -404,7 +420,10 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 	if err != nil {
 		return routing.ActionSet{}, routing.Evaluation{}, err
 	}
+	return s.dispatch(ctx, rows, subject)
+}
 
+func (s *RoutingService) dispatch(ctx context.Context, rows []model.RoutingRule, subject model.Subject) (routing.ActionSet, routing.Evaluation, error) {
 	rs := make([]routing.Rule, 0, len(rows))
 	for _, row := range rows {
 		var cond rules.Condition
@@ -494,15 +513,29 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 type RoutingSimulation struct {
 	Evaluation routing.Evaluation
 	Missing    []model.MissingInput
+	// SaveToUnchecked is set when the draft has a save-to folder: a save would
+	// refuse one that doesn't exist, and a simulation doesn't look.
+	SaveToUnchecked bool
+}
+
+// RoutingDraft is an unsaved rule to simulate among the saved ones. With an ID
+// it stands in for that rule; without one it is a new rule, evaluated under
+// the zero UUID. Position is its 1-based place in the order; nil is where a
+// save would leave it, which is last for a new rule.
+type RoutingDraft struct {
+	ID       *uuid.UUID
+	Position *int
+	Rule     RoutingRuleInput
 }
 
 // Simulate dry-runs the rules against a release for the title media names. The
 // Subject is the one a real grab would be decided on, built the way
 // acquisition builds it, so the rules that fire and the defaults that fill the
 // rest are the grab's. An input that wasn't given is unknown, never zero, and
-// is listed in Missing when an evaluated rule's condition asked for it.
-// Simulate only reads.
-func (s *RoutingService) Simulate(ctx context.Context, mediaType model.MediaType, rel SimulatedRelease, media *SimulatedMedia) (RoutingSimulation, error) {
+// is listed in Missing when an evaluated rule's condition asked for it. A
+// non-nil draft is evaluated as if it had been saved. Simulate only reads, and
+// never touches the filesystem.
+func (s *RoutingService) Simulate(ctx context.Context, mediaType model.MediaType, rel SimulatedRelease, media *SimulatedMedia, draft *RoutingDraft) (RoutingSimulation, error) {
 	const op = "RoutingService.Simulate"
 	if mediaType != model.MediaTypeMovie && mediaType != model.MediaTypeSeries {
 		return RoutingSimulation{}, apperrors.Validation("media type is required to evaluate routing rules — pick movie or series",
@@ -513,7 +546,24 @@ func (s *RoutingService) Simulate(ctx context.Context, mediaType model.MediaType
 	if err != nil {
 		return RoutingSimulation{}, err
 	}
-	_, eval, err := s.Dispatch(ctx, subject)
+	rows, err := s.repo.ListRoutingRules(ctx)
+	if err != nil {
+		return RoutingSimulation{}, err
+	}
+	saveToUnchecked := false
+	if draft != nil {
+		rule, at, err := s.draftRule(ctx, rows, *draft, op)
+		if err != nil {
+			return RoutingSimulation{}, err
+		}
+		saveToUnchecked = rule.SaveTo != nil
+		rows = slices.DeleteFunc(rows, func(r model.RoutingRule) bool { return draft.ID != nil && r.ID == *draft.ID })
+		rows = slices.Insert(rows, at, rule)
+		for i := range rows {
+			rows[i].Position = int32(i)
+		}
+	}
+	_, eval, err := s.dispatch(ctx, rows, subject)
 	if err != nil {
 		return RoutingSimulation{}, err
 	}
@@ -524,9 +574,50 @@ func (s *RoutingService) Simulate(ctx context.Context, mediaType model.MediaType
 		}
 	}
 	return RoutingSimulation{
-		Evaluation: eval,
-		Missing:    missingInputs(s.reg, rules.UnknownFields(subject, traces...)),
+		Evaluation:      eval,
+		Missing:         missingInputs(s.reg, rules.UnknownFields(subject, traces...)),
+		SaveToUnchecked: saveToUnchecked,
 	}, nil
+}
+
+// draftRule validates a draft as a save would, short of looking its save-to
+// folder up, and returns the rule with its index among the others.
+func (s *RoutingService) draftRule(ctx context.Context, rows []model.RoutingRule, draft RoutingDraft, op string) (model.RoutingRule, int, error) {
+	var id uuid.UUID
+	at, last := len(rows), len(rows)
+	if draft.ID != nil {
+		id = *draft.ID
+		last--
+		at = slices.IndexFunc(rows, func(r model.RoutingRule) bool { return r.ID == id })
+		if at < 0 {
+			return model.RoutingRule{}, 0, apperrors.NotFoundf("routing rule %s not found", id).Op(op)
+		}
+	}
+	conditions, saveTo, err := s.checkInput(ctx, s.repo, draft.Rule, cleanSaveTo, op)
+	fields, err := draftFields(err, "rule")
+	if err != nil {
+		return model.RoutingRule{}, 0, err
+	}
+	if draft.Position != nil {
+		at = *draft.Position - 1
+		if at < 0 || at > last {
+			fields = append(fields, apperrors.Field("body.rule.position", fmt.Sprintf("must be 1 to %d", last+1)))
+		}
+	}
+	if len(fields) > 0 {
+		return model.RoutingRule{}, 0, apperrors.Validation("invalid simulation", fields...).Op(op)
+	}
+	return model.RoutingRule{
+		ID:             id,
+		Name:           draft.Rule.Name,
+		Enabled:        draft.Rule.Enabled,
+		Conditions:     conditions,
+		DownloaderID:   draft.Rule.DownloaderID,
+		LibraryID:      draft.Rule.LibraryID,
+		NameTemplateID: draft.Rule.NameTemplateID,
+		SaveTo:         saveTo,
+		Continue:       draft.Rule.Continue,
+	}, at, nil
 }
 
 // SavePath resolves a dispatched action set's save location for the grab: the

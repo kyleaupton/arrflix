@@ -23,6 +23,8 @@ const simulateQualityDescription = `Runs releases against a quality profile and 
 
 Only a release's title is required, but the verdict is only as good as the input: anything a check needed and didn't get is listed in missing, and that check was skipped. Give size and seeders when you have them, and the title the releases are for, as a mediaItemId from search_library or as facts. Without a runtime, size limits can't be checked.
 
+To try a change before saving it, describe the changed entity in full. profile is an unsaved profile, used instead of profileId. customFormat is an unsaved custom format, scored by whichever profile you name. Give either one's id when it would replace a saved one. A draft is checked as saving it would be, and nothing is saved. Simulate the same releases without the draft to see what it changes.
+
 Between accepted releases, quality decides first, then the custom format score, then seeders, then size. This judges the releases only. A real search also drops releases of other titles and ones that failed before, and prefers a season pack that covers two or more wanted episodes.
 
 Example: {"profileId": "…", "releases": [{"title": "Dune.2021.1080p.BluRay.x264-GRP", "size": 9000000000, "seeders": 40}], "media": {"mediaItemId": "…"}}`
@@ -30,6 +32,8 @@ Example: {"profileId": "…", "releases": [{"title": "Dune.2021.1080p.BluRay.x26
 const simulateRoutingDescription = `Shows which routing rules match a release, and the downloader, library, name template and folder it would get. Use it to check that a rule does what its owner means, or to explain where a download went. It changes nothing.
 
 Only the release's title is required. Anything a rule asked about and didn't get is listed in missing, and that rule didn't match because of it. Give the title the release is for, as a mediaItemId from search_library or as facts, when rules look at the year, season or other title facts.
+
+To try a change before saving it, describe the changed rule in full in rule, with its id when it would replace a saved one. Use position to try it elsewhere in the order, and enabled false to see what would happen without it. A draft is checked as saving it would be, except that its saveTo folder isn't looked up. Nothing is saved.
 
 Example: {"mediaType": "movie", "release": {"title": "Dune.2021.2160p.WEB-DL.x265-GRP"}, "media": {"title": "Dune", "year": 2021}}`
 
@@ -71,18 +75,63 @@ type mediaInput struct {
 	EpisodeTitle *string    `json:"episodeTitle,omitempty"`
 }
 
+type profileDraft struct {
+	ID *uuid.UUID `json:"id,omitempty" jsonschema:"The saved profile this would replace; leave out for a new one"`
+	qualityProfileFields
+}
+
+type customFormatDraft struct {
+	ID     *uuid.UUID `json:"id,omitempty" jsonschema:"The saved custom format this would replace; leave out for a new one"`
+	Weight *int32     `json:"weight,omitempty" jsonschema:"What the profile would score it. Required unless the profile already scores this format."`
+	customFormatFields
+}
+
+type ruleDraft struct {
+	ID       *uuid.UUID `json:"id,omitempty" jsonschema:"The saved rule this would replace; leave out for a new one"`
+	Position *int       `json:"position,omitempty" jsonschema:"Its place in the order, 1 being first. Leave out for where saving would put it: last for a new rule, unchanged for a saved one. Moving a rule there for real also takes a reorder."`
+	routingRuleFields
+}
+
 type simulateQualityInput struct {
-	ProfileID uuid.UUID      `json:"profileId" jsonschema:"Quality profile id, from get_configuration"`
-	Releases  []releaseInput `json:"releases" jsonschema:"1 to 50 releases competing for the same title"`
-	Media     *mediaInput    `json:"media,omitempty" jsonschema:"The title the releases are for"`
-	Detail    bool           `json:"detail,omitempty" jsonschema:"Also return how each custom format's conditions were evaluated"`
+	ProfileID    *uuid.UUID         `json:"profileId,omitempty" jsonschema:"Quality profile id, from get_configuration. Give this or profile."`
+	Profile      *profileDraft      `json:"profile,omitempty" jsonschema:"An unsaved profile to use instead of a saved one"`
+	CustomFormat *customFormatDraft `json:"customFormat,omitempty" jsonschema:"An unsaved custom format for the profile to score"`
+	Releases     []releaseInput     `json:"releases" jsonschema:"1 to 50 releases competing for the same title"`
+	Media        *mediaInput        `json:"media,omitempty" jsonschema:"The title the releases are for"`
+	Detail       bool               `json:"detail,omitempty" jsonschema:"Also return how each custom format's conditions were evaluated"`
 }
 
 type simulateRoutingInput struct {
 	MediaType model.MediaType `json:"mediaType"`
 	Release   releaseInput    `json:"release"`
 	Media     *mediaInput     `json:"media,omitempty" jsonschema:"The title the release is for"`
+	Rule      *ruleDraft      `json:"rule,omitempty" jsonschema:"An unsaved rule to evaluate among the saved ones"`
 	Detail    bool            `json:"detail,omitempty" jsonschema:"Also return how each rule's conditions were evaluated"`
+}
+
+// simulatedRef names an entity that may be a draft.
+type simulatedRef struct {
+	ID    *string `json:"id" jsonschema:"null for a draft of a new one"`
+	Name  string  `json:"name"`
+	Draft bool    `json:"draft,omitempty" jsonschema:"Whether this is the unsaved version you gave"`
+}
+
+// refToSimulated names a simulated entity. The service evaluates a draft under
+// the id it replaces, or the zero UUID.
+func refToSimulated(id uuid.UUID, name string, draft *uuid.UUID) simulatedRef {
+	r := simulatedRef{Name: name, Draft: draft != nil && *draft == id}
+	if id != uuid.Nil {
+		text := id.String()
+		r.ID = &text
+	}
+	return r
+}
+
+func draftID(replaces *uuid.UUID) *uuid.UUID {
+	if replaces == nil {
+		return &uuid.Nil
+	}
+	return replaces
 }
 
 type missingView struct {
@@ -96,10 +145,10 @@ type rejectionView struct {
 }
 
 type formatResultView struct {
-	CustomFormat ref        `json:"customFormat"`
-	Weight       int        `json:"weight" jsonschema:"Added to the score when matched is true"`
-	Matched      rules.Tri  `json:"matched" jsonschema:"true, false, or unknown when a needed input is missing or only known after download"`
-	Conditions   *traceView `json:"conditions,omitempty"`
+	CustomFormat simulatedRef `json:"customFormat"`
+	Weight       int          `json:"weight" jsonschema:"Added to the score when matched is true"`
+	Matched      rules.Tri    `json:"matched" jsonschema:"true, false, or unknown when a needed input is missing or only known after download"`
+	Conditions   *traceView   `json:"conditions,omitempty"`
 }
 
 type releaseVerdict struct {
@@ -115,14 +164,14 @@ type releaseVerdict struct {
 }
 
 type qualitySimulation struct {
-	Profile  ref              `json:"profile"`
+	Profile  simulatedRef     `json:"profile"`
 	Releases []releaseVerdict `json:"releases" jsonschema:"In the order given"`
 }
 
 type ruleResultView struct {
-	Rule       ref        `json:"rule"`
-	Outcome    string     `json:"outcome" jsonschema:"applied, not_matched, unknown (a needed input is missing, so it didn't apply) or skipped (disabled, or after the rule that ended evaluation)"`
-	Conditions *traceView `json:"conditions,omitempty"`
+	Rule       simulatedRef `json:"rule"`
+	Outcome    string       `json:"outcome" jsonschema:"applied, not_matched, unknown (a needed input is missing, so it didn't apply) or skipped (disabled, or after the rule that ended evaluation)"`
+	Conditions *traceView   `json:"conditions,omitempty"`
 }
 
 type routingSimulation struct {
@@ -134,6 +183,7 @@ type routingSimulation struct {
 	Defaults           []string         `json:"defaults" jsonschema:"Which of downloader, library and nameTemplate no rule set, so the default was used"`
 	Rules              []ruleResultView `json:"rules" jsonschema:"Every routing rule, in evaluation order"`
 	Missing            []missingView    `json:"missing" jsonschema:"Inputs that a rule asked about but that weren't given. The result isn't final while this isn't empty."`
+	SaveToUnchecked    bool             `json:"saveToUnchecked,omitempty" jsonschema:"The draft's saveTo folder wasn't looked up. Saving the rule fails unless it is a folder Arrflix can see."`
 }
 
 func (s *server) addSimulationTools() {
@@ -155,6 +205,9 @@ func (s *server) simulateQuality(ctx context.Context, in simulateQualityInput) (
 		}
 		releases[i] = r.release()
 	}
+	if (in.ProfileID == nil) == (in.Profile == nil) {
+		fields = append(fields, apperrors.Field("profileId", "give either profileId or profile"))
+	}
 	if len(fields) > 0 {
 		return none, apperrors.Validation("invalid simulation", fields...).Op("mcpserver.simulateQuality")
 	}
@@ -162,10 +215,33 @@ func (s *server) simulateQuality(ctx context.Context, in simulateQualityInput) (
 	if err != nil {
 		return none, err
 	}
-	if _, err := s.services.QualityProfiles.GetProfile(ctx, in.ProfileID); err != nil {
-		return none, withHint(err, "get_configuration lists the quality profiles")
+	profile := service.SimulatedProfile{ID: in.ProfileID}
+	var draftProfile, draftFormat *uuid.UUID
+	if d := in.Profile; d != nil {
+		input, err := d.input()
+		if err != nil {
+			return none, err
+		}
+		profile.ID, profile.Draft, draftProfile = d.ID, &input, draftID(d.ID)
 	}
-	sim, err := s.services.QualityProfiles.Simulate(ctx, in.ProfileID, releases, media)
+	if profile.ID != nil {
+		if _, err := s.services.QualityProfiles.GetProfile(ctx, *profile.ID); err != nil {
+			return none, withHint(err, "get_configuration lists the quality profiles")
+		}
+	}
+	if d := in.CustomFormat; d != nil {
+		if d.ID != nil {
+			if _, err := s.services.QualityProfiles.GetCustomFormat(ctx, *d.ID); err != nil {
+				return none, withHint(err, "get_configuration lists the custom formats")
+			}
+		}
+		profile.Format, draftFormat = &service.SimulatedFormat{ID: d.ID, Format: d.input()}, draftID(d.ID)
+		if d.Weight != nil {
+			weight := int(*d.Weight)
+			profile.Format.Weight = &weight
+		}
+	}
+	sim, err := s.services.QualityProfiles.Simulate(ctx, profile, releases, media)
 	if err != nil {
 		return none, err
 	}
@@ -176,14 +252,14 @@ func (s *server) simulateQuality(ctx context.Context, in simulateQualityInput) (
 			winner = &sim.Results[i].Evaluation
 		}
 	}
-	out := qualitySimulation{Profile: ref{sim.Profile.ID.String(), sim.Profile.Name}, Releases: make([]releaseVerdict, len(sim.Results))}
+	out := qualitySimulation{Profile: refToSimulated(sim.Profile.ID, sim.Profile.Name, draftProfile), Releases: make([]releaseVerdict, len(sim.Results))}
 	for i, r := range sim.Results {
-		out.Releases[i] = viewVerdict(sim.Profile, r, winner, in.Detail)
+		out.Releases[i] = viewVerdict(sim.Profile, r, winner, draftFormat, in.Detail)
 	}
 	return out, nil
 }
 
-func viewVerdict(profile qualityprofile.Profile, r service.QualityTestResult, winner *qualityprofile.Evaluation, detail bool) releaseVerdict {
+func viewVerdict(profile qualityprofile.Profile, r service.QualityTestResult, winner *qualityprofile.Evaluation, draftFormat *uuid.UUID, detail bool) releaseVerdict {
 	e := r.Evaluation
 	v := releaseVerdict{
 		Title:       untrusted(e.Subject.Release.Candidate.Title, maxName),
@@ -208,7 +284,7 @@ func viewVerdict(profile qualityprofile.Profile, r service.QualityTestResult, wi
 	// The engine traces formats in the profile's order.
 	for i, t := range e.Trace {
 		f := profile.Formats[i]
-		v.Formats[i] = formatResultView{CustomFormat: ref{f.ID.String(), f.Name}, Weight: f.Weight, Matched: t.Result}
+		v.Formats[i] = formatResultView{CustomFormat: refToSimulated(f.ID, f.Name, draftFormat), Weight: f.Weight, Matched: t.Result}
 		if detail {
 			v.Formats[i].Conditions = viewTrace(t)
 		}
@@ -234,7 +310,17 @@ func (s *server) simulateRouting(ctx context.Context, in simulateRoutingInput) (
 	if err != nil {
 		return none, err
 	}
-	sim, err := s.services.Routing.Simulate(ctx, in.MediaType, in.Release.release(), media)
+	var draft *service.RoutingDraft
+	var draftRule *uuid.UUID
+	if d := in.Rule; d != nil {
+		if d.ID != nil {
+			if _, err := s.services.Routing.Get(ctx, *d.ID); err != nil {
+				return none, withHint(err, "get_configuration lists the routing rules")
+			}
+		}
+		draft, draftRule = &service.RoutingDraft{ID: d.ID, Position: d.Position, Rule: d.input()}, draftID(d.ID)
+	}
+	sim, err := s.services.Routing.Simulate(ctx, in.MediaType, in.Release.release(), media, draft)
 	if err != nil {
 		return none, err
 	}
@@ -253,6 +339,7 @@ func (s *server) simulateRouting(ctx context.Context, in simulateRoutingInput) (
 		Defaults:           []string{},
 		Rules:              make([]ruleResultView, len(e.Rules)),
 		Missing:            viewMissing(sim.Missing),
+		SaveToUnchecked:    sim.SaveToUnchecked,
 	}
 	for _, d := range []struct {
 		name string
@@ -263,7 +350,7 @@ func (s *server) simulateRouting(ctx context.Context, in simulateRoutingInput) (
 		}
 	}
 	for i, r := range e.Rules {
-		out.Rules[i] = ruleResultView{Rule: ref{r.ID.String(), r.Name}, Outcome: ruleOutcome(r)}
+		out.Rules[i] = ruleResultView{Rule: refToSimulated(r.ID, r.Name, draftRule), Outcome: ruleOutcome(r)}
 		if in.Detail && r.Trace != nil {
 			out.Rules[i].Conditions = viewTrace(*r.Trace)
 		}

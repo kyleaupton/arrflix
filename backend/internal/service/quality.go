@@ -53,17 +53,20 @@ type gateJSON struct {
 func (s *QualityProfileService) Resolve(ctx context.Context, id uuid.UUID) (qualityprofile.Profile, error) {
 	const op = "QualityProfileService.Resolve"
 
-	profile, err := s.repo.GetQualityProfile(ctx, id)
+	detail, err := s.GetProfile(ctx, id)
 	if err != nil {
 		return qualityprofile.Profile{}, err
 	}
+	return s.assemble(ctx, detail.QualityProfile, detail.Formats, op)
+}
 
+func (s *QualityProfileService) assemble(ctx context.Context, profile model.QualityProfile, assignments []model.ProfileFormat, op string) (qualityprofile.Profile, error) {
 	gates, err := s.decodeGates(profile.ID, profile.Gates, op)
 	if err != nil {
 		return qualityprofile.Profile{}, err
 	}
 
-	formats, err := s.resolveFormats(ctx, id, op)
+	formats, err := s.resolveFormats(ctx, assignments, op)
 	if err != nil {
 		return qualityprofile.Profile{}, err
 	}
@@ -137,11 +140,7 @@ func (s *QualityProfileService) decodeGates(profileID uuid.UUID, raw json.RawMes
 
 // resolveFormats joins a profile's assigned custom formats with their weights,
 // decoding each format's condition tree to a scorer.
-func (s *QualityProfileService) resolveFormats(ctx context.Context, profileID uuid.UUID, op string) ([]qualityprofile.ScoredFormat, error) {
-	assignments, err := s.repo.ListProfileFormats(ctx, profileID)
-	if err != nil {
-		return nil, err
-	}
+func (s *QualityProfileService) resolveFormats(ctx context.Context, assignments []model.ProfileFormat, op string) ([]qualityprofile.ScoredFormat, error) {
 	formats := make([]qualityprofile.ScoredFormat, 0, len(assignments))
 	for _, a := range assignments {
 		cf, err := s.repo.GetCustomFormat(ctx, a.CustomFormatID)
@@ -839,11 +838,29 @@ type QualityTestResult struct {
 // when the profile needed it. A gated-out release still produces an
 // Evaluation, carrying its reject reason. Test only reads.
 func (s *QualityProfileService) Test(ctx context.Context, id uuid.UUID, rel SimulatedRelease, media *SimulatedMedia) (QualityTestResult, error) {
-	sim, err := s.Simulate(ctx, id, []SimulatedRelease{rel}, media)
+	sim, err := s.Simulate(ctx, SimulatedProfile{ID: &id}, []SimulatedRelease{rel}, media)
 	if err != nil {
 		return QualityTestResult{}, err
 	}
 	return sim.Results[0], nil
+}
+
+// SimulatedProfile is the profile to simulate: the saved one ID names, or
+// Draft, an unsaved profile, which stands in for ID's when both are given.
+// Format adds an unsaved custom format to whichever it is.
+type SimulatedProfile struct {
+	ID     *uuid.UUID
+	Draft  *QualityProfileInput
+	Format *SimulatedFormat
+}
+
+// SimulatedFormat is an unsaved custom format. With an ID it stands in for that
+// format, at the weight the profile already gives it unless Weight is set;
+// without one it is a new format, which has the zero UUID and needs a Weight.
+type SimulatedFormat struct {
+	ID     *uuid.UUID
+	Weight *int
+	Format CustomFormatInput
 }
 
 // QualitySimulation is a simulated pick: the profile as the engine saw it, and
@@ -857,9 +874,9 @@ type QualitySimulation struct {
 // one comes back grabbed. A passing release that ties with the winner on
 // quality and score also lists its unknown seeders and size in Missing,
 // because the tie was broken without them.
-func (s *QualityProfileService) Simulate(ctx context.Context, id uuid.UUID, rels []SimulatedRelease, media *SimulatedMedia) (QualitySimulation, error) {
+func (s *QualityProfileService) Simulate(ctx context.Context, profile SimulatedProfile, rels []SimulatedRelease, media *SimulatedMedia) (QualitySimulation, error) {
 	const op = "QualityProfileService.Simulate"
-	prof, err := s.Resolve(ctx, id)
+	prof, err := s.simulatedProfile(ctx, profile, op)
 	if err != nil {
 		return QualitySimulation{}, err
 	}
@@ -894,6 +911,112 @@ func (s *QualityProfileService) Simulate(ctx context.Context, id uuid.UUID, rels
 		out.Results[i] = QualityTestResult{Evaluation: e, Missing: missingInputs(s.reg, missing)}
 	}
 	return out, nil
+}
+
+// simulatedProfile assembles the profile to simulate. Drafts get the checks a
+// save would run.
+func (s *QualityProfileService) simulatedProfile(ctx context.Context, sp SimulatedProfile, op string) (qualityprofile.Profile, error) {
+	var profile QualityProfileDetail
+	if sp.ID != nil {
+		var err error
+		if profile, err = s.GetProfile(ctx, *sp.ID); err != nil {
+			return qualityprofile.Profile{}, err
+		}
+	} else if sp.Draft == nil {
+		return qualityprofile.Profile{}, apperrors.Validation("invalid simulation",
+			apperrors.Field("body.profileId", "required without a draft profile")).Op(op)
+	}
+
+	var fields []apperrors.FieldError
+	if in := sp.Draft; in != nil {
+		gates, err := s.validateProfileInput(ctx, s.repo, *in, op)
+		if fields, err = draftFields(err, "profile"); err != nil {
+			return qualityprofile.Profile{}, err
+		}
+		profile.QualityProfile = model.QualityProfile{
+			ID: profile.ID, Name: in.Name, Domain: in.Domain, Bins: in.Bins, Cutoff: in.Cutoff,
+			MinSeeders: in.MinSeeders, Indexers: in.Indexers, Gates: gates, SizeOverrides: in.SizeOverrides,
+		}
+		profile.Formats = lastWeights(in.Formats)
+	}
+	var format qualityprofile.ScoredFormat
+	if sp.Format != nil {
+		var formatFields []apperrors.FieldError
+		var err error
+		if format, formatFields, err = s.draftFormat(ctx, *sp.Format, profile, op); err != nil {
+			return qualityprofile.Profile{}, err
+		}
+		fields = append(fields, formatFields...)
+	}
+	if len(fields) > 0 {
+		return qualityprofile.Profile{}, apperrors.Validation("invalid simulation", fields...).Op(op)
+	}
+
+	prof, err := s.assemble(ctx, profile.QualityProfile, profile.Formats, op)
+	if err != nil || sp.Format == nil {
+		return prof, err
+	}
+	if i := slices.IndexFunc(prof.Formats, func(f qualityprofile.ScoredFormat) bool { return f.ID == format.ID }); i >= 0 {
+		prof.Formats[i] = format
+	} else {
+		prof.Formats = append(prof.Formats, format)
+	}
+	return prof, nil
+}
+
+// draftFormat validates an unsaved custom format against the profile it is
+// simulated in, returning it scored, or its field problems.
+func (s *QualityProfileService) draftFormat(ctx context.Context, draft SimulatedFormat, profile QualityProfileDetail, op string) (qualityprofile.ScoredFormat, []apperrors.FieldError, error) {
+	out := qualityprofile.ScoredFormat{Name: draft.Format.Name}
+	weight := draft.Weight
+	if draft.ID != nil {
+		out.ID = *draft.ID
+		if _, err := s.repo.GetCustomFormat(ctx, out.ID); err != nil {
+			return out, nil, err
+		}
+		for _, f := range profile.Formats {
+			if weight == nil && f.CustomFormatID == out.ID {
+				weight = &f.Weight
+			}
+		}
+	}
+
+	conditions, err := s.validateCustomFormatInput(draft.Format, op)
+	fields, err := draftFields(err, "customFormat")
+	if err != nil {
+		return out, nil, err
+	}
+	if len(fields) == 0 && draft.Format.Domain != profile.Domain {
+		fields = append(fields, apperrors.Field("body.customFormat.domain",
+			fmt.Sprintf("custom format domain %q does not match profile domain %q", draft.Format.Domain, profile.Domain)))
+	}
+	if weight == nil {
+		fields = append(fields, apperrors.Field("body.customFormat.weight", "required, because the profile doesn't score this format yet"))
+	}
+	if len(fields) > 0 {
+		return out, fields, nil
+	}
+
+	var cond rules.Condition
+	if err := json.Unmarshal(conditions, &cond); err != nil {
+		return out, nil, apperrors.Internalf("decode validated conditions: %v", err).Op(op).NotRetryable()
+	}
+	out.Tree, out.Weight = &cond, *weight
+	return out, nil, nil
+}
+
+// lastWeights keeps one entry per custom format, the last, which is the one a
+// save keeps.
+func lastWeights(formats []model.ProfileFormat) []model.ProfileFormat {
+	out := make([]model.ProfileFormat, 0, len(formats))
+	for _, f := range formats {
+		if i := slices.IndexFunc(out, func(o model.ProfileFormat) bool { return o.CustomFormatID == f.CustomFormatID }); i >= 0 {
+			out[i] = f
+		} else {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // tiesWith reports whether e passed with the winner's quality and score.

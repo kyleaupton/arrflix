@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,8 +33,17 @@ func callTool(t *testing.T, session *mcp.ClientSession, name string, args, out a
 	decodeResult(t, res, out)
 }
 
+type mcpError struct {
+	Kind, Detail string
+	Fields       []struct{ Location, Message string }
+}
+
+func (e mcpError) names(location string) bool {
+	return slices.ContainsFunc(e.Fields, func(f struct{ Location, Message string }) bool { return f.Location == location })
+}
+
 // callToolError calls a tool that must fail and returns its error.
-func callToolError(t *testing.T, session *mcp.ClientSession, name string, args any) (e struct{ Kind, Detail string }) {
+func callToolError(t *testing.T, session *mcp.ClientSession, name string, args any) (e mcpError) {
 	t.Helper()
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {

@@ -75,8 +75,8 @@ type binView struct {
 }
 
 type gateView struct {
-	Name       string `json:"name"`
-	Conditions any    `json:"conditions" jsonschema:"Condition tree; a release that matches it is rejected"`
+	Name string `json:"name"`
+	Tree any    `json:"tree" jsonschema:"Condition tree; a release that matches it is rejected"`
 }
 
 type formatScoreView struct {
@@ -447,7 +447,7 @@ func viewQualityProfile(p model.QualityProfile, formats []model.ProfileFormat, f
 			return v, apperrors.Internalf("quality profile %s has undecodable gates: %v", p.ID, err).Op("mcpserver.viewQualityProfile").NotRetryable()
 		}
 		for _, g := range gates {
-			v.Gates = append(v.Gates, gateView{Name: g.Name, Conditions: g.Tree})
+			v.Gates = append(v.Gates, gateView{Name: g.Name, Tree: g.Tree})
 		}
 	}
 	for _, o := range p.SizeOverrides {

@@ -55,6 +55,9 @@ func TestMalformedArgumentsAreValidationErrors(t *testing.T) {
 		{"simulate_quality", map[string]any{"profileId": uuid.NewString(), "releases": []any{}}},
 		{"simulate_quality", map[string]any{"profileId": uuid.NewString(), "releases": []any{map[string]any{"title": ""}}}},
 		{"simulate_routing", map[string]any{"mediaType": "movie", "release": map[string]any{"title": ""}}},
+		{"simulate_quality", map[string]any{"releases": []any{map[string]any{"title": "Dune"}}, "profile": map[string]any{
+			"name": "HD", "domain": "movie", "minSeeders": 0, "bins": []any{}, "cutoff": map[string]any{"source": "bluray", "resolution": "1080p"},
+		}}},
 	} {
 		if e := callError(t, session, tc.tool, tc.args); e.Kind != "validation" || e.Detail == "" {
 			t.Errorf("%s %v: %+v, want a validation error", tc.tool, tc.args, e)
@@ -91,7 +94,7 @@ func TestVerdictSaysWhatDecided(t *testing.T) {
 		"score":    runnerUp(bluray, 5),
 		"tiebreak": runnerUp(bluray, 10),
 	} {
-		if v := viewVerdict(profile, service.QualityTestResult{Evaluation: e}, &winner, false); v.LostOn != want || v.QualityRank == nil {
+		if v := viewVerdict(profile, service.QualityTestResult{Evaluation: e}, &winner, nil, false); v.LostOn != want || v.QualityRank == nil {
 			t.Errorf("lostOn = %q, want %q (%+v)", v.LostOn, want, v)
 		}
 	}
@@ -99,7 +102,7 @@ func TestVerdictSaysWhatDecided(t *testing.T) {
 		Bin: parsing.BinKey{Source: parsing.SourceCAM}, Disposition: qualityprofile.DispositionRejected,
 		RejectReason: qualityprofile.RejectReason{Gate: "bin"},
 	}
-	v := viewVerdict(profile, service.QualityTestResult{Evaluation: rejected}, &winner, false)
+	v := viewVerdict(profile, service.QualityTestResult{Evaluation: rejected}, &winner, nil, false)
 	if v.RejectedBy == nil || v.RejectedBy.Check != "bin" || v.LostOn != "" || v.QualityRank != nil {
 		t.Errorf("rejected: %+v", v)
 	}
