@@ -20,13 +20,32 @@ import (
 // inside a sentence Arrflix wrote.
 type Untrusted string
 
-const maxUpstreamMessage = 500
+const (
+	maxUpstreamMessage = 500
+	maxName            = 300
+)
 
 func untrusted(s string, limit int) Untrusted {
 	if r := []rune(s); len(r) > limit {
 		return Untrusted(string(r[:limit]) + "…")
 	}
 	return Untrusted(s)
+}
+
+func untrustedPtr(s *string, limit int) Untrusted {
+	if s == nil {
+		return ""
+	}
+	return untrusted(*s, limit)
+}
+
+// withHint adds where to find the right id to a NotFound error, and leaves any
+// other error alone.
+func withHint(err error, hint string) error {
+	if !apperrors.IsNotFound(err) {
+		return err
+	}
+	return apperrors.Wrap(err, "%s; %s", err.Error(), hint)
 }
 
 const kindTimeout = "timeout"
@@ -82,7 +101,7 @@ func describeError(err error) toolError {
 		e.UpstreamMessage = untrusted(err.Error(), maxUpstreamMessage)
 	case apperrors.KindValidation:
 		for _, f := range apperrors.FieldsOf(err) {
-			f.Location = strings.TrimPrefix(f.Location, "body.")
+			f.Location = strings.TrimPrefix(strings.TrimPrefix(f.Location, "body."), "query.")
 			e.Fields = append(e.Fields, f)
 		}
 	}

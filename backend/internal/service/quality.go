@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/google/uuid"
@@ -151,7 +152,7 @@ func (s *QualityProfileService) resolveFormats(ctx context.Context, profileID uu
 		if err := json.Unmarshal(cf.Conditions, &cond); err != nil {
 			return nil, apperrors.Internalf("custom format %s has an undecodable tree: %v", cf.ID, err).Op(op).NotRetryable()
 		}
-		formats = append(formats, qualityprofile.ScoredFormat{Name: cf.Name, Tree: &cond, Weight: a.Weight})
+		formats = append(formats, qualityprofile.ScoredFormat{ID: cf.ID, Name: cf.Name, Tree: &cond, Weight: a.Weight})
 	}
 	return formats, nil
 }
@@ -838,28 +839,66 @@ type QualityTestResult struct {
 // when the profile needed it. A gated-out release still produces an
 // Evaluation, carrying its reject reason. Test only reads.
 func (s *QualityProfileService) Test(ctx context.Context, id uuid.UUID, rel SimulatedRelease, media *SimulatedMedia) (QualityTestResult, error) {
-	const op = "QualityProfileService.Test"
-	prof, err := s.Resolve(ctx, id)
+	sim, err := s.Simulate(ctx, id, []SimulatedRelease{rel}, media)
 	if err != nil {
 		return QualityTestResult{}, err
+	}
+	return sim.Results[0], nil
+}
+
+// QualitySimulation is a simulated pick: the profile as the engine saw it, and
+// one result per release, in the order given.
+type QualitySimulation struct {
+	Profile qualityprofile.Profile
+	Results []QualityTestResult
+}
+
+// Simulate is Test for several releases competing for the same title: at most
+// one comes back grabbed. A passing release that ties with the winner on
+// quality and score also lists its unknown seeders and size in Missing,
+// because the tie was broken without them.
+func (s *QualityProfileService) Simulate(ctx context.Context, id uuid.UUID, rels []SimulatedRelease, media *SimulatedMedia) (QualitySimulation, error) {
+	const op = "QualityProfileService.Simulate"
+	prof, err := s.Resolve(ctx, id)
+	if err != nil {
+		return QualitySimulation{}, err
 	}
 	mediaType := model.MediaTypeMovie
 	if prof.Domain == parsing.DomainSeries {
 		mediaType = model.MediaTypeSeries
 	}
-	subject, err := simulatedSubject(ctx, s.repo, mediaType, rel, media, op)
-	if err != nil {
-		return QualityTestResult{}, err
+	subjects := make([]model.Subject, len(rels))
+	for i, rel := range rels {
+		if subjects[i], err = simulatedSubject(ctx, s.repo, mediaType, rel, media, op); err != nil {
+			return QualitySimulation{}, err
+		}
 	}
-	sel := prof.Pick(s.reg, []model.Subject{subject})
-	eval := sel.All[0]
-	if sel.Picked != nil {
-		eval = *sel.Picked
+
+	sel := prof.Pick(s.reg, subjects)
+	tied := 0
+	for _, e := range sel.All {
+		if tiesWith(sel.Picked, e) {
+			tied++
+		}
 	}
-	return QualityTestResult{
-		Evaluation: eval,
-		Missing:    missingInputs(s.reg, prof.Missing(s.reg, subject, model.PhaseSearch)),
-	}, nil
+	out := QualitySimulation{Profile: prof, Results: make([]QualityTestResult, len(rels))}
+	for i, e := range sel.All {
+		missing := prof.Missing(s.reg, subjects[i], model.PhaseSearch)
+		if tied > 1 && tiesWith(sel.Picked, e) {
+			for _, path := range []string{"candidate.seeders", "candidate.size"} {
+				if subjects[i].IsUnknown(path) && !slices.Contains(missing, path) {
+					missing = append(missing, path)
+				}
+			}
+		}
+		out.Results[i] = QualityTestResult{Evaluation: e, Missing: missingInputs(s.reg, missing)}
+	}
+	return out, nil
+}
+
+// tiesWith reports whether e passed with the winner's quality and score.
+func tiesWith(winner *qualityprofile.Evaluation, e qualityprofile.Evaluation) bool {
+	return winner != nil && e.Passed && e.Bin == winner.Bin && e.Score == winner.Score
 }
 
 // Pick gates, scores, and ranks the given subjects against the profile, returning

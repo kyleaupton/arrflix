@@ -26,6 +26,11 @@ var requirements = map[capability][]string{
 	{kindTool, "get_configuration"}: {
 		authz.AdminRulesRead, authz.AdminDownloadersRead, authz.AdminSettingsRead, authz.LibraryRead,
 	},
+	{kindTool, "simulate_quality"}:           {authz.AdminRulesRead},
+	{kindTool, "simulate_routing"}:           {authz.AdminRulesRead},
+	{kindTool, "search_library"}:             {authz.LibraryRead},
+	{kindTool, "get_title"}:                  {authz.LibraryRead, authz.JobsRead},
+	{kindTool, "list_configuration_changes"}: {authz.ActivityRead},
 }
 
 // check reports whether held satisfies c's requirement, and which keys are

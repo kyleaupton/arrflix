@@ -181,18 +181,20 @@ FROM activity_event e
 WHERE ($1::uuid IS NULL OR e.actor_user_id = $1::uuid)
   AND ($2::uuid IS NULL OR e.batch_id = $2::uuid)
   AND ($3::text IS NULL OR starts_with(e.kind, $3::text))
-  AND ($4::timestamptz IS NULL OR e.occurred_at >= $4::timestamptz)
-  AND ($5::timestamptz IS NULL OR e.occurred_at < $5::timestamptz)
-  AND ($6::timestamptz IS NULL
-       OR (e.occurred_at, e.id) < ($6::timestamptz, $7::uuid))
+  AND ($4::text[] IS NULL OR split_part(e.kind, '.', 1) = ANY($4::text[]))
+  AND ($5::timestamptz IS NULL OR e.occurred_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR e.occurred_at < $6::timestamptz)
+  AND ($7::timestamptz IS NULL
+       OR (e.occurred_at, e.id) < ($7::timestamptz, $8::uuid))
 ORDER BY e.occurred_at DESC, e.id DESC
-LIMIT $8::int
+LIMIT $9::int
 `
 
 type ListActivityEventsParams struct {
 	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
 	BatchID        pgtype.UUID        `json:"batch_id"`
 	KindPrefix     *string            `json:"kind_prefix"`
+	KindFamilies   []string           `json:"kind_families"`
 	OccurredFrom   pgtype.Timestamptz `json:"occurred_from"`
 	OccurredBefore pgtype.Timestamptz `json:"occurred_before"`
 	CursorAt       pgtype.Timestamptz `json:"cursor_at"`
@@ -209,6 +211,7 @@ func (q *Queries) ListActivityEvents(ctx context.Context, arg ListActivityEvents
 		arg.ActorUserID,
 		arg.BatchID,
 		arg.KindPrefix,
+		arg.KindFamilies,
 		arg.OccurredFrom,
 		arg.OccurredBefore,
 		arg.CursorAt,
@@ -303,12 +306,13 @@ WHERE s.subject_type = $1::text
   AND ($3::uuid IS NULL OR e.actor_user_id = $3::uuid)
   AND ($4::uuid IS NULL OR e.batch_id = $4::uuid)
   AND ($5::text IS NULL OR starts_with(e.kind, $5::text))
-  AND ($6::timestamptz IS NULL OR s.occurred_at >= $6::timestamptz)
-  AND ($7::timestamptz IS NULL OR s.occurred_at < $7::timestamptz)
-  AND ($8::timestamptz IS NULL
-       OR (s.occurred_at, s.event_id) < ($8::timestamptz, $9::uuid))
+  AND ($6::text[] IS NULL OR split_part(e.kind, '.', 1) = ANY($6::text[]))
+  AND ($7::timestamptz IS NULL OR s.occurred_at >= $7::timestamptz)
+  AND ($8::timestamptz IS NULL OR s.occurred_at < $8::timestamptz)
+  AND ($9::timestamptz IS NULL
+       OR (s.occurred_at, s.event_id) < ($9::timestamptz, $10::uuid))
 ORDER BY s.occurred_at DESC, s.event_id DESC
-LIMIT $10::int
+LIMIT $11::int
 `
 
 type ListActivityEventsBySubjectParams struct {
@@ -317,6 +321,7 @@ type ListActivityEventsBySubjectParams struct {
 	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
 	BatchID        pgtype.UUID        `json:"batch_id"`
 	KindPrefix     *string            `json:"kind_prefix"`
+	KindFamilies   []string           `json:"kind_families"`
 	OccurredFrom   pgtype.Timestamptz `json:"occurred_from"`
 	OccurredBefore pgtype.Timestamptz `json:"occurred_before"`
 	CursorAt       pgtype.Timestamptz `json:"cursor_at"`
@@ -336,6 +341,7 @@ func (q *Queries) ListActivityEventsBySubject(ctx context.Context, arg ListActiv
 		arg.ActorUserID,
 		arg.BatchID,
 		arg.KindPrefix,
+		arg.KindFamilies,
 		arg.OccurredFrom,
 		arg.OccurredBefore,
 		arg.CursorAt,

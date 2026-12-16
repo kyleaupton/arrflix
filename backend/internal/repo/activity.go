@@ -92,6 +92,7 @@ type ListActivityEventsParams struct {
 	ActorUserID    *uuid.UUID
 	BatchID        *uuid.UUID
 	KindPrefix     *string
+	KindFamilies   []string // the part of a kind before the dot
 	OccurredFrom   *time.Time
 	OccurredBefore *time.Time
 	CursorAt       *time.Time
@@ -106,6 +107,7 @@ func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivity
 		ActorUserID:    pgtypeFromUUIDPtr(params.ActorUserID),
 		BatchID:        pgtypeFromUUIDPtr(params.BatchID),
 		KindPrefix:     params.KindPrefix,
+		KindFamilies:   params.KindFamilies,
 		OccurredFrom:   pgTimestamptzFromTimePtr(params.OccurredFrom),
 		OccurredBefore: pgTimestamptzFromTimePtr(params.OccurredBefore),
 		CursorAt:       pgTimestamptzFromTimePtr(params.CursorAt),
@@ -123,6 +125,7 @@ func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivity
 			ActorUserID:    filter.ActorUserID,
 			BatchID:        filter.BatchID,
 			KindPrefix:     filter.KindPrefix,
+			KindFamilies:   filter.KindFamilies,
 			OccurredFrom:   filter.OccurredFrom,
 			OccurredBefore: filter.OccurredBefore,
 			CursorAt:       filter.CursorAt,
