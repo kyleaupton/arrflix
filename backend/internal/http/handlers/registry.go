@@ -66,6 +66,7 @@ func RegisterHumachiHandlers(api huma.API, deps Deps) {
 	NewTracking(deps.Services).RegisterHumachi(api)
 	NewProposals(deps.Services).RegisterHumachi(api)
 	NewWants(deps.Services).RegisterHumachi(api)
+	NewSearchHistory(deps.Services).RegisterHumachi(api)
 	NewNotifications(deps.Services).RegisterHumachi(api)
 	NewPush(deps.Services, deps.PushManager).RegisterHumachi(api)
 }

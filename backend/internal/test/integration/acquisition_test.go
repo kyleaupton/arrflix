@@ -14,6 +14,7 @@ import (
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/parsing"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
@@ -275,6 +276,13 @@ func claimWant(t *testing.T, ctx context.Context, r *repo.Repository, id uuid.UU
 	return model.Want{}
 }
 
+// asWorker gives ctx the system principal a background worker runs under in
+// production (cmd/api's asSystem), so what the worker records, such as a
+// search run's event, is attributed to Arrflix.
+func asWorker(ctx context.Context) context.Context {
+	return principal.With(ctx, principal.System("test-worker"))
+}
+
 // cannedResult is the single SearchResult the happy-path stub returns.
 func cannedResult() indexer.SearchResult {
 	return indexer.SearchResult{
@@ -308,7 +316,7 @@ func TestAcquisition_ProcessWant_HappyPath(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -385,7 +393,7 @@ func TestAcquisition_ProcessWant_PicksQualified(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -456,7 +464,7 @@ func TestAcquisition_ProcessWant_AllGatedOut(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -515,7 +523,7 @@ func TestAcquisition_ProcessWant_RejectsWrongTitle(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -552,7 +560,7 @@ func TestAcquisition_ProcessWant_NoRelease(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -865,7 +873,7 @@ func TestAcquisition_ProcessWant_SeriesHappyPath(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -957,7 +965,7 @@ func TestAcquisition_ProcessWant_SeriesGatesNonEpisode(t *testing.T) {
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
@@ -1054,7 +1062,7 @@ func TestAcquisition_ProcessWant_DedupesSupersededGrab(t *testing.T) {
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
 
 	// First run: the CAS owns the 'searching' want, grabs it, creates one job.
-	_, outcome, err := svc.ProcessWant(ctx, want)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbed := outcome == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("first ProcessWant: %v", err)
@@ -1065,7 +1073,7 @@ func TestAcquisition_ProcessWant_DedupesSupersededGrab(t *testing.T) {
 
 	// Second run with the same (now-stale) want value: the want is no longer
 	// 'searching', so the grab CAS matches 0 rows and ProcessWant no-ops.
-	_, outcomeAgain, err := svc.ProcessWant(ctx, want)
+	_, outcomeAgain, err := svc.ProcessWant(asWorker(ctx), want)
 	grabbedAgain := outcomeAgain == service.OutcomeGrabbed
 	if err != nil {
 		t.Fatalf("second ProcessWant: %v", err)
@@ -1127,7 +1135,7 @@ func TestAcquisition_RetryableErrorNeverFails(t *testing.T) {
 
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go w.Run(workerCtx)
+	go w.Run(asWorker(workerCtx))
 
 	// Wait for attempt_count to climb past the old 3-attempt ceiling, asserting
 	// the want never trips to terminal 'failed' on the way.
@@ -1220,7 +1228,7 @@ func TestAcquisition_NonRetryableErrorFails(t *testing.T) {
 
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go w.Run(workerCtx)
+	go w.Run(asWorker(workerCtx))
 
 	deadline := time.Now().Add(10 * time.Second)
 	for {

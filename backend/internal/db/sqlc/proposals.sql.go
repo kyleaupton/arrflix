@@ -414,7 +414,7 @@ func (q *Queries) ListWantIDsByProposal(ctx context.Context, proposalID pgtype.U
 }
 
 const listWantsByProposal = `-- name: ListWantsByProposal :many
-SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at FROM want w
+SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at, w.search_count, w.first_searched_at, w.last_searched_at FROM want w
 JOIN proposal_want pw ON pw.want_id = w.id
 WHERE pw.proposal_id = $1
 ORDER BY w.created_at ASC
@@ -445,6 +445,9 @@ func (q *Queries) ListWantsByProposal(ctx context.Context, proposalID pgtype.UUI
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}

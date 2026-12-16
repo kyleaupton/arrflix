@@ -1346,6 +1346,15 @@ export type IndexerOutput = {
     tags: Array<number> | null;
 };
 
+export type IndexerSearchOutcome = {
+    durationMs: number;
+    error: string | null;
+    indexerId: number;
+    indexerName: string;
+    resultCount: number;
+    status: 'answered' | 'empty' | 'failed' | 'unavailable';
+};
+
 export type IndexerTestResult = {
     /**
      * A URL to the JSON Schema for this object.
@@ -2520,6 +2529,36 @@ export type ScanStartedPayload = {
     scanId: string;
 };
 
+export type SearchHistory = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    changes: Array<SearchRun> | null;
+    latest: SearchRunDetail;
+    nextCursor: string;
+    summary: SearchHistorySummary;
+};
+
+export type SearchHistorySummary = {
+    firstSearchedAt: string | null;
+    lastSearchedAt: string | null;
+    outcome: string | null;
+    searchCount: number;
+    unchangedSince: string | null;
+};
+
+export type SearchReleaseParsed = {
+    bin?: string;
+    codec?: string;
+    episodes?: Array<number> | null;
+    fullSeason?: boolean;
+    releaseGroup?: string;
+    resolution?: string;
+    season?: number;
+    source?: string;
+};
+
 export type SearchResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -2538,6 +2577,65 @@ export type SearchResult = {
     posterPath?: string;
     title: string;
     year?: number;
+};
+
+export type SearchRun = {
+    excludedCount: number;
+    finishedAt: string;
+    id: string;
+    mediaItemId: string;
+    outcome: 'grabbed' | 'grab_failed' | 'nothing_acceptable' | 'nothing_found' | 'indexers_unavailable';
+    outcomeDetail: string | null;
+    qualityProfileId: string;
+    query: SearchRunQuery;
+    rejectedCount: number;
+    releasesPrunedAt: string | null;
+    resultCount: number;
+    runnerUpCount: number;
+    sameAsRunId: string;
+    startedAt: string;
+    wantId: string;
+};
+
+export type SearchRunDetail = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    indexers: Array<IndexerSearchOutcome> | null;
+    releases: SearchRunReleases;
+    releasesExpired: boolean;
+    releasesFromRunId: string;
+    run: SearchRun;
+};
+
+export type SearchRunQuery = {
+    seasonScoped: boolean;
+    text: string;
+    type: 'movie' | 'series';
+};
+
+export type SearchRunRelease = {
+    detail: string | null;
+    gate: string | null;
+    grouping: 'single' | 'pack';
+    guid: string;
+    indexerId: number;
+    indexerName: string;
+    parsed: SearchReleaseParsed;
+    protocol: string;
+    score: number | null;
+    size: number;
+    stage: string | null;
+    title: string;
+    verdict: 'grabbed' | 'runner_up' | 'rejected' | 'excluded';
+};
+
+export type SearchRunReleases = {
+    excluded: Array<SearchRunRelease> | null;
+    grabbed: Array<SearchRunRelease> | null;
+    rejected: Array<SearchRunRelease> | null;
+    runnerUp: Array<SearchRunRelease> | null;
 };
 
 export type SeasonDetail = {
@@ -4443,10 +4541,25 @@ export type ScanResponseWritable = {
     scanId: string;
 };
 
+export type SearchHistoryWritable = {
+    changes: Array<SearchRun> | null;
+    latest: SearchRunDetailWritable;
+    nextCursor: string;
+    summary: SearchHistorySummary;
+};
+
 export type SearchResponseWritable = {
     query: string;
     results: Array<SearchResult> | null;
     totalResults: number;
+};
+
+export type SearchRunDetailWritable = {
+    indexers: Array<IndexerSearchOutcome> | null;
+    releases: SearchRunReleases;
+    releasesExpired: boolean;
+    releasesFromRunId: string;
+    run: SearchRun;
 };
 
 export type SeriesDetailWritable = {
@@ -9732,6 +9845,44 @@ export type MediaSearchResponses = {
 
 export type MediaSearchResponse = MediaSearchResponses[keyof MediaSearchResponses];
 
+export type SearchRunsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Search run ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/search-runs/{id}';
+};
+
+export type SearchRunsGetErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type SearchRunsGetError = SearchRunsGetErrors[keyof SearchRunsGetErrors];
+
+export type SearchRunsGetResponses = {
+    /**
+     * OK
+     */
+    200: SearchRunDetail;
+};
+
+export type SearchRunsGetResponse = SearchRunsGetResponses[keyof SearchRunsGetResponses];
+
 export type MediaGetSeriesData = {
     body?: never;
     path: {
@@ -11195,6 +11346,57 @@ export type WantsCancelResponses = {
 };
 
 export type WantsCancelResponse = WantsCancelResponses[keyof WantsCancelResponses];
+
+export type SearchHistoryGetData = {
+    body?: never;
+    path: {
+        /**
+         * Want ID
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * nextCursor from the previous page of changes
+         */
+        cursor?: string;
+    };
+    url: '/api/v1/wants/{id}/search-history';
+};
+
+export type SearchHistoryGetErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type SearchHistoryGetError = SearchHistoryGetErrors[keyof SearchHistoryGetErrors];
+
+export type SearchHistoryGetResponses = {
+    /**
+     * OK
+     */
+    200: SearchHistory;
+};
+
+export type SearchHistoryGetResponse = SearchHistoryGetResponses[keyof SearchHistoryGetResponses];
 
 export type HealthCheckData = {
     body?: never;

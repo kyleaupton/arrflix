@@ -44,7 +44,7 @@ func grabMovieWant(t *testing.T, ctx context.Context, r *repo.Repository, want m
 		},
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
-	if _, outcome, err := svc.ProcessWant(ctx, claimed); err != nil {
+	if _, outcome, err := svc.ProcessWant(asWorker(ctx), claimed); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	} else if outcome != service.OutcomeGrabbed {
 		t.Fatalf("ProcessWant grabbed = false, want true")
@@ -82,7 +82,7 @@ func waitForWantStatus(t *testing.T, ctx context.Context, r *repo.Repository, wa
 // stops it. Callers poll the DB for the terminal state and defer cancel.
 func runWorker(t *testing.T, ctx context.Context, w interface{ Run(context.Context) }) context.CancelFunc {
 	t.Helper()
-	wctx, cancel := context.WithCancel(ctx)
+	wctx, cancel := context.WithCancel(asWorker(ctx))
 	go w.Run(wctx)
 	return cancel
 }
@@ -188,14 +188,14 @@ func TestRecovery_ExcludedReleaseNotRepicked(t *testing.T) {
 	}
 
 	// Offered only the excluded release → no grab.
-	if _, outcome, err := newSvc([]indexer.SearchResult{movieResult("guid-a")}).ProcessWant(ctx, claimed); err != nil {
+	if _, outcome, err := newSvc([]indexer.SearchResult{movieResult("guid-a")}).ProcessWant(asWorker(ctx), claimed); err != nil {
 		t.Fatalf("ProcessWant (excluded only): %v", err)
 	} else if outcome == service.OutcomeGrabbed {
 		t.Fatalf("grabbed = true, want false (only candidate is excluded)")
 	}
 
 	// Offer the excluded release plus an alternative → the alternative is grabbed.
-	if _, outcome, err := newSvc([]indexer.SearchResult{movieResult("guid-a"), movieResult("guid-b")}).ProcessWant(ctx, claimed); err != nil {
+	if _, outcome, err := newSvc([]indexer.SearchResult{movieResult("guid-a"), movieResult("guid-b")}).ProcessWant(asWorker(ctx), claimed); err != nil {
 		t.Fatalf("ProcessWant (excluded + alt): %v", err)
 	} else if outcome != service.OutcomeGrabbed {
 		t.Fatalf("grabbed = false, want true (guid-b is not excluded)")

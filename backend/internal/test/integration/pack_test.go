@@ -268,7 +268,7 @@ func grabPackForSeason(t *testing.T, ctx context.Context, r *repo.Repository, se
 		},
 	}
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
-	if _, outcome, err := svc.ProcessWant(ctx, want); err != nil {
+	if _, outcome, err := svc.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	} else if outcome != service.OutcomeGrabbed {
 		t.Fatalf("ProcessWant grabbed = false, want true (the pack covers the want)")
@@ -396,7 +396,7 @@ func TestPack_BackHalf_FanOut(t *testing.T) {
 	w := newDownloadWorker(t, ctx, r, files)
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go w.Run(wctx)
+	go w.Run(asWorker(wctx))
 
 	tasks := waitForImportTasks(t, ctx, r, job.ID, 3)
 	if len(tasks) != 3 {
@@ -440,7 +440,7 @@ func TestPack_BackHalf_UnderCoverage(t *testing.T) {
 	w := newDownloadWorker(t, ctx, r, files)
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go w.Run(wctx)
+	go w.Run(asWorker(wctx))
 
 	tasks := waitForImportTasks(t, ctx, r, job.ID, 2)
 	if len(tasks) != 2 {

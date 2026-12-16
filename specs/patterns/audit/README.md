@@ -6,7 +6,7 @@ status: v1
 
 Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), the session lifecycle is recorded as `session.*` events, and a batch of rule changes can be undone (`POST /api/v1/activity/batches/{batchId}/undo`); there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)), search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`), and batches with [undo](#undo) (`REQ-MCP-008`). The read surfaces in the app follow in V1.1.
+> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), the session lifecycle is recorded as `session.*` events, every automatic search is recorded as a search run with `search.completed` events (read through `search-history-get` and `search-runs-get`), a daily pruner enforces retention, and a batch of rule changes can be undone (`POST /api/v1/activity/batches/{batchId}/undo`); there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)), search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`), and batches with [undo](#undo) (`REQ-MCP-008`). The read surfaces in the app follow in V1.1.
 
 ## TL;DR
 
@@ -101,7 +101,7 @@ Not events: polling ticks, progress percentages, retries in flight, and transien
 
 Each kind declares a retention class. Evidence has its own retention and typically expires first; an event whose evidence is gone still renders, with "details expired".
 
-Defaults, configurable on one `System → Retention` page:
+Defaults (a `System → Retention` page to configure them is unbuilt):
 
 | Class | Examples | Default |
 | --- | --- | --- |
@@ -110,15 +110,19 @@ Defaults, configurable on one `System → Retention` page:
 | Routine automated outcomes | `search.completed` with nothing acceptable | 90 days |
 | Authentication | session created / revoked | 1 year |
 
+Search evidence is kept per run, not per verdict:
+
 | Evidence | Default |
 | --- | --- |
-| Search candidates — grabbed, manual override | As long as their event |
-| Search candidates — runner-up | 90 days |
-| Search candidates — rejected | 30 days |
+| A run's releases, once a later run of the want found something different | 30 days after that later run |
+| A grabbing run's releases | 90 days |
+| The releases the latest run of an unfulfilled want reads | While the want isn't `available`, `failed` or `canceled` |
+| Search runs | 90 days, except the latest run of an unfulfilled want and the run holding its releases |
+| Indexer outcomes | 30 days |
 | Match decisions | Forever (the supersession chain is the story) |
 | Hygiene findings — dismissed | Forever (so they don't re-surface) |
 
-A daily pruner enforces both. Bulk-delete from the settings page shows a count first.
+A daily pruner (`internal/jobs/retention`, `RetentionService.Prune`, under `principal.System("retention")`) enforces the event classes and the search evidence, and logs counts. Event classes are resolved in code from `activity.Registered`; a kind not registered is never pruned. A run whose releases were pruned has `releases_pruned_at` set and reads as "releases expired". The periods are constants in code; the settings page is unbuilt.
 
 ## Reading
 
@@ -154,12 +158,18 @@ The event shape is designed against two producers at opposite ends — if it fit
 
 ### Search history (automated, high volume, with evidence)
 
-Owned by [acquisition](../../modules/acquisition/README.md#decision-logging); satisfies `REQ-SEARCH-004` and `REQ-SEARCH-005`.
+Owned by [acquisition](../../modules/acquisition/README.md#decision-logging); satisfies `REQ-SEARCH-004`, `REQ-SEARCH-005` and `REQ-SEARCH-006`. Built: `SearchHistoryService` writes it, `search-history-get` and `search-runs-get` read it (`jobs.read`).
 
-- **Event:** `search.completed`, one per search run. `data.outcome` is `grabbed`, `nothing_acceptable`, `nothing_found` or `indexers_unavailable`, with counts and which indexers answered.
-- **Subjects:** the want (primary), the media item, the quality profile.
-- **Evidence:** the search run and one row per release considered, with its verdict (`grabbed`, `runner_up`, `rejected`, `excluded`) and structured reason. Shape owned by acquisition.
-- A grab also produces `download.grabbed`, with the routing rule that fired, the library and the downloader as related subjects.
+- **Run:** every automatic search of a want is a `search_run`, keyed by the search's `search_id`, so its indexer outcomes (`indexer_search_outcome`) are its own. It holds the query, the outcome and counts. Outcomes:
+  - `grabbed`: a release was picked and sent (or parked as a proposal, with the detail "proposed for approval");
+  - `grab_failed`: a release was picked but couldn't be sent, e.g. no default library; `outcome_detail` holds the error;
+  - `nothing_acceptable`, `nothing_found`, `indexers_unavailable`.
+- **Evidence:** one `search_run_release` row per release considered (the same release on two indexers is two rows), with what the checks parsed, its verdict (`grabbed`, `runner_up`, `rejected`, `excluded`), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score.
+- **Collapsing repeats.** Every run gets a row, but a run whose fingerprint (outcome, indexer statuses, and every release's verdict and reason) equals the want's previous run stores no release rows: `same_as_run_id` points at the run that holds them, and no event is written. The want counts its searches (`search_count`, `first_searched_at`, `last_searched_at`); the counters outlive pruning. This answers open question 1 without making events mutable.
+- **Event:** `search.completed`, Routine retention, written with the run when its result changed. `data` is `{outcome, resultCount, rejectedCount, excludedCount, runnerUpCount, indexers: {answered, empty, failed, unavailable}}`; the summary is a template with no title or release name ("Search found nothing acceptable among 47 releases"); evidence is `("search_run", id)`.
+- **Subjects:** the want (primary), the media item, the quality profile and, for a season-scoped search, the sibling wants.
+- **Written** inside the grab's transaction on the grab path, so there's no grab without its run, and in a transaction of its own otherwise, including when the search fails. The actor is the acquisition worker's system principal. The interactive candidate search records no runs.
+- A grab also produces `download.grabbed`, with the routing rule that fired, the library and the downloader as related subjects (unbuilt).
 
 ### Configuration changes (human, low volume, with a diff)
 
@@ -236,7 +246,7 @@ Existing rows are not backfilled into events; timelines start when their produce
 
 ## Open questions
 
-1. **Coalescing repeats.** A want searched every few hours writes many identical `nothing_acceptable` events. Collapse consecutive identical outcomes into one event with a count and last-seen time ("searched 14 times since Tuesday, nothing acceptable")? Lean: yes for `search.completed` only, as an explicit exception to append-only; it also gives `REQ-SEARCH-006` a real cumulative count.
+1. **Coalescing repeats. (Answered: a repeat is counted on the want and stored as a run without releases or an event, see [Search history](#search-history-automated-high-volume-with-evidence). Events stay append-only.)**
 2. **Grouping for undo. (Answered: `batch_id`, see [Undo](#undo).)**
 3. **Permission to read. (Answered: `activity.read`, granted to admins.)**
 4. **Directory name.** This doc lives at `patterns/audit/`, linked from many specs. Rename to `patterns/activity/` and update links?

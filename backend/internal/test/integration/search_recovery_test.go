@@ -89,7 +89,7 @@ func TestReqSearch001_NoReleaseYetNeverFailsTheWant(t *testing.T) {
 
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go newAcquisitionWorker(r, source).Run(workerCtx)
+	go newAcquisitionWorker(r, source).Run(asWorker(workerCtx))
 
 	const cycles = 4
 	for cycle := 1; cycle <= cycles; cycle++ {
@@ -170,8 +170,8 @@ func TestReqSearch009_FailedReleaseNeverRepicked(t *testing.T) {
 
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go newAcquisitionWorker(r, source).Run(workerCtx)
-	go newDownloadWorkerWithClient(t, ctx, r, &fakeDownloaderClient{status: downloader.StatusErrored}).Run(workerCtx)
+	go newAcquisitionWorker(r, source).Run(asWorker(workerCtx))
+	go newDownloadWorkerWithClient(t, ctx, r, &fakeDownloaderClient{status: downloader.StatusErrored}).Run(asWorker(workerCtx))
 
 	// Settled: both releases failed and excluded, and the follow-up search found
 	// nothing eligible.

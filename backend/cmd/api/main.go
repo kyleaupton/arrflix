@@ -23,6 +23,7 @@ import (
 	enrichmentworker "github.com/kyleaupton/arrflix/internal/jobs/enrichment"
 	importworker "github.com/kyleaupton/arrflix/internal/jobs/import"
 	notificationworker "github.com/kyleaupton/arrflix/internal/jobs/notification"
+	retentionworker "github.com/kyleaupton/arrflix/internal/jobs/retention"
 	sessionworker "github.com/kyleaupton/arrflix/internal/jobs/session"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/notifications"
@@ -169,6 +170,7 @@ func main() {
 	}
 	notifWorker.SetEpisodeGroupFlusher(services.Notifications)
 	sessWorker := sessionworker.New(services.Sessions, services.APITokens, logg)
+	retentionWorker := retentionworker.New(services.Retention, logg)
 	go titles.Run(asSystem("title-notifier"))
 	go dlWorker.Run(asSystem("download-worker"))
 	go impWorker.Run(asSystem("import-worker"))
@@ -176,6 +178,7 @@ func main() {
 	go acqWorker.Run(asSystem("acquisition-worker"))
 	go notifWorker.Run(asSystem("notification-worker"))
 	go sessWorker.Run(asSystem("session-worker"))
+	go retentionWorker.Run(asSystem("retention"))
 
 	// Graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -123,7 +123,7 @@ func TestProcessWant_ProposeMode_WritesProposalAndHolds(t *testing.T) {
 	want := claimWant(t, ctx, r, seeded.want.ID)
 
 	acq, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	_, outcome, err := acq.ProcessWant(ctx, want)
+	_, outcome, err := acq.ProcessWant(asWorker(ctx), want)
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestProposal_Approve_Grabs(t *testing.T) {
 	seeded := seedProposeMovieWant(t, ctx, r)
 	want := claimWant(t, ctx, r, seeded.want.ID)
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, _, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -228,7 +228,7 @@ func TestProposal_Decline_ExcludesAndRearms(t *testing.T) {
 
 	// Only the BluRay release is offered first → it's proposed.
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, _, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -267,7 +267,7 @@ func TestProposal_Decline_ExcludesAndRearms(t *testing.T) {
 		movieRelease("guid-bluray", "BluRay"),
 		movieRelease("guid-bluray-2", "BluRay"),
 	})
-	if _, outcome, err := acq2.ProcessWant(ctx, claimed); err != nil {
+	if _, outcome, err := acq2.ProcessWant(asWorker(ctx), claimed); err != nil {
 		t.Fatalf("follow-up ProcessWant: %v", err)
 	} else if outcome != service.OutcomeProposed {
 		t.Fatalf("follow-up outcome = %v, want OutcomeProposed", outcome)
@@ -291,7 +291,7 @@ func TestProposal_Supersede_BetterPick_UpdatesInPlace(t *testing.T) {
 
 	// First tick: only a WEBDL release → proposed (the lower-ranked bin).
 	acq1, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-webdl", "WEB-DL")})
-	if _, _, err := acq1.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq1.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("first ProcessWant: %v", err)
 	}
 	before, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -302,7 +302,7 @@ func TestProposal_Supersede_BetterPick_UpdatesInPlace(t *testing.T) {
 
 	// Second tick: a BluRay release (better bin) → supersede in place.
 	acq2, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, outcome, err := acq2.ProcessWant(ctx, want); err != nil {
+	if _, outcome, err := acq2.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("second ProcessWant: %v", err)
 	} else if outcome != service.OutcomeProposed {
 		t.Fatalf("second outcome = %v, want OutcomeProposed", outcome)
@@ -335,14 +335,14 @@ func TestProposal_Supersede_NoChurnOnEqual(t *testing.T) {
 	want := claimWant(t, ctx, r, seeded.want.ID)
 
 	acq1, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, _, err := acq1.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq1.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("first ProcessWant: %v", err)
 	}
 
 	// Second tick: a different BluRay release — equal bin, equal (zero) score → no
 	// churn, the original stays.
 	acq2, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray-2", "BluRay")})
-	if _, _, err := acq2.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq2.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("second ProcessWant: %v", err)
 	}
 
@@ -369,7 +369,7 @@ func TestProcessWant_Propose_PackCoversSiblings(t *testing.T) {
 	acq, _ := newProposeSvcs(r, []indexer.SearchResult{
 		packResult("guid-s03-complete", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 3),
 	})
-	if _, outcome, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, outcome, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	} else if outcome != service.OutcomeProposed {
 		t.Fatalf("outcome = %v, want OutcomeProposed", outcome)
@@ -410,7 +410,7 @@ func TestProposal_Approve_PartialPackCoverage(t *testing.T) {
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{
 		packResult("guid-s03-complete", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 3),
 	})
-	if _, _, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -451,7 +451,7 @@ func TestProposal_Approve_EmptyPackCoverage_Conflict(t *testing.T) {
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{
 		packResult("guid-s03-complete", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 3),
 	})
-	if _, _, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -480,11 +480,11 @@ func TestProposal_ApproveAfterSupersede(t *testing.T) {
 	want := claimWant(t, ctx, r, seeded.want.ID)
 
 	acq1, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-webdl", "WEB-DL")})
-	if _, _, err := acq1.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq1.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("first ProcessWant: %v", err)
 	}
 	acq2, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, _, err := acq2.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq2.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("supersede ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -511,7 +511,7 @@ func TestProposal_SupersedeAfterApprove(t *testing.T) {
 	want := claimWant(t, ctx, r, seeded.want.ID)
 
 	acq1, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-webdl", "WEB-DL")})
-	if _, _, err := acq1.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq1.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 	open, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -523,7 +523,7 @@ func TestProposal_SupersedeAfterApprove(t *testing.T) {
 	// HoldProposedWants matches 0 rows and no proposal row is created (the invariant
 	// — the propose branch is a clean no-op, leaving no orphan).
 	acq2, _ := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, _, err := acq2.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq2.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("late ProcessWant: %v", err)
 	}
 	after, _ := r.ListProposalsForTracking(ctx, seeded.trackingID)
@@ -548,7 +548,7 @@ func TestProposalsList_ByTracking(t *testing.T) {
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{
 		packResult("guid-s03-complete", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 3),
 	})
-	if _, _, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, _, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
 

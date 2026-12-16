@@ -793,6 +793,43 @@ type RoutingRule struct {
 	SaveTo         *string     `json:"save_to"`
 }
 
+type SearchRun struct {
+	ID               pgtype.UUID        `json:"id"`
+	WantID           pgtype.UUID        `json:"want_id"`
+	MediaItemID      pgtype.UUID        `json:"media_item_id"`
+	QualityProfileID pgtype.UUID        `json:"quality_profile_id"`
+	StartedAt        time.Time          `json:"started_at"`
+	FinishedAt       time.Time          `json:"finished_at"`
+	Query            []byte             `json:"query"`
+	Outcome          string             `json:"outcome"`
+	OutcomeDetail    *string            `json:"outcome_detail"`
+	ResultCount      int32              `json:"result_count"`
+	RunnerUpCount    int32              `json:"runner_up_count"`
+	RejectedCount    int32              `json:"rejected_count"`
+	ExcludedCount    int32              `json:"excluded_count"`
+	Fingerprint      []byte             `json:"fingerprint"`
+	SameAsRunID      pgtype.UUID        `json:"same_as_run_id"`
+	ReleasesPrunedAt pgtype.Timestamptz `json:"releases_pruned_at"`
+}
+
+type SearchRunRelease struct {
+	ID          pgtype.UUID `json:"id"`
+	RunID       pgtype.UUID `json:"run_id"`
+	IndexerID   int64       `json:"indexer_id"`
+	IndexerName string      `json:"indexer_name"`
+	Guid        string      `json:"guid"`
+	Title       string      `json:"title"`
+	Size        int64       `json:"size"`
+	Protocol    string      `json:"protocol"`
+	Grouping    string      `json:"grouping"`
+	Parsed      []byte      `json:"parsed"`
+	Verdict     string      `json:"verdict"`
+	Stage       *string     `json:"stage"`
+	Gate        *string     `json:"gate"`
+	Detail      *string     `json:"detail"`
+	Score       *int32      `json:"score"`
+}
+
 type TierBinding struct {
 	Tier      string      `json:"tier"`
 	Domain    string      `json:"domain"`
@@ -881,19 +918,22 @@ type VapidConfig struct {
 }
 
 type Want struct {
-	ID               pgtype.UUID `json:"id"`
-	TrackingID       pgtype.UUID `json:"tracking_id"`
-	MediaItemID      pgtype.UUID `json:"media_item_id"`
-	EpisodeID        pgtype.UUID `json:"episode_id"`
-	QualityProfileID pgtype.UUID `json:"quality_profile_id"`
-	Status           string      `json:"status"`
-	Segment          string      `json:"segment"`
-	Hold             *string     `json:"hold"`
-	NextRunAt        time.Time   `json:"next_run_at"`
-	AttemptCount     int32       `json:"attempt_count"`
-	LastError        *string     `json:"last_error"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
+	ID               pgtype.UUID        `json:"id"`
+	TrackingID       pgtype.UUID        `json:"tracking_id"`
+	MediaItemID      pgtype.UUID        `json:"media_item_id"`
+	EpisodeID        pgtype.UUID        `json:"episode_id"`
+	QualityProfileID pgtype.UUID        `json:"quality_profile_id"`
+	Status           string             `json:"status"`
+	Segment          string             `json:"segment"`
+	Hold             *string            `json:"hold"`
+	NextRunAt        time.Time          `json:"next_run_at"`
+	AttemptCount     int32              `json:"attempt_count"`
+	LastError        *string            `json:"last_error"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+	SearchCount      int32              `json:"search_count"`
+	FirstSearchedAt  pgtype.Timestamptz `json:"first_searched_at"`
+	LastSearchedAt   pgtype.Timestamptz `json:"last_searched_at"`
 }
 
 type WantReleaseExclusion struct {
