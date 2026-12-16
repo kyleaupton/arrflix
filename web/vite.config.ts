@@ -58,6 +58,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': api,
+      '^/mcp$': api,
+      '/.well-known': api,
     },
   },
 })

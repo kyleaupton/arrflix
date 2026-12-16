@@ -25,6 +25,8 @@ import (
 	_ "github.com/kyleaupton/arrflix/internal/http/humaerr"
 	"github.com/kyleaupton/arrflix/internal/http/middlewares"
 	"github.com/kyleaupton/arrflix/internal/logger"
+	"github.com/kyleaupton/arrflix/internal/mcpserver"
+	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/push"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/service"
@@ -71,6 +73,9 @@ func NewServer(cfg config.Config, log *logger.Logger, pool *pgxpool.Pool, servic
 	}
 	handlers.RegisterHumachiHandlers(api, deps)
 	handlers.RegisterChiRoutes(r, deps)
+
+	r.With(middlewares.ChiAPIToken(services.APITokens, log, model.DoorMCP)).
+		Handle("/mcp", mcpserver.NewHandler(services, log))
 
 	if cfg.Env == "dev" {
 		handlers.NewDevDownloaderTest(downloaderManager, repo).RegisterDev(r)
