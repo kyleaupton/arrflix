@@ -93,6 +93,8 @@ The action set:
 
 **Save to.** `save_to` must be an absolute path to an existing directory when a rule is saved (else a 422 on `saveTo`). At grab time it is translated into the chosen downloader's frame through the [path resolver](../path-mapping/README.md#the-four-boundaries) (boundary 2; a path no mapping of that downloader covers is sent unchanged), sent as `AddRequest.SavePath`, and recorded on the download job's `save_path`. A folder that no longer exists at grab fails the grab with a retryable error naming it; the save path is never silently dropped. Dry-run reports the resolved `saveTo` and, when one of the downloader's mappings applies, the downloader-frame `downloaderSavePath`.
 
+**Dry run.** `POST /api/v1/routing/evaluate` (`routing-evaluate`) simulates the dispatch a real grab would get. It takes `mediaType`, the release as `candidate` (only `title` is required; an omitted field is unknown, an explicit 0 is a real 0) and an optional `media`: a library `mediaItemId` (with `season` and `episode` for a series), whose facts come from the database, or the facts themselves. The Subject is built the way acquisition builds it, so `media.*` conditions see the title's facts and the defaults are the media type's even when the release has no categories. A condition on an unknown input is `Unknown`. The response is the `routing.Evaluation` plus `missing`, the `{path, label}` of each unknown input an evaluated rule asked for (see [Simulating](../../patterns/mcp/README.md#simulating)).
+
 Reserved for future expansion:
 
 - `tags` — apply tags to the resulting `media_item` / `download_job`

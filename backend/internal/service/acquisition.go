@@ -527,20 +527,26 @@ type pickOutcome struct {
 // coverage-first policy (choosePick). Returns nil when every candidate was gated
 // out. The picked Subject carries its Media fields, so the caller can route it.
 func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model.MediaItem, imdbID *string, ep *episodeCtx, siblings []seasonSibling, results []indexer.SearchResult, excl exclusionIndex) (*pickOutcome, error) {
-	year, tmdbID, seriesRuntime := mediaFields(mi)
+	year, tmdbID, runtime := mediaFields(mi)
+	media := subjectMedia{Type: model.MediaTypeMovie, Title: mi.Title, Year: year, TmdbID: tmdbID, Runtime: runtime}
 	domain := parsing.DomainMovie
-	// runtime scales the size bands. A single episode uses its own runtime; a
-	// season pack sizes against the summed runtime of every episode it covers
-	// (packRuntimeMinutes), so the band isn't applied per-episode to a whole-season
-	// file.
-	runtime := seriesRuntime
-	var seasonEps []model.MediaEpisode
 	if ep != nil {
 		domain = parsing.DomainSeries
-		runtime = ep.runtime
-		var lerr error
-		if seasonEps, lerr = s.repo.ListEpisodesForSeason(ctx, ep.seasonID); lerr != nil {
-			return nil, lerr
+		seasonEps, err := s.repo.ListEpisodesForSeason(ctx, ep.seasonID)
+		if err != nil {
+			return nil, err
+		}
+		media = subjectMedia{
+			Type:           model.MediaTypeSeries,
+			Title:          mi.Title,
+			Year:           year,
+			TmdbID:         tmdbID,
+			Runtime:        ep.runtime,
+			Season:         &ep.season,
+			Episode:        &ep.episode,
+			EpisodeTitle:   ep.title,
+			SeriesRuntime:  runtime,
+			SeasonEpisodes: seasonEps,
 		}
 	}
 
@@ -573,22 +579,7 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 			continue
 		}
 
-		subject := model.NewSubject(cand, parsed)
-		if ep != nil {
-			// A pack sizes against its covered episodes' summed runtime; a single
-			// keeps the wanted episode's runtime.
-			subjectRuntime := runtime
-			if kind == releasePack {
-				if pr := packRuntimeMinutes(parsed, seasonEps, seriesRuntime); pr != nil {
-					subjectRuntime = pr
-				}
-			}
-			subject = subject.
-				WithMedia(model.MediaTypeSeries, mi.Title, year, tmdbID, subjectRuntime).
-				WithSeriesInfo(&ep.season, &ep.episode, ep.title)
-		} else {
-			subject = subject.WithMedia(model.MediaTypeMovie, mi.Title, year, tmdbID, runtime)
-		}
+		subject := buildSubject(cand, media)
 		if kind == releasePack {
 			packSubjects = append(packSubjects, subject)
 		} else {

@@ -136,8 +136,9 @@ func (r *Registry) evalComparison(cond *Condition, s *model.Subject, at model.Ph
 // resolve resolves an operand to its bare value and availability. Literals
 // are always available. A field is unavailable (Available false, Value nil)
 // when its phase is later than the evaluation moment, when its half of the
-// Subject is unassembled (the population backstop), when its path is unknown,
-// or when the resolved value is nil. Availability is derived from the
+// Subject is unassembled (the population backstop), when the Subject marks it
+// unknown (a simulation's caller didn't give it), when its path is not in the
+// registry, or when the resolved value is nil. Availability is derived from the
 // registry's phase metadata and the Subject's population, never from
 // string-matching GetField errors. A nil or malformed operand resolves to nil.
 func (r *Registry) resolve(op *Operand, s *model.Subject, at model.Phase) *Resolved {
@@ -160,7 +161,7 @@ func (r *Registry) resolve(op *Operand, s *model.Subject, at model.Phase) *Resol
 		if info.Phase.Rank() > at.Rank() {
 			return &Resolved{Path: op.Path}
 		}
-		if !populated(op.Path, s) {
+		if !populated(op.Path, s) || s.IsUnknown(op.Path) {
 			return &Resolved{Path: op.Path}
 		}
 		value, err := s.GetField(op.Path)
@@ -171,6 +172,31 @@ func (r *Registry) resolve(op *Operand, s *model.Subject, at model.Phase) *Resol
 	default:
 		return nil
 	}
+}
+
+// UnknownFields lists, in first-seen order without repeats, the fields the
+// traces asked about that the Subject marks unknown. A later-phase field is
+// unavailable too but isn't listed: it isn't missing, just not knowable yet.
+func UnknownFields(s model.Subject, traces ...Trace) []string {
+	var out []string
+	seen := map[string]bool{}
+	var walk func(t Trace)
+	walk = func(t Trace) {
+		for _, r := range []*Resolved{t.Left, t.Right} {
+			if r == nil || r.Path == "" || r.Available || seen[r.Path] || !s.IsUnknown(r.Path) {
+				continue
+			}
+			seen[r.Path] = true
+			out = append(out, r.Path)
+		}
+		for _, c := range t.Children {
+			walk(c)
+		}
+	}
+	for _, t := range traces {
+		walk(t)
+	}
+	return out
 }
 
 // populated reports whether the Subject half holding the field's namespace is

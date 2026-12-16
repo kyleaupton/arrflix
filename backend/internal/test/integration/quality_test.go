@@ -364,10 +364,11 @@ func TestQualityProfile_Test(t *testing.T) {
 		t.Fatalf("seed defaults: %v", err)
 	}
 
-	eval, err := svc.Test(ctx, seededMovieHDID(t), "Movie 2020 1080p BluRay x264-GRP")
+	res, err := svc.Test(ctx, seededMovieHDID(t), service.SimulatedRelease{Title: "Movie 2020 1080p BluRay x264-GRP"}, nil)
 	if err != nil {
 		t.Fatalf("test profile: %v", err)
 	}
+	eval := res.Evaluation
 	if !eval.Passed {
 		t.Errorf("evaluation passed = false, want true (reason: %+v)", eval.RejectReason)
 	}

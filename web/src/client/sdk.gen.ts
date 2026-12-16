@@ -887,9 +887,9 @@ export const qualityUpdateProfile = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Test a quality profile against a release title
+ * Test a quality profile against a release
  *
- * Parses the title in the profile's domain and returns the engine's verdict: bin, pass/reject, score, and rules traces.
+ * Simulates the profile's verdict on a release, for the title it is for, as a real grab would decide it: bin, pass/reject, score, and rules traces. Omitted inputs are unknown and listed in missing when the profile needed them. Changes nothing.
  */
 export const qualityTestProfile = <ThrowOnError extends boolean = false>(options: Options<QualityTestProfileData, ThrowOnError>): RequestResult<QualityTestProfileResponses, QualityTestProfileErrors, ThrowOnError> => (options.client ?? client).post<QualityTestProfileResponses, QualityTestProfileErrors, ThrowOnError>({
     url: '/api/v1/quality-profiles/{id}/test',
@@ -980,9 +980,9 @@ export const requestsDeny = <ThrowOnError extends boolean = false>(options: Opti
 export const rolesList = <ThrowOnError extends boolean = false>(options?: Options<RolesListData, ThrowOnError>): RequestResult<RolesListResponses, RolesListErrors, ThrowOnError> => (options?.client ?? client).get<RolesListResponses, RolesListErrors, ThrowOnError>({ url: '/api/v1/roles', ...options });
 
 /**
- * Dry-run routing rules against a download candidate
+ * Dry-run routing rules against a release
  *
- * Evaluates at the grab moment and returns the per-rule tri-state dispatch record.
+ * Simulates dispatch for a release and the title it is for, as a real grab would decide it, at the grab moment: the per-rule tri-state dispatch record and the resolved action set. Omitted inputs are unknown and listed in missing when an evaluated rule asked for them. Changes nothing.
  */
 export const routingEvaluate = <ThrowOnError extends boolean = false>(options: Options<RoutingEvaluateData, ThrowOnError>): RequestResult<RoutingEvaluateResponses, RoutingEvaluateErrors, ThrowOnError> => (options.client ?? client).post<RoutingEvaluateResponses, RoutingEvaluateErrors, ThrowOnError>({
     url: '/api/v1/routing/evaluate',

@@ -319,33 +319,34 @@ func (h *QualityProfiles) ListBins(ctx context.Context, input *QualityListBinsIn
 
 // ----- Test -----
 
-// qualityTestBody is the test-against-a-title request. The profile knows its own
-// domain, so only the release title is needed.
-type qualityTestBody struct {
-	Title string `json:"title" required:"true" minLength:"1" doc:"Release title to evaluate against the profile"`
-}
-
+// QualityTestInput is the dry-run request: a release (only its title is
+// required) and, optionally, the title it is for. The profile knows its own
+// domain, so the release is parsed and the title's type checked against it.
 type QualityTestInput struct {
 	ID   uuid.UUID `path:"id" format:"uuid" doc:"Quality profile ID"`
-	Body qualityTestBody
+	Body struct {
+		SimulationReleaseBody
+		Media *simulationMediaBody `json:"media,omitempty" doc:"The title the release is for: a library title, or its facts"`
+	}
 }
 
-// QualityEvaluation is a defined type over qualityprofile.Evaluation so its
-// OpenAPI schema name doesn't collide with routing.Evaluation — huma derives
-// schema names from the Go type name, and both engines call their verdict an
-// "Evaluation". The underlying struct (and its JSON tags) is identical.
-type QualityEvaluation qualityprofile.Evaluation
+// QualityTestResult is the engine's verdict on the release, flattened, plus
+// the inputs it wasn't given that the profile asked for.
+type QualityTestResult struct {
+	qualityprofile.Evaluation
+	Missing []model.MissingInput `json:"missing" doc:"Inputs that weren't given and that a check or condition asked for; the verdict didn't take them into account. Empty when nothing was missing."`
+}
 
 type QualityTestOutput struct {
-	Body QualityEvaluation
+	Body QualityTestResult
 }
 
 func (h *QualityProfiles) Test(ctx context.Context, input *QualityTestInput) (*QualityTestOutput, error) {
-	out, err := h.svc.QualityProfiles.Test(ctx, input.ID, input.Body.Title)
+	out, err := h.svc.QualityProfiles.Test(ctx, input.ID, input.Body.toRelease(), input.Body.Media.toMedia())
 	if err != nil {
 		return nil, err
 	}
-	return &QualityTestOutput{Body: QualityEvaluation(out)}, nil
+	return &QualityTestOutput{Body: QualityTestResult{Evaluation: out.Evaluation, Missing: out.Missing}}, nil
 }
 
 // ----- Register -----
@@ -401,8 +402,8 @@ func (h *QualityProfiles) RegisterHumachi(api huma.API) {
 		OperationID: "quality-test-profile",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/quality-profiles/{id}/test",
-		Summary:     "Test a quality profile against a release title",
-		Description: "Parses the title in the profile's domain and returns the engine's verdict: bin, pass/reject, score, and rules traces.",
+		Summary:     "Test a quality profile against a release",
+		Description: "Simulates the profile's verdict on a release, for the title it is for, as a real grab would decide it: bin, pass/reject, score, and rules traces. Omitted inputs are unknown and listed in missing when the profile needed them. Changes nothing.",
 		Tags:        []string{"quality"},
 		Errors:      errs(errsRead, errsWrite),
 	}, h.Test)

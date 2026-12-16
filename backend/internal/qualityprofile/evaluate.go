@@ -79,7 +79,9 @@ func (p Profile) Gate(reg *rules.Registry, s model.Subject, at model.Phase) (boo
 	if p.rank(bin) >= len(p.Bins) {
 		return false, RejectReason{Gate: "bin", Detail: fmt.Sprintf("%+v not in allowed bins", bin)}
 	}
-	if s.Release.Candidate.Seeders < p.MinSeeders {
+	// An unknown seeder count (a simulation that wasn't given one) skips the
+	// minimum rather than reading as zero seeders.
+	if !s.IsUnknown(seedersPath) && s.Release.Candidate.Seeders < p.MinSeeders {
 		return false, RejectReason{
 			Gate:   "min_seeders",
 			Detail: fmt.Sprintf("%d seeders < %d required", s.Release.Candidate.Seeders, p.MinSeeders),
@@ -91,10 +93,10 @@ func (p Profile) Gate(reg *rules.Registry, s model.Subject, at model.Phase) (boo
 		}
 	}
 	// Size is structural — read off the candidate, not via a rules tree. Enforced
-	// only when the bin has a band and the matched runtime is known and positive;
-	// an absent runtime skips the gate (safe no-op while runtime rolls out). A
-	// zero bound means "unbounded" for that side.
-	if band, ok := p.Sizes[bin]; ok {
+	// only when the bin has a band, the size is known, and the matched runtime is
+	// known and positive; an absent runtime skips the gate (safe no-op while
+	// runtime rolls out). A zero bound means "unbounded" for that side.
+	if band, ok := p.Sizes[bin]; ok && !s.IsUnknown(sizePath) {
 		if rt, hasRT := runtimeOf(s); hasRT && rt > 0 {
 			min, max := band.scaled(rt)
 			size := s.Release.Candidate.Size
@@ -113,6 +115,48 @@ func (p Profile) Gate(reg *rules.Registry, s model.Subject, at model.Phase) (boo
 		}
 	}
 	return true, RejectReason{}
+}
+
+// Field paths the structural checks read.
+const (
+	seedersPath = "candidate.seeders"
+	sizePath    = "candidate.size"
+	runtimePath = "media.runtime"
+)
+
+// Missing lists the fields the Subject marks unknown that this profile's
+// verdict depended on: a field a gate or custom format asked about, the seeder
+// count when the profile has a minimum, and the size and runtime when the
+// release's bin has a size band. Every gate and format is walked, so the list
+// doesn't depend on which check failed first. A later-phase field isn't listed.
+func (p Profile) Missing(reg *rules.Registry, s model.Subject, at model.Phase) []string {
+	traces := make([]rules.Trace, 0, len(p.Gates)+len(p.Formats))
+	for _, g := range p.Gates {
+		traces = append(traces, reg.Eval(g.Tree, s, at).Trace)
+	}
+	for _, f := range p.Formats {
+		traces = append(traces, reg.Eval(f.Tree, s, at).Trace)
+	}
+	out := rules.UnknownFields(s, traces...)
+	add := func(path string) {
+		if !s.IsUnknown(path) {
+			return
+		}
+		for _, have := range out {
+			if have == path {
+				return
+			}
+		}
+		out = append(out, path)
+	}
+	if p.MinSeeders > 0 {
+		add(seedersPath)
+	}
+	if _, ok := p.Sizes[binOf(s, p.Domain)]; ok {
+		add(sizePath)
+		add(runtimePath)
+	}
+	return out
 }
 
 // formatEval is one custom format's evaluation, kept in p.Formats order so the

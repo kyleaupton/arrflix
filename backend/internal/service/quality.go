@@ -823,23 +823,43 @@ func (s *QualityProfileService) seedTierBindings(ctx context.Context, r *repo.Re
 
 // --- Test --------------------------------------------------------------------
 
-// Test evaluates a single release title against a resolved profile and returns
-// the engine's verdict: the bin it landed in, whether it passed the gate, its
-// custom-format score, and the rules traces. The profile carries its own domain,
-// so the caller supplies only the title. A gated-out release still produces an
-// Evaluation (the lone candidate's), carrying its reject reason.
-func (s *QualityProfileService) Test(ctx context.Context, id uuid.UUID, title string) (qualityprofile.Evaluation, error) {
+// QualityTestResult is a simulated quality verdict: the engine's Evaluation of
+// the one release, and the inputs it wasn't given that the profile asked for.
+type QualityTestResult struct {
+	Evaluation qualityprofile.Evaluation
+	Missing    []model.MissingInput
+}
+
+// Test simulates the profile's verdict on one release: the bin it lands in,
+// whether it passes the gate, its custom-format score and the rules traces. The
+// Subject is the one a real grab of the release would be decided on, for the
+// title media names (in the profile's domain), so the verdict is the grab's.
+// An input that wasn't given is unknown, never zero, and is listed in Missing
+// when the profile needed it. A gated-out release still produces an
+// Evaluation, carrying its reject reason. Test only reads.
+func (s *QualityProfileService) Test(ctx context.Context, id uuid.UUID, rel SimulatedRelease, media *SimulatedMedia) (QualityTestResult, error) {
+	const op = "QualityProfileService.Test"
 	prof, err := s.Resolve(ctx, id)
 	if err != nil {
-		return qualityprofile.Evaluation{}, err
+		return QualityTestResult{}, err
 	}
-	q := parsing.Parse(title, prof.Domain)
-	subject := model.NewSubject(model.DownloadCandidate{Title: title}, q)
+	mediaType := model.MediaTypeMovie
+	if prof.Domain == parsing.DomainSeries {
+		mediaType = model.MediaTypeSeries
+	}
+	subject, err := simulatedSubject(ctx, s.repo, mediaType, rel, media, op)
+	if err != nil {
+		return QualityTestResult{}, err
+	}
 	sel := prof.Pick(s.reg, []model.Subject{subject})
+	eval := sel.All[0]
 	if sel.Picked != nil {
-		return *sel.Picked, nil
+		eval = *sel.Picked
 	}
-	return sel.All[0], nil
+	return QualityTestResult{
+		Evaluation: eval,
+		Missing:    missingInputs(s.reg, prof.Missing(s.reg, subject, model.PhaseSearch)),
+	}, nil
 }
 
 // Pick gates, scores, and ranks the given subjects against the profile, returning

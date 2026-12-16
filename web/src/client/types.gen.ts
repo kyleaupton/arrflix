@@ -1661,6 +1661,17 @@ export type MetadataItem = {
     year?: number;
 };
 
+export type MissingInput = {
+    /**
+     * Field display label, e.g. Seeders
+     */
+    label: string;
+    /**
+     * Field path, e.g. candidate.seeders
+     */
+    path: string;
+};
+
 export type MovieDetail = {
     /**
      * A URL to the JSON Schema for this object.
@@ -2061,20 +2072,6 @@ export type QualityBindTierBody = {
     tier: 'HD' | '4K';
 };
 
-export type QualityEvaluation = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    Bin: BinKey;
-    Disposition: string;
-    Passed: boolean;
-    RejectReason: RejectReason;
-    Score: number;
-    Subject: Subject;
-    Trace: Array<Trace> | null;
-};
-
 export type QualityFields = {
     Full: FieldString;
     IsRepack: FieldBool;
@@ -2170,15 +2167,70 @@ export type QualitySizeDefault = {
     preferred: number;
 };
 
-export type QualityTestBody = {
+export type QualityTestInputBody = {
     /**
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
     /**
-     * Release title to evaluate against the profile
+     * Age in seconds
+     */
+    age?: number;
+    ageHours?: number;
+    /**
+     * Indexer categories; omitted is unknown, [] is none
+     */
+    categories?: Array<string> | null;
+    filename?: string;
+    grabs?: number;
+    guid?: string;
+    /**
+     * Indexer name
+     */
+    indexer?: string;
+    indexerFlags?: Array<string> | null;
+    indexerId?: number;
+    link?: string;
+    /**
+     * The title the release is for: a library title, or its facts
+     */
+    media?: SimulationMediaBody;
+    /**
+     * Leechers
+     */
+    peers?: number;
+    /**
+     * torrent or usenet
+     */
+    protocol?: string;
+    publishDate?: string;
+    seeders?: number;
+    /**
+     * Size in bytes
+     */
+    size?: number;
+    /**
+     * Release title
      */
     title: string;
+};
+
+export type QualityTestResult = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    Bin: BinKey;
+    Disposition: string;
+    Passed: boolean;
+    RejectReason: RejectReason;
+    Score: number;
+    Subject: Subject;
+    Trace: Array<Trace> | null;
+    /**
+     * Inputs that weren't given and that a check or condition asked for; the verdict didn't take them into account. Empty when nothing was missing.
+     */
+    missing: Array<MissingInput> | null;
 };
 
 export type ReadyPayload = {
@@ -2307,15 +2359,19 @@ export type Role = {
     name: string;
 };
 
-export type RoutingEvaluateBody = {
+export type RoutingEvaluateInputBody = {
     /**
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
     /**
-     * The download candidate to evaluate
+     * The release to evaluate; omitted fields are unknown
      */
-    candidate: DownloadCandidate;
+    candidate: SimulationReleaseBody;
+    /**
+     * The title the release is for: a library title, or its facts
+     */
+    media?: SimulationMediaBody;
     /**
      * Media type to evaluate against (movie or series). Required — parsing is domain-dispatched.
      */
@@ -2392,6 +2448,22 @@ export type RoutingRuleWriteBody = {
      * Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset
      */
     saveTo?: string;
+};
+
+export type RoutingSimulation = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    downloaderSavePath?: string;
+    fellBack: Fallbacks;
+    final: ActionSet;
+    fired: Array<string> | null;
+    /**
+     * Inputs that weren't given and that an evaluated rule asked for; the verdict didn't take them into account. Empty when nothing was missing.
+     */
+    missing: Array<MissingInput> | null;
+    rules: Array<RuleEvaluation> | null;
 };
 
 export type RuleEvaluation = {
@@ -2667,6 +2739,74 @@ export type SignupResponse = {
      * Always true on success
      */
     success: boolean;
+};
+
+export type SimulationMediaBody = {
+    /**
+     * Episode number (series)
+     */
+    episode?: number;
+    /**
+     * Episode title (series)
+     */
+    episodeTitle?: string;
+    /**
+     * Library title; its facts come from the database
+     */
+    mediaItemId?: string;
+    /**
+     * Runtime in minutes (per episode for a series)
+     */
+    runtime?: number;
+    /**
+     * Season number (series)
+     */
+    season?: number;
+    /**
+     * Title, when not naming a library title
+     */
+    title?: string;
+    year?: number;
+};
+
+export type SimulationReleaseBody = {
+    /**
+     * Age in seconds
+     */
+    age?: number;
+    ageHours?: number;
+    /**
+     * Indexer categories; omitted is unknown, [] is none
+     */
+    categories?: Array<string> | null;
+    filename?: string;
+    grabs?: number;
+    guid?: string;
+    /**
+     * Indexer name
+     */
+    indexer?: string;
+    indexerFlags?: Array<string> | null;
+    indexerId?: number;
+    link?: string;
+    /**
+     * Leechers
+     */
+    peers?: number;
+    /**
+     * torrent or usenet
+     */
+    protocol?: string;
+    publishDate?: string;
+    seeders?: number;
+    /**
+     * Size in bytes
+     */
+    size?: number;
+    /**
+     * Release title
+     */
+    title: string;
 };
 
 export type Subject = {
@@ -4004,16 +4144,6 @@ export type QualityBindTierBodyWritable = {
     tier: 'HD' | '4K';
 };
 
-export type QualityEvaluationWritable = {
-    Bin: BinKey;
-    Disposition: string;
-    Passed: boolean;
-    RejectReason: RejectReason;
-    Score: number;
-    Subject: Subject;
-    Trace: Array<Trace> | null;
-};
-
 export type QualityProfileDetailWritable = {
     bins: Array<BinKey> | null;
     createdAt: string;
@@ -4068,11 +4198,62 @@ export type QualityProfileWriteBodyWritable = {
     sizeOverrides?: Array<QualityBinSize> | null;
 };
 
-export type QualityTestBodyWritable = {
+export type QualityTestInputBodyWritable = {
     /**
-     * Release title to evaluate against the profile
+     * Age in seconds
+     */
+    age?: number;
+    ageHours?: number;
+    /**
+     * Indexer categories; omitted is unknown, [] is none
+     */
+    categories?: Array<string> | null;
+    filename?: string;
+    grabs?: number;
+    guid?: string;
+    /**
+     * Indexer name
+     */
+    indexer?: string;
+    indexerFlags?: Array<string> | null;
+    indexerId?: number;
+    link?: string;
+    /**
+     * The title the release is for: a library title, or its facts
+     */
+    media?: SimulationMediaBody;
+    /**
+     * Leechers
+     */
+    peers?: number;
+    /**
+     * torrent or usenet
+     */
+    protocol?: string;
+    publishDate?: string;
+    seeders?: number;
+    /**
+     * Size in bytes
+     */
+    size?: number;
+    /**
+     * Release title
      */
     title: string;
+};
+
+export type QualityTestResultWritable = {
+    Bin: BinKey;
+    Disposition: string;
+    Passed: boolean;
+    RejectReason: RejectReason;
+    Score: number;
+    Subject: Subject;
+    Trace: Array<Trace> | null;
+    /**
+     * Inputs that weren't given and that a check or condition asked for; the verdict didn't take them into account. Empty when nothing was missing.
+     */
+    missing: Array<MissingInput> | null;
 };
 
 export type RefreshResponseWritable = {
@@ -4139,11 +4320,15 @@ export type RequestsDenyInputBodyWritable = {
     reason: string;
 };
 
-export type RoutingEvaluateBodyWritable = {
+export type RoutingEvaluateInputBodyWritable = {
     /**
-     * The download candidate to evaluate
+     * The release to evaluate; omitted fields are unknown
      */
-    candidate: DownloadCandidate;
+    candidate: SimulationReleaseBody;
+    /**
+     * The title the release is for: a library title, or its facts
+     */
+    media?: SimulationMediaBody;
     /**
      * Media type to evaluate against (movie or series). Required — parsing is domain-dispatched.
      */
@@ -4208,6 +4393,18 @@ export type RoutingRuleWriteBodyWritable = {
      * Folder as Arrflix sees it, where the downloader saves on match. Must be an absolute path to an existing directory; empty leaves the slot unset
      */
     saveTo?: string;
+};
+
+export type RoutingSimulationWritable = {
+    downloaderSavePath?: string;
+    fellBack: Fallbacks;
+    final: ActionSet;
+    fired: Array<string> | null;
+    /**
+     * Inputs that weren't given and that an evaluated rule asked for; the verdict didn't take them into account. Empty when nothing was missing.
+     */
+    missing: Array<MissingInput> | null;
+    rules: Array<RuleEvaluation> | null;
 };
 
 export type ScanResponseWritable = {
@@ -8691,7 +8888,7 @@ export type QualityUpdateProfileResponses = {
 export type QualityUpdateProfileResponse = QualityUpdateProfileResponses[keyof QualityUpdateProfileResponses];
 
 export type QualityTestProfileData = {
-    body: QualityTestBodyWritable;
+    body: QualityTestInputBodyWritable;
     path: {
         /**
          * Quality profile ID
@@ -8731,7 +8928,7 @@ export type QualityTestProfileResponses = {
     /**
      * OK
      */
-    200: QualityEvaluation;
+    200: QualityTestResult;
 };
 
 export type QualityTestProfileResponse = QualityTestProfileResponses[keyof QualityTestProfileResponses];
@@ -9113,7 +9310,7 @@ export type RolesListResponses = {
 export type RolesListResponse = RolesListResponses[keyof RolesListResponses];
 
 export type RoutingEvaluateData = {
-    body: RoutingEvaluateBodyWritable;
+    body: RoutingEvaluateInputBodyWritable;
     path?: never;
     query?: never;
     url: '/api/v1/routing/evaluate';
@@ -9124,6 +9321,10 @@ export type RoutingEvaluateErrors = {
      * Bad Request
      */
     400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
     /**
      * Conflict
      */
@@ -9144,7 +9345,7 @@ export type RoutingEvaluateResponses = {
     /**
      * OK
      */
-    200: Evaluation;
+    200: RoutingSimulation;
 };
 
 export type RoutingEvaluateResponse = RoutingEvaluateResponses[keyof RoutingEvaluateResponses];

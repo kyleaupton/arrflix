@@ -3850,6 +3850,19 @@ components:
         - externalId
         - title
       type: object
+    MissingInput:
+      additionalProperties: false
+      properties:
+        label:
+          description: Field display label, e.g. Seeders
+          type: string
+        path:
+          description: Field path, e.g. candidate.seeders
+          type: string
+      required:
+        - path
+        - label
+      type: object
     MovieDetail:
       additionalProperties: false
       properties:
@@ -4703,44 +4716,6 @@ components:
         - domain
         - profileId
       type: object
-    QualityEvaluation:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - https://example.com/schemas/QualityEvaluation.json
-          format: uri
-          readOnly: true
-          type: string
-        Bin:
-          $ref: "#/components/schemas/BinKey"
-        Disposition:
-          type: string
-        Passed:
-          type: boolean
-        RejectReason:
-          $ref: "#/components/schemas/RejectReason"
-        Score:
-          format: int64
-          type: integer
-        Subject:
-          $ref: "#/components/schemas/Subject"
-        Trace:
-          items:
-            $ref: "#/components/schemas/Trace"
-          type:
-            - array
-            - "null"
-      required:
-        - Subject
-        - Bin
-        - Passed
-        - RejectReason
-        - Score
-        - Disposition
-        - Trace
-      type: object
     QualityFields:
       additionalProperties: false
       properties:
@@ -4975,22 +4950,123 @@ components:
         - preferred
         - max
       type: object
-    QualityTestBody:
+    QualityTestInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - https://example.com/schemas/QualityTestBody.json
+            - https://example.com/schemas/QualityTestInputBody.json
           format: uri
           readOnly: true
           type: string
+        age:
+          description: Age in seconds
+          format: int64
+          type: integer
+        ageHours:
+          format: double
+          type: number
+        categories:
+          description: Indexer categories; omitted is unknown, [] is none
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        filename:
+          type: string
+        grabs:
+          format: int64
+          type: integer
+        guid:
+          type: string
+        indexer:
+          description: Indexer name
+          type: string
+        indexerFlags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        indexerId:
+          format: int64
+          type: integer
+        link:
+          type: string
+        media:
+          $ref: "#/components/schemas/SimulationMediaBody"
+          description: "The title the release is for: a library title, or its facts"
+        peers:
+          description: Leechers
+          format: int64
+          type: integer
+        protocol:
+          description: torrent or usenet
+          type: string
+        publishDate:
+          format: date-time
+          type: string
+        seeders:
+          format: int64
+          type: integer
+        size:
+          description: Size in bytes
+          format: int64
+          type: integer
         title:
-          description: Release title to evaluate against the profile
+          description: Release title
           minLength: 1
           type: string
       required:
         - title
+      type: object
+    QualityTestResult:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/QualityTestResult.json
+          format: uri
+          readOnly: true
+          type: string
+        Bin:
+          $ref: "#/components/schemas/BinKey"
+        Disposition:
+          type: string
+        Passed:
+          type: boolean
+        RejectReason:
+          $ref: "#/components/schemas/RejectReason"
+        Score:
+          format: int64
+          type: integer
+        Subject:
+          $ref: "#/components/schemas/Subject"
+        Trace:
+          items:
+            $ref: "#/components/schemas/Trace"
+          type:
+            - array
+            - "null"
+        missing:
+          description: Inputs that weren't given and that a check or condition asked for; the verdict didn't take them into account. Empty when nothing was missing.
+          items:
+            $ref: "#/components/schemas/MissingInput"
+          type:
+            - array
+            - "null"
+      required:
+        - missing
+        - Subject
+        - Bin
+        - Passed
+        - RejectReason
+        - Score
+        - Disposition
+        - Trace
       type: object
     ReadyPayload:
       additionalProperties: false
@@ -5259,19 +5335,22 @@ components:
         - builtIn
         - createdAt
       type: object
-    RoutingEvaluateBody:
+    RoutingEvaluateInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - https://example.com/schemas/RoutingEvaluateBody.json
+            - https://example.com/schemas/RoutingEvaluateInputBody.json
           format: uri
           readOnly: true
           type: string
         candidate:
-          $ref: "#/components/schemas/DownloadCandidate"
-          description: The download candidate to evaluate
+          $ref: "#/components/schemas/SimulationReleaseBody"
+          description: The release to evaluate; omitted fields are unknown
+        media:
+          $ref: "#/components/schemas/SimulationMediaBody"
+          description: "The title the release is for: a library title, or its facts"
         mediaType:
           description: Media type to evaluate against (movie or series). Required — parsing is domain-dispatched.
           enum:
@@ -5391,6 +5470,48 @@ components:
         - enabled
         - conditions
         - continue
+      type: object
+    RoutingSimulation:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/RoutingSimulation.json
+          format: uri
+          readOnly: true
+          type: string
+        downloaderSavePath:
+          type: string
+        fellBack:
+          $ref: "#/components/schemas/Fallbacks"
+        final:
+          $ref: "#/components/schemas/ActionSet"
+        fired:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        missing:
+          description: Inputs that weren't given and that an evaluated rule asked for; the verdict didn't take them into account. Empty when nothing was missing.
+          items:
+            $ref: "#/components/schemas/MissingInput"
+          type:
+            - array
+            - "null"
+        rules:
+          items:
+            $ref: "#/components/schemas/RuleEvaluation"
+          type:
+            - array
+            - "null"
+      required:
+        - missing
+        - rules
+        - fired
+        - final
+        - fellBack
       type: object
     RuleEvaluation:
       additionalProperties: false
@@ -5917,6 +6038,100 @@ components:
           type: boolean
       required:
         - success
+      type: object
+    SimulationMediaBody:
+      additionalProperties: false
+      properties:
+        episode:
+          description: Episode number (series)
+          format: int64
+          minimum: 0
+          type: integer
+        episodeTitle:
+          description: Episode title (series)
+          type: string
+        mediaItemId:
+          description: Library title; its facts come from the database
+          format: uuid
+          type: string
+        runtime:
+          description: Runtime in minutes (per episode for a series)
+          format: int64
+          minimum: 0
+          type: integer
+        season:
+          description: Season number (series)
+          format: int64
+          minimum: 0
+          type: integer
+        title:
+          description: Title, when not naming a library title
+          type: string
+        year:
+          format: int64
+          type: integer
+      type: object
+    SimulationReleaseBody:
+      additionalProperties: false
+      properties:
+        age:
+          description: Age in seconds
+          format: int64
+          type: integer
+        ageHours:
+          format: double
+          type: number
+        categories:
+          description: Indexer categories; omitted is unknown, [] is none
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        filename:
+          type: string
+        grabs:
+          format: int64
+          type: integer
+        guid:
+          type: string
+        indexer:
+          description: Indexer name
+          type: string
+        indexerFlags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        indexerId:
+          format: int64
+          type: integer
+        link:
+          type: string
+        peers:
+          description: Leechers
+          format: int64
+          type: integer
+        protocol:
+          description: torrent or usenet
+          type: string
+        publishDate:
+          format: date-time
+          type: string
+        seeders:
+          format: int64
+          type: integer
+        size:
+          description: Size in bytes
+          format: int64
+          type: integer
+        title:
+          description: Release title
+          minLength: 1
+          type: string
+      required:
+        - title
       type: object
     Subject:
       additionalProperties: false
@@ -11344,7 +11559,7 @@ paths:
         - quality
   /api/v1/quality-profiles/{id}/test:
     post:
-      description: "Parses the title in the profile's domain and returns the engine's verdict: bin, pass/reject, score, and rules traces."
+      description: "Simulates the profile's verdict on a release, for the title it is for, as a real grab would decide it: bin, pass/reject, score, and rules traces. Omitted inputs are unknown and listed in missing when the profile needed them. Changes nothing."
       operationId: quality-test-profile
       parameters:
         - description: Quality profile ID
@@ -11359,14 +11574,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/QualityTestBody"
+              $ref: "#/components/schemas/QualityTestInputBody"
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/QualityEvaluation"
+                $ref: "#/components/schemas/QualityTestResult"
           description: OK
         "400":
           content:
@@ -11398,7 +11613,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Internal Server Error
-      summary: Test a quality profile against a release title
+      summary: Test a quality profile against a release
       tags:
         - quality
   /api/v1/quality-size-defaults:
@@ -11836,20 +12051,20 @@ paths:
         - roles
   /api/v1/routing/evaluate:
     post:
-      description: Evaluates at the grab moment and returns the per-rule tri-state dispatch record.
+      description: "Simulates dispatch for a release and the title it is for, as a real grab would decide it, at the grab moment: the per-rule tri-state dispatch record and the resolved action set. Omitted inputs are unknown and listed in missing when an evaluated rule asked for them. Changes nothing."
       operationId: routing-evaluate
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RoutingEvaluateBody"
+              $ref: "#/components/schemas/RoutingEvaluateInputBody"
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Evaluation"
+                $ref: "#/components/schemas/RoutingSimulation"
           description: OK
         "400":
           content:
@@ -11857,6 +12072,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
         "409":
           content:
             application/json:
@@ -11875,7 +12096,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
           description: Internal Server Error
-      summary: Dry-run routing rules against a download candidate
+      summary: Dry-run routing rules against a release
       tags:
         - routing
   /api/v1/routing/fields:

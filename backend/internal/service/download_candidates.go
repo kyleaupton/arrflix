@@ -12,7 +12,6 @@ import (
 	"github.com/kyleaupton/arrflix/internal/indexer"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
-	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/routing"
 )
@@ -616,61 +615,60 @@ func (s *DownloadCandidatesService) cleanExpiredCache() {
 	}
 }
 
-// buildMovieSubject creates a Subject for a movie candidate
+// buildMovieSubject creates a Subject for a movie candidate, with the movie's
+// facts from TMDB. A failed TMDB lookup leaves the facts empty.
 func (s *DownloadCandidatesService) buildMovieSubject(ctx context.Context, candidate model.DownloadCandidate, movieID int64) model.Subject {
-	q := parsing.Parse(candidate.Title, parsing.DomainMovie)
-	evalCtx := model.NewSubject(candidate, q)
-
-	// Try to get movie details from TMDB to populate media fields
+	media := subjectMedia{Type: model.MediaTypeMovie}
 	movie, err := s.media.GetMovie(ctx, movieID)
 	if err == nil {
-		year := 0
-		if len(movie.ReleaseDate) >= 4 {
-			if y, err := strconv.Atoi(movie.ReleaseDate[:4]); err == nil {
-				year = y
-			}
-		}
-		evalCtx = evalCtx.WithMedia(model.MediaTypeMovie, movie.Title, year, movieID, &movie.Runtime)
+		media.Title = movie.Title
+		media.Year = yearOf(movie.ReleaseDate)
+		media.TmdbID = movieID
+		media.Runtime = &movie.Runtime
 	}
-
-	return evalCtx
+	return buildSubject(candidate, media)
 }
 
-// buildSeriesSubject creates a Subject for a series candidate
+// buildSeriesSubject creates a Subject for a series candidate, with the
+// series' and episode's facts from TMDB. A failed TMDB lookup leaves those
+// facts empty.
 func (s *DownloadCandidatesService) buildSeriesSubject(ctx context.Context, candidate model.DownloadCandidate, seriesID int64, seasonNumber *int, episodeNumber *int) model.Subject {
-	q := parsing.Parse(candidate.Title, parsing.DomainSeries)
-	evalCtx := model.NewSubject(candidate, q)
+	media := subjectMedia{Type: model.MediaTypeSeries, Season: seasonNumber, Episode: episodeNumber}
 
 	// Episode details give both the title and the per-episode runtime size bands
-	// scale against. Fetched once, before WithMedia so runtime rides along.
-	var episodeTitle *string
-	var runtime *int
+	// scale against.
 	if seasonNumber != nil && episodeNumber != nil {
 		tmdbEpisode, err := s.media.tmdb.GetEpisodeDetails(ctx, seriesID, int64(*seasonNumber), int64(*episodeNumber))
 		if err == nil {
 			if tmdbEpisode.Name != "" {
-				episodeTitle = &tmdbEpisode.Name
+				media.EpisodeTitle = &tmdbEpisode.Name
 			}
 			if tmdbEpisode.Runtime > 0 {
 				r := tmdbEpisode.Runtime
-				runtime = &r
+				media.Runtime = &r
 			}
 		}
 	}
 
-	// Try to get series details from TMDB to populate media fields
 	series, err := s.media.GetSeries(ctx, seriesID)
 	if err == nil {
-		year := 0
-		if len(series.FirstAirDate) >= 4 {
-			if y, err := strconv.Atoi(series.FirstAirDate[:4]); err == nil {
-				year = y
-			}
-		}
-		evalCtx = evalCtx.WithMedia(model.MediaTypeSeries, series.Title, year, seriesID, runtime)
+		media.Title = series.Title
+		media.Year = yearOf(series.FirstAirDate)
+		media.TmdbID = seriesID
+	} else {
+		media.Runtime = nil
 	}
+	return buildSubject(candidate, media)
+}
 
-	evalCtx = evalCtx.WithSeriesInfo(seasonNumber, episodeNumber, episodeTitle)
-
-	return evalCtx
+// yearOf reads the year from a TMDB "YYYY-MM-DD" date, or 0 when there is none.
+func yearOf(date string) int {
+	if len(date) < 4 {
+		return 0
+	}
+	y, err := strconv.Atoi(date[:4])
+	if err != nil {
+		return 0
+	}
+	return y
 }

@@ -464,6 +464,47 @@ func (s *RoutingService) Dispatch(ctx context.Context, subject model.Subject) (r
 	return final, eval, nil
 }
 
+// RoutingSimulation is a simulated routing verdict: the dispatch record a real
+// grab of the release would get, and the inputs it wasn't given that an
+// evaluated rule asked for.
+type RoutingSimulation struct {
+	Evaluation routing.Evaluation
+	Missing    []model.MissingInput
+}
+
+// Simulate dry-runs the rules against a release for the title media names. The
+// Subject is the one a real grab would be decided on, built the way
+// acquisition builds it, so the rules that fire and the defaults that fill the
+// rest are the grab's. An input that wasn't given is unknown, never zero, and
+// is listed in Missing when an evaluated rule's condition asked for it.
+// Simulate only reads.
+func (s *RoutingService) Simulate(ctx context.Context, mediaType model.MediaType, rel SimulatedRelease, media *SimulatedMedia) (RoutingSimulation, error) {
+	const op = "RoutingService.Simulate"
+	if mediaType != model.MediaTypeMovie && mediaType != model.MediaTypeSeries {
+		return RoutingSimulation{}, apperrors.Validation("media type is required to evaluate routing rules — pick movie or series",
+			apperrors.Field("body.mediaType", "must be 'movie' or 'series'"),
+		).Op(op)
+	}
+	subject, err := simulatedSubject(ctx, s.repo, mediaType, rel, media, op)
+	if err != nil {
+		return RoutingSimulation{}, err
+	}
+	_, eval, err := s.Dispatch(ctx, subject)
+	if err != nil {
+		return RoutingSimulation{}, err
+	}
+	var traces []rules.Trace
+	for _, r := range eval.Rules {
+		if r.Trace != nil {
+			traces = append(traces, *r.Trace)
+		}
+	}
+	return RoutingSimulation{
+		Evaluation: eval,
+		Missing:    missingInputs(s.reg, rules.UnknownFields(subject, traces...)),
+	}, nil
+}
+
 // SavePath resolves a dispatched action set's save location for the grab: the
 // folder in the chosen downloader's frame, or nil when none is set. A folder
 // that no longer exists fails the grab with an error naming it; the error is
