@@ -307,14 +307,15 @@ func (s *NameTemplatesService) SeedDefaults(ctx context.Context) error {
 
 // --- Undo --------------------------------------------------------------------
 
-// clearDefaultForUndo takes the default flag off cur through r, so another
-// template of its type can be made the default; a type may have only one at a
-// time. It records nothing: restoreTemplate or deleteForUndo records the
-// template's whole change.
-func (s *NameTemplatesService) clearDefaultForUndo(ctx context.Context, r *repo.Repository, cur model.NameTemplate) error {
+// parkForUndo gives up cur's name and default flag through r. Names are unique
+// and a type has one default, so templates that traded either within the batch
+// couldn't otherwise be restored one at a time. It records nothing:
+// restoreTemplate or deleteForUndo follows, and records the template's whole
+// change.
+func (s *NameTemplatesService) parkForUndo(ctx context.Context, r *repo.Repository, cur model.NameTemplate) error {
 	_, err := r.UpdateNameTemplate(ctx, repo.UpdateNameTemplateParams{
 		ID:                   cur.ID,
-		Name:                 cur.Name,
+		Name:                 "undo " + cur.ID.String(),
 		Type:                 cur.Type,
 		Template:             cur.Template,
 		SeriesShowTemplate:   cur.SeriesShowTemplate,

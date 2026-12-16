@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -65,6 +66,9 @@ var undoNouns = map[configmanifest.Kind]string{
 func (s *UndoService) UndoBatch(ctx context.Context, batchID uuid.UUID) (model.UndoResult, error) {
 	var out model.UndoResult
 	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		if err := r.LockBatch(ctx, batchID); err != nil {
+			return err
+		}
 		r.MarkUndoOf(batchID)
 		events, err := r.ListActivityEventsByBatch(ctx, batchID)
 		if err != nil {
@@ -109,6 +113,7 @@ type batchChange struct {
 	id            string
 	name          string
 	before, after configmanifest.Snapshot
+	at            time.Time
 }
 
 // netChange is one entity's change across the whole batch: the first event's
@@ -120,10 +125,18 @@ type netChange struct {
 	id            string
 	name          string
 	before, after configmanifest.Snapshot
+	// at is when the batch last changed the entity.
+	at time.Time
+	// gap is set when something else changed the entity between two of the
+	// batch's writes to it.
+	gap *timeSpan
 }
 
+type timeSpan struct{ from, until time.Time }
+
 // netChanges folds changes into one netChange per entity, in the order each
-// entity first appears. An entity created and deleted within the batch, or
+// entity first appears. A change that doesn't start where the batch's previous
+// one ended leaves a gap: a batch's writes can be separate transactions. An entity created and deleted within the batch, or
 // left as it began, needs nothing and is left out.
 func netChanges(changes []batchChange) []netChange {
 	type key struct {
@@ -137,11 +150,15 @@ func netChanges(changes []batchChange) []netChange {
 		i, seen := index[k]
 		if !seen {
 			index[k] = len(out)
-			out = append(out, netChange(c))
+			out = append(out, netChange{kind: c.kind, id: c.id, name: c.name, before: c.before, after: c.after, at: c.at})
 			continue
+		}
+		if !sameJSON(out[i].after, c.before) {
+			out[i].gap = &timeSpan{from: out[i].at, until: c.at}
 		}
 		out[i].after = c.after
 		out[i].name = c.name
+		out[i].at = c.at
 	}
 	kept := out[:0]
 	for _, n := range out {
@@ -250,7 +267,11 @@ func planUndo(batchID uuid.UUID, events []model.ActivityEvent) (undoPlan, error)
 		if err := json.Unmarshal(ev.Data, &data); err != nil {
 			return undoPlan{}, apperrors.Internalf("decode %s event %s: %v", ev.Kind, ev.ID, err).Op(undoOp).NotRetryable()
 		}
-		c := batchChange{kind: kind, id: primary.ID, name: snapshotName(data.Before, data.After), before: data.Before, after: data.After}
+		if kind == configmanifest.KindTierBindings {
+			changes = append(changes, tierChanges(data, ev.OccurredAt)...)
+			continue
+		}
+		c := batchChange{at: ev.OccurredAt, kind: kind, id: primary.ID, name: snapshotName(data.Before, data.After), before: data.Before, after: data.After}
 		changes = append(changes, c)
 
 		if kind == configmanifest.KindRoutingRule && (c.before == nil) != (c.after == nil) {
@@ -271,6 +292,32 @@ func planUndo(batchID uuid.UUID, events []model.ActivityEvent) (undoPlan, error)
 	}
 	plan.changes = netChanges(changes)
 	return plan, nil
+}
+
+// tierChanges splits a change to the tier grid into one change per cell that
+// differs, identified by its key. The grid's snapshot holds every cell, and a
+// batch must answer only for its own.
+func tierChanges(data activity.ConfigChangeData, at time.Time) []batchChange {
+	keys := map[string]bool{}
+	for _, snap := range []configmanifest.Snapshot{data.Before, data.After} {
+		for k := range snap {
+			keys[k] = true
+		}
+	}
+	cell := func(snap configmanifest.Snapshot, key string) configmanifest.Snapshot {
+		if snap[key] == nil {
+			return nil
+		}
+		return configmanifest.Snapshot{key: snap[key]}
+	}
+	var out []batchChange
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if sameJSON(data.Before[k], data.After[k]) {
+			continue
+		}
+		out = append(out, batchChange{kind: configmanifest.KindTierBindings, id: k, name: k, before: cell(data.Before, k), after: cell(data.After, k), at: at})
+	}
+	return out
 }
 
 func refIDs(refs []activity.RuleRef) []uuid.UUID {
@@ -350,13 +397,16 @@ type tierCell struct {
 	key           string
 	before, after any // profile id as a string, or nil for unbound
 	cur           any
+	gap           *timeSpan
 }
 
-// mismatch is an entity that is no longer as the batch left it.
+// mismatch is an entity something other than the batch changed, after the
+// batch or, when gap is set, in the middle of it.
 type mismatch struct {
 	subjectType model.ActivitySubjectType
 	subjectID   string
 	label       string
+	gap         *timeSpan
 }
 
 type undoRun struct {
@@ -469,34 +519,21 @@ func (e *undoEntity) decodeTarget() error {
 	return nil
 }
 
-// decodeTier collects the cells of the tier grid the batch changed.
+// decodeTier adds a cell of the tier grid the batch changed.
 func (u *undoRun) decodeTier(n netChange) error {
-	keys := map[string]bool{}
-	for k := range n.before {
-		keys[k] = true
-	}
-	for k := range n.after {
-		keys[k] = true
-	}
-	for k := range keys {
-		before, after := n.before[k], n.after[k]
-		if sameJSON(before, after) {
+	cell := tierCell{key: n.id, before: n.before[n.id], after: n.after[n.id], gap: n.gap}
+	for _, v := range []any{cell.before, cell.after} {
+		if v == nil {
 			continue
 		}
-		cell := tierCell{key: k, before: before, after: after}
-		for _, v := range []any{before, after} {
-			if v == nil {
-				continue
-			}
-			b, err := configmanifest.RestoreTierCell(k, v)
-			if err != nil {
-				return apperrors.Conflictf("the tier grid was recorded by another version of Arrflix, so undoing it could lose a setting: %v",
-					err).Op(undoOp)
-			}
-			cell.cell = model.TierBinding{Tier: b.Tier, Domain: b.Domain}
+		b, err := configmanifest.RestoreTierCell(n.id, v)
+		if err != nil {
+			return apperrors.Conflictf("the tier grid was recorded by another version of Arrflix, so undoing it could lose a setting: %v",
+				err).Op(undoOp)
 		}
-		u.tierCells = append(u.tierCells, cell)
+		cell.cell = model.TierBinding{Tier: b.Tier, Domain: b.Domain}
 	}
+	u.tierCells = append(u.tierCells, cell)
 	sort.Slice(u.tierCells, func(i, j int) bool { return u.tierCells[i].key < u.tierCells[j].key })
 	return nil
 }
@@ -579,20 +616,20 @@ func exists(err error) (bool, error) {
 }
 
 // compare refuses the undo when any entity is no longer as the batch left it,
-// or when the batch changed nothing.
+// when something else changed one in the middle of the batch, or when the batch changed nothing.
 func (u *undoRun) compare(ctx context.Context) error {
 	var ms []mismatch
 	for _, list := range [][]*undoEntity{u.formats, u.profiles, u.templates, u.rules} {
 		for _, e := range list {
 			matches := (e.after == nil && e.cur == nil) || (e.after != nil && e.cur != nil && sameJSON(e.cur, e.after))
-			if !matches {
-				ms = append(ms, mismatch{subjectType: model.ActivitySubjectType(e.kind), subjectID: e.id, label: e.label()})
+			if !matches || e.gap != nil {
+				ms = append(ms, mismatch{subjectType: model.ActivitySubjectType(e.kind), subjectID: e.id, label: e.label(), gap: e.gap})
 			}
 		}
 	}
 	for _, c := range u.tierCells {
-		if !sameJSON(c.cur, c.after) {
-			ms = append(ms, mismatch{subjectType: activity.SubjectTierBindings, subjectID: "all", label: "tier " + c.key})
+		if !sameJSON(c.cur, c.after) || c.gap != nil {
+			ms = append(ms, mismatch{subjectType: activity.SubjectTierBindings, subjectID: "all", label: "tier " + c.key, gap: c.gap})
 		}
 	}
 	u.target = u.order
@@ -613,8 +650,8 @@ func (u *undoRun) compare(ctx context.Context) error {
 	return nil
 }
 
-// refuseOverwrite is the Conflict for entities that changed since the batch:
-// each named with its latest change after the batch, up to three. If the
+// refuseOverwrite is the Conflict for entities something else changed: each
+// named with the latest such change, up to three. If the
 // batch was already undone, it says so instead.
 func (u *undoRun) refuseOverwrite(ctx context.Context, ms []mismatch) error {
 	if undo, found, err := u.r.GetLatestUndoOfBatch(ctx, u.batchID); err != nil {
@@ -629,23 +666,31 @@ func (u *undoRun) refuseOverwrite(ctx context.Context, ms []mismatch) error {
 		if err != nil {
 			return err
 		}
+		when := "has changed since"
+		if m.gap != nil {
+			when = "was also changed in the middle of the batch"
+		}
 		if !found {
-			parts = append(parts, m.label+" has changed since")
+			parts = append(parts, m.label+" "+when)
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s has changed since: %s by %s at %s",
-			m.label, ev.Summary, eventActor(ev), ev.OccurredAt.UTC().Format(time.RFC3339)))
+		parts = append(parts, fmt.Sprintf("%s %s: %s by %s at %s",
+			m.label, when, ev.Summary, eventActor(ev), ev.OccurredAt.UTC().Format(time.RFC3339)))
 	}
 	if extra := len(ms) - 3; extra > 0 {
 		parts = append(parts, fmt.Sprintf("and %d more", extra))
 	}
-	return apperrors.Conflictf("can't undo batch %s without overwriting later changes: %s",
+	return apperrors.Conflictf("can't undo batch %s without overwriting other changes: %s",
 		u.batchID, strings.Join(parts, "; ")).Op(undoOp)
 }
 
-// latestChange is the newest event after the batch about m's entity.
+// latestChange is the newest event about m's entity from outside the batch,
+// recorded after it or in m's gap.
 func (u *undoRun) latestChange(ctx context.Context, m mismatch) (model.ActivityEvent, bool, error) {
 	params := repo.ListActivityEventsParams{OccurredFrom: &u.plan.end, Limit: 50}
+	if m.gap != nil {
+		params.OccurredFrom, params.OccurredBefore = &m.gap.from, &m.gap.until
+	}
 	orderKinds := m.subjectType == activity.SubjectRoutingRule && m.subjectID == "all"
 	if orderKinds {
 		prefix := "routing_rule"
@@ -735,8 +780,8 @@ func (u *undoRun) write(ctx context.Context) error {
 		}
 	}
 	for _, e := range u.templates {
-		if e.curTemplate != nil && e.curTemplate.Default && (e.template == nil || !e.template.Default) {
-			if err := s.templates.clearDefaultForUndo(ctx, r, *e.curTemplate); err != nil {
+		if e.curTemplate != nil {
+			if err := s.templates.parkForUndo(ctx, r, *e.curTemplate); err != nil {
 				return err
 			}
 		}

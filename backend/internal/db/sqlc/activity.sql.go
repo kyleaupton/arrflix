@@ -382,3 +382,13 @@ func (q *Queries) ListActivityEventsBySubject(ctx context.Context, arg ListActiv
 	}
 	return items, nil
 }
+
+const lockBatch = `-- name: LockBatch :exec
+SELECT pg_advisory_xact_lock(hashtextextended('activity_batch:' || ($1::uuid)::text, 0))
+`
+
+// A batch isn't a row, so its lock is an advisory one.
+func (q *Queries) LockBatch(ctx context.Context, batchID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockBatch, batchID)
+	return err
+}
