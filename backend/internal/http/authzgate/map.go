@@ -133,6 +133,8 @@ var operationPerms = map[string]requirement{
 	"import-tasks-get":                perm(authz.JobsRead),
 	"import-tasks-timeline":           perm(authz.JobsRead),
 	"import-tasks-history":            perm(authz.JobsRead),
+	"search-history-get":              perm(authz.JobsRead),
+	"search-runs-get":                 perm(authz.JobsRead),
 
 	// ----- jobs.manage (incl. acquisition-operator surface, see header) -----
 	"download-jobs-reimport":              perm(authz.JobsManage),

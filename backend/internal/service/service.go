@@ -48,7 +48,9 @@ type Services struct {
 	Scheduler          *SchedulerService
 	Routing            *RoutingService
 	Undo               *UndoService
+	Retention          *RetentionService
 	Scanner            *ScannerService
+	SearchHistory      *SearchHistoryService
 	Sessions           *SessionService
 	TitleStatus        *TitleStatusService
 	Tracking           *TrackingService
@@ -138,6 +140,8 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	return &Services{
 		Activity:           activity,
 		Acquisition:        NewAcquisitionService(r, l, indexerSource, routingSvc, quality, proposals),
+		SearchHistory:      NewSearchHistoryService(r, activity),
+		Retention:          NewRetentionService(r),
 		Auth:               NewAuthService(r, l, cfg, settings, invites),
 		Authz:              authz,
 		Downloaders:        NewDownloadersService(r, activity),

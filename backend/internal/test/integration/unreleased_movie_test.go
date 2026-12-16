@@ -198,7 +198,7 @@ func TestReqUnrel004_NoSearchBeforeObtainable(t *testing.T) {
 		var searches atomic.Int32
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		go newAcquisitionWorker(app.Repo, countingSource(&searches)).Run(ctx)
+		go newAcquisitionWorker(app.Repo, countingSource(&searches)).Run(asWorker(ctx))
 		time.Sleep(300 * time.Millisecond)
 		cancel()
 
@@ -246,7 +246,7 @@ func TestReqUnrel004_NoSearchBeforeObtainable(t *testing.T) {
 		var searches atomic.Int32
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		go newAcquisitionWorker(app.Repo, countingSource(&searches)).Run(ctx)
+		go newAcquisitionWorker(app.Repo, countingSource(&searches)).Run(asWorker(ctx))
 		deadline := time.Now().Add(10 * time.Second)
 		for searches.Load() == 0 {
 			if time.Now().After(deadline) {
@@ -277,7 +277,7 @@ func TestReqUnrel004_NoSearchBeforeObtainable(t *testing.T) {
 		var searches atomic.Int32
 		workerCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		go newAcquisitionWorker(r, countingSource(&searches)).Run(workerCtx)
+		go newAcquisitionWorker(r, countingSource(&searches)).Run(asWorker(workerCtx))
 
 		deadline := time.Now().Add(10 * time.Second)
 		var got model.Want

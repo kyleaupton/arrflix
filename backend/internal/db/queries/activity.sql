@@ -83,3 +83,10 @@ SELECT * FROM activity_event
 WHERE undoes_batch_id = sqlc.arg(batch_id)::uuid
 ORDER BY occurred_at DESC, id DESC
 LIMIT 1;
+
+-- name: PruneActivityEvents :execrows
+-- Delete events of the given kinds that occurred before before. Their subject
+-- rows cascade.
+DELETE FROM activity_event
+WHERE kind = ANY(sqlc.arg(kinds)::text[])
+  AND occurred_at < sqlc.arg(before)::timestamptz;

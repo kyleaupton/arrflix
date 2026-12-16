@@ -3230,6 +3230,39 @@ components:
         - legacyUrls
         - fields
       type: object
+    IndexerSearchOutcome:
+      additionalProperties: false
+      properties:
+        durationMs:
+          format: int64
+          type: integer
+        error:
+          type:
+            - string
+            - "null"
+        indexerId:
+          format: int64
+          type: integer
+        indexerName:
+          type: string
+        resultCount:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - answered
+            - empty
+            - failed
+            - unavailable
+          type: string
+      required:
+        - indexerId
+        - indexerName
+        - status
+        - resultCount
+        - durationMs
+        - error
+      type: object
     IndexerTestResult:
       additionalProperties: false
       properties:
@@ -5646,6 +5679,92 @@ components:
         - scanId
         - libraryId
       type: object
+    SearchHistory:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SearchHistory.json
+          format: uri
+          readOnly: true
+          type: string
+        changes:
+          items:
+            $ref: "#/components/schemas/SearchRun"
+          type:
+            - array
+            - "null"
+        latest:
+          $ref: "#/components/schemas/SearchRunDetail"
+        nextCursor:
+          type: string
+        summary:
+          $ref: "#/components/schemas/SearchHistorySummary"
+      required:
+        - summary
+        - latest
+        - changes
+        - nextCursor
+      type: object
+    SearchHistorySummary:
+      additionalProperties: false
+      properties:
+        firstSearchedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        lastSearchedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        outcome:
+          type:
+            - string
+            - "null"
+        searchCount:
+          format: int64
+          type: integer
+        unchangedSince:
+          format: date-time
+          type:
+            - string
+            - "null"
+      required:
+        - searchCount
+        - firstSearchedAt
+        - lastSearchedAt
+        - outcome
+        - unchangedSince
+      type: object
+    SearchReleaseParsed:
+      additionalProperties: false
+      properties:
+        bin:
+          type: string
+        codec:
+          type: string
+        episodes:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        fullSeason:
+          type: boolean
+        releaseGroup:
+          type: string
+        resolution:
+          type: string
+        season:
+          format: int64
+          type: integer
+        source:
+          type: string
+      type: object
     SearchResponse:
       additionalProperties: false
       properties:
@@ -5696,6 +5815,218 @@ components:
         - mediaType
         - title
         - isInLibrary
+      type: object
+    SearchRun:
+      additionalProperties: false
+      properties:
+        excludedCount:
+          format: int64
+          type: integer
+        finishedAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        mediaItemId:
+          type: string
+        outcome:
+          enum:
+            - grabbed
+            - proposed
+            - grab_failed
+            - nothing_acceptable
+            - nothing_found
+            - indexers_unavailable
+          type: string
+        outcomeDetail:
+          type:
+            - string
+            - "null"
+        qualityProfileId:
+          type: string
+        query:
+          $ref: "#/components/schemas/SearchRunQuery"
+        rejectedCount:
+          format: int64
+          type: integer
+        releasesPrunedAt:
+          format: date-time
+          type:
+            - string
+            - "null"
+        resultCount:
+          format: int64
+          type: integer
+        runnerUpCount:
+          format: int64
+          type: integer
+        sameAsRunId:
+          type: string
+        startedAt:
+          format: date-time
+          type: string
+        wantId:
+          type: string
+      required:
+        - id
+        - wantId
+        - mediaItemId
+        - qualityProfileId
+        - startedAt
+        - finishedAt
+        - query
+        - outcome
+        - outcomeDetail
+        - resultCount
+        - runnerUpCount
+        - rejectedCount
+        - excludedCount
+        - sameAsRunId
+        - releasesPrunedAt
+      type: object
+    SearchRunDetail:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SearchRunDetail.json
+          format: uri
+          readOnly: true
+          type: string
+        indexers:
+          items:
+            $ref: "#/components/schemas/IndexerSearchOutcome"
+          type:
+            - array
+            - "null"
+        releases:
+          $ref: "#/components/schemas/SearchRunReleases"
+        releasesExpired:
+          type: boolean
+        releasesFromRunId:
+          type: string
+        run:
+          $ref: "#/components/schemas/SearchRun"
+      required:
+        - run
+        - indexers
+        - releasesFromRunId
+        - releasesExpired
+        - releases
+      type: object
+    SearchRunQuery:
+      additionalProperties: false
+      properties:
+        seasonScoped:
+          type: boolean
+        text:
+          type: string
+        type:
+          enum:
+            - movie
+            - series
+          type: string
+      required:
+        - text
+        - type
+        - seasonScoped
+      type: object
+    SearchRunRelease:
+      additionalProperties: false
+      properties:
+        detail:
+          type:
+            - string
+            - "null"
+        gate:
+          type:
+            - string
+            - "null"
+        grouping:
+          enum:
+            - single
+            - pack
+          type: string
+        guid:
+          type: string
+        indexerId:
+          format: int64
+          type: integer
+        indexerName:
+          type: string
+        parsed:
+          $ref: "#/components/schemas/SearchReleaseParsed"
+        protocol:
+          type: string
+        score:
+          format: int64
+          type:
+            - integer
+            - "null"
+        size:
+          format: int64
+          type: integer
+        stage:
+          type:
+            - string
+            - "null"
+        title:
+          type: string
+        verdict:
+          enum:
+            - picked
+            - runner_up
+            - rejected
+            - excluded
+          type: string
+      required:
+        - indexerId
+        - indexerName
+        - guid
+        - title
+        - size
+        - protocol
+        - grouping
+        - parsed
+        - verdict
+        - stage
+        - gate
+        - detail
+        - score
+      type: object
+    SearchRunReleases:
+      additionalProperties: false
+      properties:
+        excluded:
+          items:
+            $ref: "#/components/schemas/SearchRunRelease"
+          type:
+            - array
+            - "null"
+        picked:
+          items:
+            $ref: "#/components/schemas/SearchRunRelease"
+          type:
+            - array
+            - "null"
+        rejected:
+          items:
+            $ref: "#/components/schemas/SearchRunRelease"
+          type:
+            - array
+            - "null"
+        runnerUp:
+          items:
+            $ref: "#/components/schemas/SearchRunRelease"
+          type:
+            - array
+            - "null"
+      required:
+        - picked
+        - runnerUp
+        - rejected
+        - excluded
       type: object
     SeasonDetail:
       additionalProperties: false
@@ -12528,6 +12859,47 @@ paths:
       summary: Search TMDB
       tags:
         - media
+  /api/v1/search-runs/{id}:
+    get:
+      description: "One automatic search in full: its query and outcome, how each indexer answered, and every release it considered with its verdict, the check that decided it, and the reason."
+      operationId: search-runs-get
+      parameters:
+        - description: Search run ID
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Search run ID
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchRunDetail"
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Get one search run
+      tags:
+        - search-history
   /api/v1/series/{id}:
     get:
       description: Returns the full series detail (TMDB + local files).
@@ -14179,6 +14551,66 @@ paths:
       summary: Cancel a want
       tags:
         - tracking
+  /api/v1/wants/{id}/search-history:
+    get:
+      description: "What the want's automatic searches found: how many searches ran and when, the latest search with how each indexer answered and every release it considered grouped by verdict, and the searches whose result changed, newest first. A search that found exactly what the previous one found reads its releases from that search. Releases retention has deleted are reported as expired."
+      operationId: search-history-get
+      parameters:
+        - description: Want ID
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Want ID
+            format: uuid
+            type: string
+        - description: nextCursor from the previous page of changes
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: nextCursor from the previous page of changes
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchHistory"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Get a want's search history
+      tags:
+        - search-history
   /health:
     get:
       description: Liveness probe; returns 200 with body "ok". Bypasses auth and setup-mode.

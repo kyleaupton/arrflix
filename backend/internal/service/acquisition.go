@@ -32,6 +32,7 @@ type AcquisitionService struct {
 	routing   *RoutingService
 	quality   *QualityProfileService
 	proposals *ProposalService
+	history   *SearchHistoryService
 }
 
 // NewAcquisitionService creates a new acquisition service. source and routingSvc
@@ -46,6 +47,7 @@ func NewAcquisitionService(r *repo.Repository, l *logger.Logger, source indexer.
 		routing:   routingSvc,
 		quality:   qualitySvc,
 		proposals: proposalsSvc,
+		history:   NewSearchHistoryService(r, NewActivityService(r)),
 	}
 }
 
@@ -76,6 +78,12 @@ const (
 // eligible release so the worker can reschedule, or OutcomeProposed when the
 // want's segment autonomy is 'propose' — the pick was parked as a proposal
 // instead of grabbed, and the worker must leave it alone (no recheck).
+//
+// Every search it runs is recorded as a search run (SearchHistoryService):
+// inside the grab's transaction on the grab path, in a transaction of its own
+// otherwise, including when it returns an error. The exception is a pick that
+// fails to load its quality profile: nothing was decided, so there is nothing
+// to record beyond the search's indexer outcomes.
 func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (model.Want, ProcessOutcome, error) {
 	// Early skip: a sibling want processed earlier this sequential tick may have
 	// grabbed a season pack that already covers this want (GrabWantsForPack flips
@@ -134,20 +142,39 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	// alreadyCoveredByPack early-skip spares the rest a redundant search.
 	seasonScoped := len(siblings) >= 2
 	wantID := want.ID
-	resp, _, err := s.search.Search(ctx, model.SearchSourceAcquisition, &wantID, s.wantToQuery(mi, epCtx, seasonScoped))
+	query := s.wantToQuery(mi, epCtx, seasonScoped)
+	startedAt := time.Now()
+	resp, searchID, err := s.search.Search(ctx, model.SearchSourceAcquisition, &wantID, query)
+	run := runInProgress{
+		svc: s,
+		rec: SearchRunRecord{
+			ID:          searchID,
+			Want:        want,
+			StartedAt:   startedAt,
+			Query:       model.SearchRunQuery{Text: query.Query, Type: string(query.MediaType), SeasonScoped: seasonScoped},
+			ResultCount: len(resp.Results),
+			Indexers:    resp.Outcomes,
+		},
+		siblings: siblingWantIDs(want, siblings),
+	}
 	if err != nil {
-		return model.Want{}, OutcomeNoRelease, apperrors.BadGatewayf("indexer search %q: %v", mi.Title, err).
-			Op("AcquisitionService.ProcessWant")
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeIndexersUnavailable,
+			apperrors.BadGatewayf("indexer search %q: %v", mi.Title, err).Op("AcquisitionService.ProcessWant"))
 	}
 
-	outcome, err := s.pick(ctx, want, mi, imdbID, epCtx, siblings, resp.Results, excl)
+	outcome, decisions, err := s.pick(ctx, want, mi, imdbID, epCtx, siblings, resp.Results, excl)
 	if err != nil {
 		return model.Want{}, OutcomeNoRelease, err
 	}
+	run.decisions = decisions
 	if outcome == nil {
 		// Every candidate was gated out — behaviorally identical to no results.
 		// The worker reschedules with backoff.
-		return model.Want{}, OutcomeNoRelease, nil
+		result := model.SearchOutcomeNothingAcceptable
+		if len(resp.Results) == 0 {
+			result = model.SearchOutcomeNothingFound
+		}
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, result, nil)
 	}
 	cand := outcome.eval.Subject.Release.Candidate
 
@@ -155,11 +182,11 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	// picked Subject already carries its Media fields from pick.
 	actions, _, err := s.routing.Dispatch(ctx, outcome.eval.Subject)
 	if err != nil {
-		return model.Want{}, OutcomeNoRelease, err
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 	}
 	savePath, err := s.routing.SavePath(ctx, actions)
 	if err != nil {
-		return model.Want{}, OutcomeNoRelease, err
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 	}
 	job := repo.CreateDownloadJobParams{
 		Protocol:       cand.Protocol,
@@ -192,10 +219,13 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	// only on the grab path (a no-release tick never reaches here).
 	tracking, err := s.repo.GetTracking(ctx, want.TrackingID)
 	if err != nil {
-		return model.Want{}, OutcomeNoRelease, err
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 	}
 	if tracking.AutonomyFor(model.WantSegment(want.Segment)) == model.AutonomyPropose {
 		if err := s.proposals.ProposeOrSupersede(ctx, want, job, outcome.isPack, outcome.coveredWantIDs, outcome.eval.Bin, outcome.eval.Score, cand.Size, cand.Seeders); err != nil {
+			return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
+		}
+		if err := run.finish(ctx, model.SearchOutcomeProposed, nil); err != nil {
 			return model.Want{}, OutcomeNoRelease, err
 		}
 		return want, OutcomeProposed, nil
@@ -203,23 +233,30 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 
 	if outcome.isPack {
 		var claimed []model.Want
+		var processed *model.Want
 		if err := s.repo.InTx(ctx, func(r *repo.Repository) error {
 			var gerr error
 			claimed, gerr = grabPack(ctx, r, job, outcome.coveredWantIDs)
-			return gerr
-		}); err != nil {
-			return model.Want{}, OutcomeNoRelease, err
-		}
-		// Emit the transition for the processed want only; sibling coverage is
-		// picked up when each sibling's tick hits alreadyCoveredByPack.
-		for _, cw := range claimed {
-			if cw.ID == want.ID {
-				return cw, OutcomeGrabbed, nil
+			if gerr != nil {
+				return gerr
 			}
+			// Only the processed want's transition is emitted; sibling coverage is
+			// picked up when each sibling's tick hits alreadyCoveredByPack.
+			for i := range claimed {
+				if claimed[i].ID == want.ID {
+					processed = &claimed[i]
+				}
+			}
+			return run.recordIn(ctx, r, processed != nil)
+		}); err != nil {
+			return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 		}
-		// The processed want wasn't claimed — a concurrent grab won it. Benign
-		// dedup no-op, behaviorally a no-release.
-		return model.Want{}, OutcomeNoRelease, nil
+		if processed == nil {
+			// The processed want wasn't claimed — a concurrent grab won it. Benign
+			// dedup no-op, behaviorally a no-release.
+			return model.Want{}, OutcomeNoRelease, nil
+		}
+		return *processed, OutcomeGrabbed, nil
 	}
 
 	var grabbedWant model.Want
@@ -227,9 +264,12 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	if err := s.repo.InTx(ctx, func(r *repo.Repository) error {
 		var gerr error
 		grabbedWant, grabbed, gerr = grabSingle(ctx, r, want, job)
-		return gerr
+		if gerr != nil {
+			return gerr
+		}
+		return run.recordIn(ctx, r, grabbed)
 	}); err != nil {
-		return model.Want{}, OutcomeNoRelease, err
+		return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 	}
 	if !grabbed {
 		// A benign dedup no-op (the CAS matched 0 rows — a concurrent grab won, or
@@ -238,6 +278,66 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 		return model.Want{}, OutcomeNoRelease, nil
 	}
 	return grabbedWant, OutcomeGrabbed, nil
+}
+
+// supersededDetail is a run's detail when its pick couldn't be grabbed
+// because the want was no longer searching: a concurrent grab won it.
+const supersededDetail = "the want was no longer searching"
+
+// runInProgress is the search run ProcessWant is building: what it searched,
+// what pick decided, and the season siblings the search covered.
+type runInProgress struct {
+	svc       *AcquisitionService
+	rec       SearchRunRecord
+	decisions []model.SearchRunRelease
+	siblings  []uuid.UUID
+}
+
+// recordIn records the run on the grab path, inside the grab's transaction r.
+// claimed reports whether the grab claimed the processed want.
+func (p *runInProgress) recordIn(ctx context.Context, r *repo.Repository, claimed bool) error {
+	p.rec.Outcome = model.SearchOutcomeGrabbed
+	if !claimed {
+		p.rec.Outcome = model.SearchOutcomeGrabFailed
+		p.rec.OutcomeDetail = supersededDetail
+	}
+	p.rec.FinishedAt = time.Now()
+	return p.svc.history.Record(ctx, r, p.rec, p.decisions, p.siblings)
+}
+
+// finish records the run with the given outcome in a transaction of its own and
+// returns cause. A cause sets a grab_failed run's detail. When recording fails
+// and there is no cause, the recording error is returned; when there is a
+// cause, it is returned and the recording error is logged.
+func (p *runInProgress) finish(ctx context.Context, outcome model.SearchRunOutcome, cause error) error {
+	p.rec.Outcome = outcome
+	if cause != nil && outcome == model.SearchOutcomeGrabFailed {
+		p.rec.OutcomeDetail = indexer.TruncateOutcomeError(cause.Error())
+	}
+	p.rec.FinishedAt = time.Now()
+	if err := p.svc.history.RecordInTx(ctx, p.rec, p.decisions, p.siblings); err != nil {
+		if cause == nil {
+			return err
+		}
+		p.svc.log.Error().
+			Err(err).
+			Str("want_id", p.rec.Want.ID.String()).
+			Str("search_id", p.rec.ID.String()).
+			Msg("failed to record search run")
+	}
+	return cause
+}
+
+// siblingWantIDs lists the season siblings a search covered, other than the
+// processed want.
+func siblingWantIDs(want model.Want, siblings []seasonSibling) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, sib := range siblings {
+		if sib.want.ID != want.ID {
+			ids = append(ids, sib.want.ID)
+		}
+	}
+	return ids
 }
 
 // grabSingle grabs one want and creates the download_job linked to it. CAS first,
@@ -527,7 +627,10 @@ type pickOutcome struct {
 // gate → score → rank → pick a winner in each group, then resolves the two with a
 // coverage-first policy (choosePick). Returns nil when every candidate was gated
 // out. The picked Subject carries its Media fields, so the caller can route it.
-func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model.MediaItem, imdbID *string, ep *episodeCtx, siblings []seasonSibling, results []indexer.SearchResult, excl exclusionIndex) (*pickOutcome, error) {
+//
+// Alongside the pick it returns one decision per result: what the checks saw
+// in it, its verdict, and the stage and reason that decided it.
+func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model.MediaItem, imdbID *string, ep *episodeCtx, siblings []seasonSibling, results []indexer.SearchResult, excl exclusionIndex) (*pickOutcome, []model.SearchRunRelease, error) {
 	year, tmdbID, runtime := mediaFields(mi)
 	media := subjectMedia{Type: model.MediaTypeMovie, Title: mi.Title, Year: year, TmdbID: tmdbID, Runtime: runtime}
 	domain := parsing.DomainMovie
@@ -535,7 +638,7 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 		domain = parsing.DomainSeries
 		seasonEps, err := s.repo.ListEpisodesForSeason(ctx, ep.seasonID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		media = subjectMedia{
 			Type:           model.MediaTypeSeries,
@@ -552,9 +655,11 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 	}
 
 	var singleSubjects, packSubjects []model.Subject
+	var singleParsed, packParsed []parsing.ParsedRelease
 	var relevanceRejects []relevanceReject
 	for _, res := range results {
 		cand := searchResultToCandidate(res)
+		parsed := parsing.Parse(cand.Title, domain)
 
 		// Exclusion gate: a release the processed want has blocklisted (its
 		// download already failed, today) is dropped before anything else looks
@@ -563,11 +668,12 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 		// is not consulted here; it only carves that sibling out of pack coverage
 		// (see coveredWantIDs).
 		if excl.excludes(want.ID, cand.IndexerID, cand.GUID) {
-			relevanceRejects = append(relevanceRejects, relevanceReject{title: cand.Title, gate: "exclusion", reason: "release excluded for this want"})
+			relevanceRejects = append(relevanceRejects, relevanceReject{
+				cand: cand, parsed: parsed, pack: domain == parsing.DomainSeries && isPack(parsed),
+				stage: model.SearchStageExclusion, gate: "exclusion", reason: "release excluded for this want",
+			})
 			continue
 		}
-
-		parsed := parsing.Parse(cand.Title, domain)
 
 		// Relevance gate: drop releases that aren't the wanted media before
 		// quality even looks at them. This is the autonomous flow's only
@@ -576,25 +682,30 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 		// would be filed as the movie/episode.
 		kind, reason := relevanceReason(res, parsed, mi, imdbID, ep)
 		if kind == releaseReject {
-			relevanceRejects = append(relevanceRejects, relevanceReject{title: cand.Title, gate: "relevance", reason: reason})
+			relevanceRejects = append(relevanceRejects, relevanceReject{
+				cand: cand, parsed: parsed, pack: domain == parsing.DomainSeries && isPack(parsed),
+				stage: model.SearchStageRelevance, gate: "relevance", reason: reason,
+			})
 			continue
 		}
 
 		subject := buildSubject(cand, media)
 		if kind == releasePack {
 			packSubjects = append(packSubjects, subject)
+			packParsed = append(packParsed, parsed)
 		} else {
 			singleSubjects = append(singleSubjects, subject)
+			singleParsed = append(singleParsed, parsed)
 		}
 	}
 
 	bestSingle, singleSel, err := s.pickGroup(ctx, want.QualityProfileID, singleSubjects)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bestPack, packSel, err := s.pickGroup(ctx, want.QualityProfileID, packSubjects)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s.logDecisions(want, singleSel, packSel, relevanceRejects)
 
@@ -602,7 +713,88 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 	if bestPack != nil {
 		packCovered = coveredWantIDs(bestPack, siblings, excl)
 	}
-	return choosePick(want.ID, bestSingle, bestPack, packCovered), nil
+	chosen := choosePick(want.ID, bestSingle, bestPack, packCovered)
+
+	var picked *qualityprofile.Evaluation
+	if chosen != nil {
+		picked = chosen.eval
+	}
+	decisions := make([]model.SearchRunRelease, 0, len(results))
+	decisions = appendQualityDecisions(decisions, singleSel, singleParsed, domain, "single", picked)
+	decisions = appendQualityDecisions(decisions, packSel, packParsed, domain, "pack", picked)
+	for _, rr := range relevanceRejects {
+		decisions = append(decisions, rr.decision(domain))
+	}
+	return chosen, decisions, nil
+}
+
+// appendQualityDecisions appends one decision per evaluation of a group.
+// parsed is parallel to sel.All (Pick keeps its subjects' order). The release
+// picked across both groups is picked; every other passing release is a
+// runner-up, including the other group's winner.
+func appendQualityDecisions(out []model.SearchRunRelease, sel qualityprofile.Selection, parsed []parsing.ParsedRelease, domain parsing.Domain, grouping string, picked *qualityprofile.Evaluation) []model.SearchRunRelease {
+	for i := range sel.All {
+		e := &sel.All[i]
+		d := releaseDecision(e.Subject.Release.Candidate, parsed[i], domain, grouping)
+		d.Parsed.Bin = binLabel(e.Bin)
+		score := e.Score
+		d.Score = &score
+		switch {
+		case e == picked:
+			d.Verdict = model.SearchVerdictPicked
+		case e.Passed:
+			d.Verdict = model.SearchVerdictRunnerUp
+		default:
+			d.Verdict = model.SearchVerdictRejected
+			stage := model.SearchStageQuality
+			gate, detail := e.RejectReason.Gate, e.RejectReason.Detail
+			d.Stage, d.Gate, d.Detail = &stage, &gate, &detail
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// releaseDecision builds the identity and parsed attributes of one release's
+// decision; the caller sets its verdict.
+func releaseDecision(cand model.CandidateFields, parsed parsing.ParsedRelease, domain parsing.Domain, grouping string) model.SearchRunRelease {
+	return model.SearchRunRelease{
+		IndexerID:   cand.IndexerID,
+		IndexerName: cand.Indexer,
+		GUID:        cand.GUID,
+		Title:       cand.Title,
+		Size:        cand.Size,
+		Protocol:    cand.Protocol,
+		Grouping:    grouping,
+		Parsed:      parsedAttributes(parsed, domain),
+	}
+}
+
+// parsedAttributes is what the checks saw in a release title: its quality
+// claims, release group, bin and, for a series, the numbering it covers.
+func parsedAttributes(p parsing.ParsedRelease, domain parsing.Domain) model.SearchReleaseParsed {
+	out := model.SearchReleaseParsed{
+		Resolution:   p.Quality.Resolution.Value,
+		Source:       p.Quality.Source.Value,
+		Codec:        p.Release.Codec.Value,
+		ReleaseGroup: p.Release.ReleaseGroup.Value,
+		Bin: binLabel(parsing.BinFor(
+			parsing.Source(p.Quality.Source.Value),
+			parsing.Resolution(p.Quality.Resolution.Value),
+			parsing.Modifier(p.Quality.Modifier.Value),
+			domain,
+		).Key()),
+	}
+	if domain == parsing.DomainSeries {
+		n := p.Identity.Numbering
+		if n.Kind == parsing.NumberingSeasonEpisode {
+			season := n.Season.Value
+			out.Season = &season
+		}
+		out.Episodes = n.EpisodeNumbers.Value
+		out.FullSeason = n.FullSeason.Value
+	}
+	return out
 }
 
 // pickGroup runs the gate→score→pick engine over one group of subjects (singles or
@@ -693,12 +885,40 @@ func choosePick(wantID uuid.UUID, bestSingle, bestPack *qualityprofile.Evaluatio
 	return nil
 }
 
-// relevanceReject records a release dropped before quality scoring, for logging.
-// gate names which pre-quality gate dropped it ("exclusion" or "relevance").
+// relevanceReject is a release dropped before quality scoring, by the
+// exclusion or the relevance check, with the reason.
 type relevanceReject struct {
-	title  string
+	cand   model.DownloadCandidate
+	parsed parsing.ParsedRelease
+	pack   bool
+	stage  model.SearchReleaseStage
 	gate   string
 	reason string
+}
+
+// decision is the reject as a search run records it.
+func (rr relevanceReject) decision(domain parsing.Domain) model.SearchRunRelease {
+	grouping := "single"
+	if rr.pack {
+		grouping = "pack"
+	}
+	d := model.SearchRunRelease{
+		IndexerID:   rr.cand.IndexerID,
+		IndexerName: rr.cand.Indexer,
+		GUID:        rr.cand.GUID,
+		Title:       rr.cand.Title,
+		Size:        rr.cand.Size,
+		Protocol:    rr.cand.Protocol,
+		Grouping:    grouping,
+		Parsed:      parsedAttributes(rr.parsed, domain),
+		Verdict:     model.SearchVerdictRejected,
+	}
+	if rr.stage == model.SearchStageExclusion {
+		d.Verdict = model.SearchVerdictExcluded
+	}
+	stage, gate, detail := rr.stage, rr.gate, rr.reason
+	d.Stage, d.Gate, d.Detail = &stage, &gate, &detail
+	return d
 }
 
 // releaseKind classifies a relevance-passing release by how it satisfies an
@@ -867,36 +1087,13 @@ func binLabel(b parsing.BinKey) string {
 	return fmt.Sprintf("%s/%s/%s", b.Source, b.Resolution, b.Modifier)
 }
 
-// logDecisions records the selection outcome across both groups: the considered
-// count (including releases dropped by the relevance gate before quality saw them),
-// each group's pick (bin + score), and the rejection reason for every gated-out
-// candidate. Decisions are logged, not persisted — the audit table is a deferred
-// add.
+// logDecisions logs each group's pick (bin + score) with the considered count,
+// including releases dropped before quality saw them. The per-release verdicts
+// are recorded as the search run, not logged.
 func (s *AcquisitionService) logDecisions(want model.Want, singleSel, packSel qualityprofile.Selection, relevanceRejects []relevanceReject) {
 	considered := len(singleSel.All) + len(packSel.All) + len(relevanceRejects)
 	s.logGroupPick(want, "single", singleSel.Picked, considered, len(relevanceRejects))
 	s.logGroupPick(want, "pack", packSel.Picked, considered, len(relevanceRejects))
-
-	for _, rr := range relevanceRejects {
-		s.log.Debug().
-			Str("want_id", want.ID.String()).
-			Str("title", rr.title).
-			Str("gate", rr.gate).
-			Str("reason", rr.reason).
-			Msg("acquisition rejected candidate")
-	}
-	for _, sel := range []qualityprofile.Selection{singleSel, packSel} {
-		for _, e := range sel.All {
-			if e.Disposition == qualityprofile.DispositionRejected {
-				s.log.Debug().
-					Str("want_id", want.ID.String()).
-					Str("title", e.Subject.Release.Candidate.Title).
-					Str("gate", e.RejectReason.Gate).
-					Str("reason", e.RejectReason.Detail).
-					Msg("acquisition rejected candidate")
-			}
-		}
-	}
 }
 
 // logGroupPick logs the winner of one group (single or pack), or nothing when the

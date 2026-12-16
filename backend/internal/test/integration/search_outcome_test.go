@@ -97,7 +97,7 @@ func TestReqSearch005_SearchRecordsHowEachIndexerAnswered(t *testing.T) {
 		// The answering indexer finds nothing: the search comes back empty and
 		// must still be recorded.
 		svc := service.NewAcquisitionService(r, logger.New(true), twoIndexerSource(nil), service.NewRoutingService(r, service.NewActivityService(r)), service.NewQualityProfileService(r, service.NewActivityService(r)), service.NewProposalService(r, service.NewQualityProfileService(r, service.NewActivityService(r)), nil, nil, logger.New(true)))
-		_, outcome, err := svc.ProcessWant(ctx, want)
+		_, outcome, err := svc.ProcessWant(asWorker(ctx), want)
 		if err != nil {
 			t.Fatalf("ProcessWant: %v", err)
 		}
@@ -153,7 +153,7 @@ func TestReqSearch005_SearchRecordsHowEachIndexerAnswered(t *testing.T) {
 
 		workerCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		go w.Run(workerCtx)
+		go w.Run(asWorker(workerCtx))
 
 		deadline := time.Now().Add(10 * time.Second)
 		var got model.Want
