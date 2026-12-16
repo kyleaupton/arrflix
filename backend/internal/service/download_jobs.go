@@ -63,6 +63,11 @@ func (s *DownloadJobsService) ListByMovie(ctx context.Context, tmdbMovieID int64
 	return s.repo.ListDownloadJobsByTmdbMovieID(ctx, tmdbMovieID)
 }
 
+// ListByMediaItem returns a library title's download jobs, newest first.
+func (s *DownloadJobsService) ListByMediaItem(ctx context.Context, mediaItemID uuid.UUID) ([]model.DownloadJob, error) {
+	return s.repo.ListDownloadJobsByMediaItem(ctx, mediaItemID)
+}
+
 func (s *DownloadJobsService) ListBySeries(ctx context.Context, tmdbSeriesID int64) ([]model.DownloadJobBySeriesEntry, error) {
 	return s.repo.ListDownloadJobsByTmdbSeriesID(ctx, tmdbSeriesID)
 }

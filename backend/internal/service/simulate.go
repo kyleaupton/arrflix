@@ -213,7 +213,7 @@ func libraryMedia(ctx context.Context, r *repo.Repository, mediaType model.Media
 	}
 	season, err := r.GetSeasonByNumber(ctx, mi.ID, int32(*m.Season))
 	if apperrors.IsNotFound(err) {
-		return subjectMedia{}, false, apperrors.Wrap(err, "%q has no season %d", mi.Title, *m.Season)
+		return subjectMedia{}, false, apperrors.Wrap(err, "the series has no season %d", *m.Season)
 	}
 	if err != nil {
 		return subjectMedia{}, false, err
@@ -227,7 +227,7 @@ func libraryMedia(ctx context.Context, r *repo.Repository, mediaType model.Media
 	}
 	ep, err := r.GetEpisodeByNumber(ctx, season.ID, int32(*m.Episode))
 	if apperrors.IsNotFound(err) {
-		return subjectMedia{}, false, apperrors.Wrap(err, "%q has no episode %d in season %d", mi.Title, *m.Episode, *m.Season)
+		return subjectMedia{}, false, apperrors.Wrap(err, "the series has no episode %d in season %d", *m.Episode, *m.Season)
 	}
 	if err != nil {
 		return subjectMedia{}, false, err

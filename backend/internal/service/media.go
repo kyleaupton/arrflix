@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tmdb "github.com/cyruzin/golang-tmdb"
+	"github.com/google/uuid"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/repo"
@@ -27,6 +28,16 @@ func NewMediaService(r *repo.Repository, l *logger.Logger, tmdb *TmdbService, se
 
 func (s *MediaService) ListLibraryItems(ctx context.Context) ([]model.MediaItem, error) {
 	return s.repo.ListMediaItems(ctx)
+}
+
+// GetLibraryItem returns one library title, by its id, as stored.
+func (s *MediaService) GetLibraryItem(ctx context.Context, id uuid.UUID) (model.MediaItem, error) {
+	return s.repo.GetMediaItem(ctx, id)
+}
+
+// ListSeasons returns a library series' seasons; none for a movie.
+func (s *MediaService) ListSeasons(ctx context.Context, mediaItemID uuid.UUID) ([]model.MediaSeason, error) {
+	return s.repo.ListSeasonsForMedia(ctx, mediaItemID)
 }
 
 // LibraryQueryParams contains query parameters for the paginated library endpoint

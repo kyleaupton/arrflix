@@ -218,3 +218,18 @@ func init() {
 		After:  []RuleRef{{ID: b, Name: "b"}, {ID: a, Name: "a"}},
 	})
 }
+
+// KindFamilies returns the first part of every kind that records a change to
+// one of the entities. A reorder changes the rule list rather than one rule,
+// so its kind has a family of its own.
+func KindFamilies(entities []model.ActivitySubjectType) []string {
+	var out []string
+	for _, e := range entities {
+		out = append(out, string(e))
+		if e == SubjectRoutingRule {
+			family, _, _ := strings.Cut(KindRoutingRulesReordered, ".")
+			out = append(out, family)
+		}
+	}
+	return out
+}

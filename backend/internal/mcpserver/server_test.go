@@ -125,8 +125,10 @@ func TestReqMCP002_MissingOneOfSeveralKeysIsDenied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Tools) != 0 {
-		t.Errorf("listed %d tools, want none", len(list.Tools))
+	for _, tool := range list.Tools {
+		if tool.Name == "get_configuration" {
+			t.Error("a tool the token lacks a key for is listed")
+		}
 	}
 	e := callError(t, session, "get_configuration", nil)
 	if e.Kind != "forbidden" || !strings.Contains(e.Detail, authz.AdminSettingsRead) || strings.Contains(e.Detail, authz.AdminRulesRead) {

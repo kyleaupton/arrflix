@@ -88,6 +88,7 @@ type Gate struct {
 // ScoredFormat is a custom format: when Tree evaluates True its Weight is added
 // to the release's score. Tree is a pointer for the same reason as Gate.Tree.
 type ScoredFormat struct {
+	ID     uuid.UUID
 	Name   string
 	Tree   *rules.Condition
 	Weight int

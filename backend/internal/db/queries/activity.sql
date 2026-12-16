@@ -34,6 +34,7 @@ FROM activity_event e
 WHERE (sqlc.narg(actor_user_id)::uuid IS NULL OR e.actor_user_id = sqlc.narg(actor_user_id)::uuid)
   AND (sqlc.narg(batch_id)::uuid IS NULL OR e.batch_id = sqlc.narg(batch_id)::uuid)
   AND (sqlc.narg(kind_prefix)::text IS NULL OR starts_with(e.kind, sqlc.narg(kind_prefix)::text))
+  AND (sqlc.narg(kind_families)::text[] IS NULL OR split_part(e.kind, '.', 1) = ANY(sqlc.narg(kind_families)::text[]))
   AND (sqlc.narg(occurred_from)::timestamptz IS NULL OR e.occurred_at >= sqlc.narg(occurred_from)::timestamptz)
   AND (sqlc.narg(occurred_before)::timestamptz IS NULL OR e.occurred_at < sqlc.narg(occurred_before)::timestamptz)
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL
@@ -55,6 +56,7 @@ WHERE s.subject_type = sqlc.arg(subject_type)::text
   AND (sqlc.narg(actor_user_id)::uuid IS NULL OR e.actor_user_id = sqlc.narg(actor_user_id)::uuid)
   AND (sqlc.narg(batch_id)::uuid IS NULL OR e.batch_id = sqlc.narg(batch_id)::uuid)
   AND (sqlc.narg(kind_prefix)::text IS NULL OR starts_with(e.kind, sqlc.narg(kind_prefix)::text))
+  AND (sqlc.narg(kind_families)::text[] IS NULL OR split_part(e.kind, '.', 1) = ANY(sqlc.narg(kind_families)::text[]))
   AND (sqlc.narg(occurred_from)::timestamptz IS NULL OR s.occurred_at >= sqlc.narg(occurred_from)::timestamptz)
   AND (sqlc.narg(occurred_before)::timestamptz IS NULL OR s.occurred_at < sqlc.narg(occurred_before)::timestamptz)
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL

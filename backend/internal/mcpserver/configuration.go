@@ -43,14 +43,6 @@ var allSections = []section{
 	sectionDownloaders, sectionLibraries, sectionEmailProvider, sectionSettings,
 }
 
-func sectionEnum() []any {
-	out := make([]any, len(allSections))
-	for i, s := range allSections {
-		out[i] = string(s)
-	}
-	return out
-}
-
 type getConfigurationInput struct {
 	Sections []section `json:"sections,omitempty" jsonschema:"Sections to return. Leave out for all of them."`
 }
@@ -331,22 +323,9 @@ func (s *server) loadRoutingRules(ctx context.Context, out *configuration) error
 	if err != nil {
 		return err
 	}
-	downloaders, err := s.services.Downloaders.List(ctx)
+	names, err := s.ruleTargets(ctx)
 	if err != nil {
 		return err
-	}
-	libraries, err := s.services.Libraries.List(ctx)
-	if err != nil {
-		return err
-	}
-	templates, err := s.services.NameTemplates.List(ctx)
-	if err != nil {
-		return err
-	}
-	names := ruleTargets{
-		downloaders:   namesOf(downloaders, func(d model.Downloader) (uuid.UUID, string) { return d.ID, d.Name }),
-		libraries:     namesOf(libraries, func(l model.Library) (uuid.UUID, string) { return l.ID, l.Name }),
-		nameTemplates: namesOf(templates, func(t model.NameTemplate) (uuid.UUID, string) { return t.ID, t.Name }),
 	}
 	out.RoutingRules = make([]routingRuleView, 0, len(rules))
 	for _, r := range rules {
@@ -491,6 +470,26 @@ func viewCustomFormat(f model.CustomFormat) (customFormatView, error) {
 
 type ruleTargets struct {
 	downloaders, libraries, nameTemplates map[uuid.UUID]string
+}
+
+func (s *server) ruleTargets(ctx context.Context) (ruleTargets, error) {
+	downloaders, err := s.services.Downloaders.List(ctx)
+	if err != nil {
+		return ruleTargets{}, err
+	}
+	libraries, err := s.services.Libraries.List(ctx)
+	if err != nil {
+		return ruleTargets{}, err
+	}
+	templates, err := s.services.NameTemplates.List(ctx)
+	if err != nil {
+		return ruleTargets{}, err
+	}
+	return ruleTargets{
+		downloaders:   namesOf(downloaders, func(d model.Downloader) (uuid.UUID, string) { return d.ID, d.Name }),
+		libraries:     namesOf(libraries, func(l model.Library) (uuid.UUID, string) { return l.ID, l.Name }),
+		nameTemplates: namesOf(templates, func(t model.NameTemplate) (uuid.UUID, string) { return t.ID, t.Name }),
+	}, nil
 }
 
 func viewRoutingRule(r model.RoutingRule, names ruleTargets) (routingRuleView, error) {

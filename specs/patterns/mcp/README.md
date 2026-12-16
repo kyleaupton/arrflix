@@ -4,7 +4,7 @@ status: v1
 
 # MCP — the agent door
 
-> **Partly built.** The door, authorization, errors and `get_configuration` exist, in `backend/internal/mcpserver`. The other tools, and everything under [Changing the rules](#changing-the-rules), are unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
+> **Partly built.** The door, authorization, errors and the six read tools exist, in `backend/internal/mcpserver`. Simulating drafts and everything under [Changing the rules](#changing-the-rules) are unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
 Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
@@ -90,6 +90,7 @@ A simulation that disagrees with the real decision is worse than none.
 - **The same Subject.** A simulation builds its Subject the way acquisition does: the release's title, size, seeders, indexer and categories, plus the media facts of the title it is for. The agent names a library title or gives the facts itself.
 - **Both dry runs are simulations.** `quality-test-profile` and `routing-evaluate` take a release (only its title is required; the other fields are `routing-evaluate`'s candidate field names) and, optionally, the title it is for: a `mediaItemId` (with `season` and `episode` for a series), whose facts come from the database, or the facts themselves (`title`, `year`, `runtime`, `season`, `episode`, `episodeTitle`). They build their Subject with the builder acquisition uses (`buildSubject` in `internal/service`), so a pack is sized against its covered episodes there too. Given facts, `runtime` is one episode's: a single episode is sized against it, but a season pack or multi-episode release leaves the runtime unknown, so its size band is skipped and `media.runtime` is reported missing rather than the pack being judged against one episode. A library title of the other media type, both forms together, or a season or episode on a movie is a Validation error naming the field; an unknown title, season or episode is NotFound. Simulating reads only and calls nothing outside Arrflix.
 - **Say what's missing.** An input that wasn't given is unknown, never zero: a rule comparing it is `Unknown`, and the seeder minimum or size band it feeds is skipped. `media.type` is always known. The result's `missing` lists, as `{path, label}`, each unknown input that a check or condition asked for (a gate or format condition, an evaluated routing rule, the seeder minimum, or a size band's `candidate.size` and `media.runtime`), so a verdict resting on an absent size isn't read as final. A later-phase field isn't missing. An explicit 0 is a real 0.
+- **Several releases compete as they would in a search.** `simulate_quality` returns each one's verdict and what decided against it. Releases that tie on quality and score are split on seeders, then size, so an absent one is listed in `missing` there too. It judges releases only: relevance to the title, past failures and the preference for season packs belong to acquisition.
 - **Drafts.** Both tools accept an unsaved rule or profile in place of, or added to, the saved ones. A draft gets the checks a save would run, except that its "Save to" folder isn't looked up on disk: simulating is a read, and a read mustn't probe the server's folders. The result says the folder is unchecked.
 - **Previewing isn't enforced.** Write tools' descriptions tell the agent to simulate first. Arrflix doesn't refuse a write that wasn't simulated, as it doesn't in the app.
 
@@ -105,7 +106,7 @@ A test runs the same release through the simulation and through acquisition's de
 ## Results
 
 - **Structured.** Every tool declares an output schema and returns `structuredContent`. The text content is the same JSON. No tool composes prose around data.
-- **Names next to ids.** Every referenced entity comes back as `{id, name}` at least.
+- **Names next to ids.** Every referenced entity comes back as `{id, name}` at least. `get_title` leaves out a want's profile and a download's downloader when the token can't read rules or downloaders, since REST wouldn't name them either.
 - **Short by default.** Lists return identifying fields; a `detail` parameter asks for everything. Large lists page.
 - **Secrets never appear.** Redaction happens in the service or model layer through the [config manifest](../config-manifest/README.md), never per tool. A tool that reads the whole configuration returns what any redacted snapshot would.
 - **The whole configuration** is one tool, `get_configuration`, with an optional section filter: the entry point for "look over my setup".
@@ -117,7 +118,7 @@ Two channels. A **protocol error** (JSON-RPC) is for a call that can't reach a t
 | Kind | What the result says |
 | --- | --- |
 | Validation | The detail and each field error. Field paths drop the `body.` prefix, so they match the tool's argument names, which therefore match the service's input names. |
-| NotFound | What wasn't found, and which `list_` tool finds the right id. |
+| NotFound | What wasn't found and, for an id the agent passed, which tool finds the right one. |
 | Conflict | The service's detail, which is written as the next step to take. |
 | Forbidden | Which permission is missing, and which token preset carries it. Unlike REST, the key is named: the caller is an authenticated token holder, and knowing it is how the token gets fixed. |
 | BadGateway | That an upstream failed, with which one and its message in `upstream_message`, and `retryable: true`. |
@@ -137,7 +138,7 @@ Two channels. A **protocol error** (JSON-RPC) is for a call that can't reach a t
 Release names, indexer data, TMDB text, file names, upstream messages, and text other users typed can all carry instructions aimed at the agent.
 
 - **Fields, not prose.** External text appears only as the value of a named field, never inside Arrflix's own summaries, explanations or error details. Those are built from templates.
-- **An `Untrusted` string type** marks such fields in code. The output schema generated from it labels each one as third-party data.
+- **An `Untrusted` string type** marks such fields in code. The output schema generated from it labels each one as third-party data, in `title`, because a field's own `description` replaces its type's. An evaluated condition tree carries the same label as a whole, since it holds the values it compared.
 - **Length caps.** Overviews are truncated; release and file names are capped.
 - **Labelling reduces prompt injection; it can't prevent it.** What holds is the rest of the design: scoped tokens, write tools limited to the rules, destructive tools annotated so clients confirm them, and every change recorded with a before snapshot so it can be seen and reversed.
 

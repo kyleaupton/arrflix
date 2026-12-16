@@ -190,6 +190,9 @@ type ActivityFilter struct {
 	ActorUserID *uuid.UUID
 	// BatchID selects the events of one batch.
 	BatchID *uuid.UUID
+	// Entities selects the configuration changes to any of these entities,
+	// rule reorders included for routing_rule.
+	Entities []model.ActivitySubjectType
 	// KindPrefix matches kinds that start with it, e.g. "routing_rule.".
 	KindPrefix string
 	// From (inclusive) and Before (exclusive) bound occurred_at.
@@ -249,6 +252,7 @@ func (s *ActivityService) List(ctx context.Context, f ActivityFilter) (ActivityP
 		OccurredBefore: f.Before,
 		CursorAt:       cursorAt,
 		CursorID:       cursorID,
+		KindFamilies:   activity.KindFamilies(f.Entities),
 		// One extra row says whether another page exists.
 		Limit: int32(limit + 1),
 	}

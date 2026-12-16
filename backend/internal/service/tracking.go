@@ -201,19 +201,28 @@ func (s *TrackingService) GetByTmdbID(ctx context.Context, userID uuid.UUID, tmd
 		return nil, nil, nil, err
 	}
 
-	tracking, err := s.repo.FindTrackingByMediaItem(ctx, mediaItem.ID)
+	tracking, wants, err := s.GetByMediaItem(ctx, mediaItem.ID)
 	if err != nil {
-		if apperrors.IsNotFound(err) {
-			return nil, nil, myRequest, nil
-		}
 		return nil, nil, nil, err
 	}
+	return tracking, wants, myRequest, nil
+}
 
+// GetByMediaItem returns a library title's tracking and its wants, or nils when
+// it isn't tracked.
+func (s *TrackingService) GetByMediaItem(ctx context.Context, mediaItemID uuid.UUID) (*model.Tracking, []model.Want, error) {
+	tracking, err := s.repo.FindTrackingByMediaItem(ctx, mediaItemID)
+	if apperrors.IsNotFound(err) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	wants, err := s.repo.ListWantsByTracking(ctx, tracking.ID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return &tracking, wants, myRequest, nil
+	return &tracking, wants, nil
 }
 
 // Cancel stops tracking a media item: it stops every non-terminal want through
