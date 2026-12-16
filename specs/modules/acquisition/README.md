@@ -132,9 +132,9 @@ Every automatic search of a want is recorded as a **search run** (`search_run`, 
 
 Acquisition-specific contributions:
 
-- **The run:** the query (`{text, type, seasonScoped}`), the outcome (`grabbed`, `grab_failed`, `nothing_acceptable`, `nothing_found`, `indexers_unavailable`), the detail of a `grab_failed`, counts, and the indexer outcomes sharing its id.
-- **One row per release considered** (`search_run_release`): identity (indexer, guid, title, size, protocol), single or pack, what the checks parsed (resolution, source, codec, release group, bin, season and episodes), the verdict (`grabbed`, `runner_up`, `rejected`, `excluded`), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score. `pick` returns these decisions alongside its outcome; they are not logged per release.
-- **Where it's written:** inside the grab's transaction on the grab path, in a transaction of its own otherwise, including when `ProcessWant` returns an error. A pick parked as a proposal is recorded as `grabbed` with the detail "proposed for approval". The interactive candidate search records no runs, only its indexer outcomes.
+- **The run:** the query (`{text, type, seasonScoped}`), the outcome (`grabbed`, `proposed`, `grab_failed`, `nothing_acceptable`, `nothing_found`, `indexers_unavailable`), the detail of a `grab_failed`, counts, and the indexer outcomes sharing its id.
+- **One row per release considered** (`search_run_release`): identity (indexer, guid, title, size, protocol), single or pack, what the checks parsed (resolution, source, codec, release group, bin, season and episodes), the verdict (`picked`, `runner_up`, `rejected`, `excluded`), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score. `pick` returns these decisions alongside its outcome; they are not logged per release.
+- **Where it's written:** inside the grab's transaction on the grab path, in a transaction of its own otherwise, including when `ProcessWant` returns an error. A pick parked as a proposal is recorded as `proposed`. A search whose pick fails (its quality profile can't be loaded) records no run. The interactive candidate search records no runs, only its indexer outcomes.
 - **The want's counters:** `search_count`, `first_searched_at`, `last_searched_at`, the cumulative effort `REQ-SEARCH-006` asks for.
 
 **Read patterns** (`search-history-get`, `search-runs-get`, under `jobs.read`):

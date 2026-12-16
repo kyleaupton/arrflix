@@ -286,8 +286,8 @@ func (r *Repository) GetWantSearchCounters(ctx context.Context, wantID uuid.UUID
 
 // PruneSearchRunReleases deletes the release rows retention no longer keeps
 // and marks their runs pruned: a superseded run's once the run superseding it
-// started before supersededBefore, a grab's once it started before
-// grabbedBefore. The rows an unfulfilled want's latest run reads are kept.
+// started before supersededBefore, a grab's or a proposal's once it started
+// before grabbedBefore. The rows an unfulfilled want's latest run reads are kept.
 // It returns the number of release rows deleted.
 func (r *Repository) PruneSearchRunReleases(ctx context.Context, supersededBefore, grabbedBefore time.Time) (int64, error) {
 	n, err := r.Q.PruneSearchRunReleases(ctx, dbgen.PruneSearchRunReleasesParams{
@@ -298,13 +298,10 @@ func (r *Repository) PruneSearchRunReleases(ctx context.Context, supersededBefor
 }
 
 // PruneSearchRuns deletes runs that started before before, except an
-// unfulfilled want's latest run and the run holding its releases. Runs that
-// read their releases from a deleted run are first marked pruned. Call it in a
-// transaction. It returns the number of runs deleted.
+// unfulfilled want's latest run and the run holding its releases, and except
+// a run a kept run reads its releases from. It returns the number of runs
+// deleted.
 func (r *Repository) PruneSearchRuns(ctx context.Context, before time.Time) (int64, error) {
-	if err := r.Q.MarkSearchRunsOrphanedByPrune(ctx, before); err != nil {
-		return 0, apperrors.FromPg(err, "mark search runs orphaned by prune")
-	}
 	n, err := r.Q.PruneSearchRuns(ctx, before)
 	return n, apperrors.FromPg(err, "prune search runs")
 }

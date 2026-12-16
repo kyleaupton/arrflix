@@ -225,10 +225,7 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 		if err := s.proposals.ProposeOrSupersede(ctx, want, job, outcome.isPack, outcome.coveredWantIDs, outcome.eval.Bin, outcome.eval.Score, cand.Size, cand.Seeders); err != nil {
 			return model.Want{}, OutcomeNoRelease, run.finish(ctx, model.SearchOutcomeGrabFailed, err)
 		}
-		// The pick was found and parked for approval: the search's result is
-		// the grab, and the detail says it waits on a person.
-		run.rec.OutcomeDetail = proposedDetail
-		if err := run.finish(ctx, model.SearchOutcomeGrabbed, nil); err != nil {
+		if err := run.finish(ctx, model.SearchOutcomeProposed, nil); err != nil {
 			return model.Want{}, OutcomeNoRelease, err
 		}
 		return want, OutcomeProposed, nil
@@ -283,14 +280,9 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	return grabbedWant, OutcomeGrabbed, nil
 }
 
-const (
-	// proposedDetail is a grabbed run's detail when the pick was parked as a
-	// proposal instead of sent.
-	proposedDetail = "proposed for approval"
-	// supersededDetail is a run's detail when its pick couldn't be grabbed
-	// because the want was no longer searching: a concurrent grab won it.
-	supersededDetail = "the want was no longer searching"
-)
+// supersededDetail is a run's detail when its pick couldn't be grabbed
+// because the want was no longer searching: a concurrent grab won it.
+const supersededDetail = "the want was no longer searching"
 
 // runInProgress is the search run ProcessWant is building: what it searched,
 // what pick decided, and the season siblings the search covered.
@@ -738,7 +730,7 @@ func (s *AcquisitionService) pick(ctx context.Context, want model.Want, mi model
 
 // appendQualityDecisions appends one decision per evaluation of a group.
 // parsed is parallel to sel.All (Pick keeps its subjects' order). The release
-// picked across both groups is grabbed; every other passing release is a
+// picked across both groups is picked; every other passing release is a
 // runner-up, including the other group's winner.
 func appendQualityDecisions(out []model.SearchRunRelease, sel qualityprofile.Selection, parsed []parsing.ParsedRelease, domain parsing.Domain, grouping string, picked *qualityprofile.Evaluation) []model.SearchRunRelease {
 	for i := range sel.All {
@@ -749,7 +741,7 @@ func appendQualityDecisions(out []model.SearchRunRelease, sel qualityprofile.Sel
 		d.Score = &score
 		switch {
 		case e == picked:
-			d.Verdict = model.SearchVerdictGrabbed
+			d.Verdict = model.SearchVerdictPicked
 		case e.Passed:
 			d.Verdict = model.SearchVerdictRunnerUp
 		default:

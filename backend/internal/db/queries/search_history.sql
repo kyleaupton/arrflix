@@ -54,7 +54,7 @@ FROM jsonb_to_recordset(sqlc.arg(releases)::jsonb) AS x(
 SELECT * FROM search_run_release
 WHERE run_id = sqlc.arg(run_id)::uuid
 ORDER BY
-  CASE verdict WHEN 'grabbed' THEN 0 WHEN 'runner_up' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,
+  CASE verdict WHEN 'picked' THEN 0 WHEN 'runner_up' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,
   score DESC NULLS LAST, indexer_id, guid;
 
 -- name: ListSearchRunHolders :many
@@ -87,8 +87,8 @@ WHERE id = sqlc.arg(id)::uuid;
 -- name: PruneSearchRunReleases :execrows
 -- Delete the release rows retention no longer keeps, and mark their runs.
 -- A run's rows go when a later run of the same want holding rows of its own
--- started before superseded_before, or, for a grab, when the run started
--- before grabbed_before. The rows the latest run of a want that isn't
+-- started before superseded_before, or, for a grab or a proposal, when the
+-- run started before grabbed_before. The rows the latest run of a want that isn't
 -- available, failed or canceled reads are never deleted.
 WITH protected AS (
   SELECT COALESCE(l.same_as_run_id, l.id) AS run_id
@@ -107,8 +107,8 @@ expired AS (
     AND r.releases_pruned_at IS NULL
     AND r.id NOT IN (SELECT run_id FROM protected)
     AND (
-      (r.outcome = 'grabbed' AND r.started_at < sqlc.arg(grabbed_before)::timestamptz)
-      OR (r.outcome <> 'grabbed' AND EXISTS (
+      (r.outcome IN ('grabbed', 'proposed') AND r.started_at < sqlc.arg(grabbed_before)::timestamptz)
+      OR (r.outcome NOT IN ('grabbed', 'proposed') AND EXISTS (
         SELECT 1 FROM search_run n
         WHERE n.want_id = r.want_id
           AND n.same_as_run_id IS NULL
@@ -125,45 +125,33 @@ marked AS (
 DELETE FROM search_run_release
 WHERE run_id IN (SELECT id FROM marked);
 
--- name: MarkSearchRunsOrphanedByPrune :exec
--- Runs that read their releases from a run about to be deleted lose them:
--- mark them pruned before the delete clears their same_as_run_id. The
--- protected set matches PruneSearchRuns.
-UPDATE search_run
-SET releases_pruned_at = COALESCE(releases_pruned_at, now())
-WHERE same_as_run_id IN (
-  SELECT r.id FROM search_run r
-  WHERE r.started_at < sqlc.arg(before)::timestamptz
-    AND r.id NOT IN (
-      SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)])
-      FROM want w
-      CROSS JOIN LATERAL (
-        SELECT sr.id, sr.same_as_run_id FROM search_run sr
-        WHERE sr.want_id = w.id
-        ORDER BY sr.started_at DESC, sr.id DESC
-        LIMIT 1
-      ) l
-      WHERE w.status NOT IN ('available', 'failed', 'canceled')
-    )
-);
-
 -- name: PruneSearchRuns :execrows
 -- Delete runs that started before before, except an unfulfilled want's latest
--- run and the run holding its release rows: deleting the holder would cascade
--- to rows PruneSearchRunReleases keeps.
+-- run and the run holding its release rows (deleting the holder would cascade
+-- to rows PruneSearchRunReleases keeps), and except a run that a kept run
+-- reads its releases from: deleting it would clear the repeat's
+-- same_as_run_id and turn the repeat into a change. A run's same_as_run_id
+-- always names a holder, never another repeat, so one level is enough.
+WITH protected AS (
+  SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)]) AS id
+  FROM want w
+  CROSS JOIN LATERAL (
+    SELECT sr.id, sr.same_as_run_id FROM search_run sr
+    WHERE sr.want_id = w.id
+    ORDER BY sr.started_at DESC, sr.id DESC
+    LIMIT 1
+  ) l
+  WHERE w.status NOT IN ('available', 'failed', 'canceled')
+),
+kept AS (
+  SELECT s.id, s.same_as_run_id FROM search_run s
+  WHERE s.started_at >= sqlc.arg(before)::timestamptz
+     OR s.id IN (SELECT id FROM protected)
+)
 DELETE FROM search_run r
 WHERE r.started_at < sqlc.arg(before)::timestamptz
-  AND r.id NOT IN (
-    SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)])
-    FROM want w
-    CROSS JOIN LATERAL (
-      SELECT sr.id, sr.same_as_run_id FROM search_run sr
-      WHERE sr.want_id = w.id
-      ORDER BY sr.started_at DESC, sr.id DESC
-      LIMIT 1
-    ) l
-    WHERE w.status NOT IN ('available', 'failed', 'canceled')
-  );
+  AND r.id NOT IN (SELECT id FROM protected)
+  AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.same_as_run_id = r.id);
 
 -- name: PruneIndexerSearchOutcomes :execrows
 DELETE FROM indexer_search_outcome

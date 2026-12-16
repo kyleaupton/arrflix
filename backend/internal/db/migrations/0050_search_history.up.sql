@@ -5,6 +5,7 @@
 --
 -- outcome:
 --   grabbed              a release was picked and sent
+--   proposed             a release was picked and parked for approval
 --   grab_failed          a release was picked but couldn't be sent;
 --                        outcome_detail holds why
 --   nothing_acceptable   releases came back, none was picked
@@ -24,7 +25,7 @@ CREATE TABLE IF NOT EXISTS search_run (
   finished_at        TIMESTAMPTZ NOT NULL,
   query              JSONB NOT NULL,
   outcome            TEXT NOT NULL CHECK (outcome IN
-                       ('grabbed', 'grab_failed', 'nothing_acceptable', 'nothing_found', 'indexers_unavailable')),
+                       ('grabbed', 'proposed', 'grab_failed', 'nothing_acceptable', 'nothing_found', 'indexers_unavailable')),
   outcome_detail     TEXT,
   result_count       INT NOT NULL,
   runner_up_count    INT NOT NULL,
@@ -42,10 +43,11 @@ CREATE INDEX IF NOT EXISTS idx_search_run_same_as ON search_run (same_as_run_id)
 -- search_run_release is one release a run considered, with what the checks
 -- saw and their verdict. The same release on two indexers is two rows.
 --
--- verdict: grabbed (picked), runner_up (passed, not picked), rejected (failed
+-- verdict: picked (the search's choice, whether it was then grabbed, proposed
+-- or failed to send), runner_up (passed, not picked), rejected (failed
 -- relevance or quality), excluded (blocklisted for the want).
 -- stage is the check that decided a rejected or excluded release; NULL for
--- grabbed and runner_up. gate and detail are that check's reason.
+-- picked and runner_up. gate and detail are that check's reason.
 -- parsed holds the parsed attributes: resolution, source, codec, release
 -- group, bin, and the season and episodes a release covers.
 CREATE TABLE IF NOT EXISTS search_run_release (
@@ -59,7 +61,7 @@ CREATE TABLE IF NOT EXISTS search_run_release (
   protocol     TEXT NOT NULL,
   grouping     TEXT NOT NULL CHECK (grouping IN ('single', 'pack')),
   parsed       JSONB NOT NULL,
-  verdict      TEXT NOT NULL CHECK (verdict IN ('grabbed', 'runner_up', 'rejected', 'excluded')),
+  verdict      TEXT NOT NULL CHECK (verdict IN ('picked', 'runner_up', 'rejected', 'excluded')),
   stage        TEXT CHECK (stage IN ('relevance', 'exclusion', 'quality')),
   gate         TEXT,
   detail       TEXT,

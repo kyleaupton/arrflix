@@ -2584,7 +2584,7 @@ export type SearchRun = {
     finishedAt: string;
     id: string;
     mediaItemId: string;
-    outcome: 'grabbed' | 'grab_failed' | 'nothing_acceptable' | 'nothing_found' | 'indexers_unavailable';
+    outcome: 'grabbed' | 'proposed' | 'grab_failed' | 'nothing_acceptable' | 'nothing_found' | 'indexers_unavailable';
     outcomeDetail: string | null;
     qualityProfileId: string;
     query: SearchRunQuery;
@@ -2628,12 +2628,12 @@ export type SearchRunRelease = {
     size: number;
     stage: string | null;
     title: string;
-    verdict: 'grabbed' | 'runner_up' | 'rejected' | 'excluded';
+    verdict: 'picked' | 'runner_up' | 'rejected' | 'excluded';
 };
 
 export type SearchRunReleases = {
     excluded: Array<SearchRunRelease> | null;
-    grabbed: Array<SearchRunRelease> | null;
+    picked: Array<SearchRunRelease> | null;
     rejected: Array<SearchRunRelease> | null;
     runnerUp: Array<SearchRunRelease> | null;
 };

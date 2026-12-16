@@ -294,7 +294,7 @@ const listSearchRunReleases = `-- name: ListSearchRunReleases :many
 SELECT id, run_id, indexer_id, indexer_name, guid, title, size, protocol, grouping, parsed, verdict, stage, gate, detail, score FROM search_run_release
 WHERE run_id = $1::uuid
 ORDER BY
-  CASE verdict WHEN 'grabbed' THEN 0 WHEN 'runner_up' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,
+  CASE verdict WHEN 'picked' THEN 0 WHEN 'runner_up' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,
   score DESC NULLS LAST, indexer_id, guid
 `
 
@@ -351,34 +351,6 @@ func (q *Queries) LockWantForSearchRun(ctx context.Context, id pgtype.UUID) (pgt
 	return id, err
 }
 
-const markSearchRunsOrphanedByPrune = `-- name: MarkSearchRunsOrphanedByPrune :exec
-UPDATE search_run
-SET releases_pruned_at = COALESCE(releases_pruned_at, now())
-WHERE same_as_run_id IN (
-  SELECT r.id FROM search_run r
-  WHERE r.started_at < $1::timestamptz
-    AND r.id NOT IN (
-      SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)])
-      FROM want w
-      CROSS JOIN LATERAL (
-        SELECT sr.id, sr.same_as_run_id FROM search_run sr
-        WHERE sr.want_id = w.id
-        ORDER BY sr.started_at DESC, sr.id DESC
-        LIMIT 1
-      ) l
-      WHERE w.status NOT IN ('available', 'failed', 'canceled')
-    )
-)
-`
-
-// Runs that read their releases from a run about to be deleted lose them:
-// mark them pruned before the delete clears their same_as_run_id. The
-// protected set matches PruneSearchRuns.
-func (q *Queries) MarkSearchRunsOrphanedByPrune(ctx context.Context, before time.Time) error {
-	_, err := q.db.Exec(ctx, markSearchRunsOrphanedByPrune, before)
-	return err
-}
-
 const pruneIndexerSearchOutcomes = `-- name: PruneIndexerSearchOutcomes :execrows
 DELETE FROM indexer_search_outcome
 WHERE searched_at < $1::timestamptz
@@ -410,8 +382,8 @@ expired AS (
     AND r.releases_pruned_at IS NULL
     AND r.id NOT IN (SELECT run_id FROM protected)
     AND (
-      (r.outcome = 'grabbed' AND r.started_at < $1::timestamptz)
-      OR (r.outcome <> 'grabbed' AND EXISTS (
+      (r.outcome IN ('grabbed', 'proposed') AND r.started_at < $1::timestamptz)
+      OR (r.outcome NOT IN ('grabbed', 'proposed') AND EXISTS (
         SELECT 1 FROM search_run n
         WHERE n.want_id = r.want_id
           AND n.same_as_run_id IS NULL
@@ -436,8 +408,8 @@ type PruneSearchRunReleasesParams struct {
 
 // Delete the release rows retention no longer keeps, and mark their runs.
 // A run's rows go when a later run of the same want holding rows of its own
-// started before superseded_before, or, for a grab, when the run started
-// before grabbed_before. The rows the latest run of a want that isn't
+// started before superseded_before, or, for a grab or a proposal, when the
+// run started before grabbed_before. The rows the latest run of a want that isn't
 // available, failed or canceled reads are never deleted.
 func (q *Queries) PruneSearchRunReleases(ctx context.Context, arg PruneSearchRunReleasesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneSearchRunReleases, arg.GrabbedBefore, arg.SupersededBefore)
@@ -448,24 +420,34 @@ func (q *Queries) PruneSearchRunReleases(ctx context.Context, arg PruneSearchRun
 }
 
 const pruneSearchRuns = `-- name: PruneSearchRuns :execrows
+WITH protected AS (
+  SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)]) AS id
+  FROM want w
+  CROSS JOIN LATERAL (
+    SELECT sr.id, sr.same_as_run_id FROM search_run sr
+    WHERE sr.want_id = w.id
+    ORDER BY sr.started_at DESC, sr.id DESC
+    LIMIT 1
+  ) l
+  WHERE w.status NOT IN ('available', 'failed', 'canceled')
+),
+kept AS (
+  SELECT s.id, s.same_as_run_id FROM search_run s
+  WHERE s.started_at >= $1::timestamptz
+     OR s.id IN (SELECT id FROM protected)
+)
 DELETE FROM search_run r
 WHERE r.started_at < $1::timestamptz
-  AND r.id NOT IN (
-    SELECT unnest(ARRAY[l.id, COALESCE(l.same_as_run_id, l.id)])
-    FROM want w
-    CROSS JOIN LATERAL (
-      SELECT sr.id, sr.same_as_run_id FROM search_run sr
-      WHERE sr.want_id = w.id
-      ORDER BY sr.started_at DESC, sr.id DESC
-      LIMIT 1
-    ) l
-    WHERE w.status NOT IN ('available', 'failed', 'canceled')
-  )
+  AND r.id NOT IN (SELECT id FROM protected)
+  AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.same_as_run_id = r.id)
 `
 
 // Delete runs that started before before, except an unfulfilled want's latest
-// run and the run holding its release rows: deleting the holder would cascade
-// to rows PruneSearchRunReleases keeps.
+// run and the run holding its release rows (deleting the holder would cascade
+// to rows PruneSearchRunReleases keeps), and except a run that a kept run
+// reads its releases from: deleting it would clear the repeat's
+// same_as_run_id and turn the repeat into a change. A run's same_as_run_id
+// always names a holder, never another repeat, so one level is enough.
 func (q *Queries) PruneSearchRuns(ctx context.Context, before time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneSearchRuns, before)
 	if err != nil {

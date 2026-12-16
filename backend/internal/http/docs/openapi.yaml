@@ -5832,6 +5832,7 @@ components:
         outcome:
           enum:
             - grabbed
+            - proposed
             - grab_failed
             - nothing_acceptable
             - nothing_found
@@ -5974,7 +5975,7 @@ components:
           type: string
         verdict:
           enum:
-            - grabbed
+            - picked
             - runner_up
             - rejected
             - excluded
@@ -6003,7 +6004,7 @@ components:
           type:
             - array
             - "null"
-        grabbed:
+        picked:
           items:
             $ref: "#/components/schemas/SearchRunRelease"
           type:
@@ -6022,7 +6023,7 @@ components:
             - array
             - "null"
       required:
-        - grabbed
+        - picked
         - runnerUp
         - rejected
         - excluded

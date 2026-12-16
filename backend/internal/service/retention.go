@@ -23,10 +23,11 @@ const (
 	// RetentionSupersededReleases keeps a run's releases this long after a
 	// later run of the same want found something different.
 	RetentionSupersededReleases = 30 * 24 * time.Hour
-	// RetentionGrabbedReleases keeps a grabbing run's releases.
+	// RetentionGrabbedReleases keeps the releases of a run that grabbed or
+	// proposed its pick.
 	RetentionGrabbedReleases = 90 * 24 * time.Hour
 	// RetentionSearchRuns keeps search runs, except the run an unfulfilled
-	// want's latest result is read from.
+	// want's latest result is read from and a run a kept run repeats.
 	RetentionSearchRuns = 90 * 24 * time.Hour
 	// RetentionIndexerOutcomes keeps how each indexer answered each search.
 	RetentionIndexerOutcomes = 30 * 24 * time.Hour

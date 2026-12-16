@@ -351,9 +351,9 @@ func (s *SearchHistoryService) runDetail(ctx context.Context, run model.SearchRu
 		Run:               run,
 		Indexers:          indexers,
 		ReleasesFromRunID: holder.ID,
-		ReleasesExpired:   holder.ReleasesPrunedAt != nil || run.ReleasesPrunedAt != nil,
+		ReleasesExpired:   holder.ReleasesPrunedAt != nil,
 		Releases: model.SearchRunReleases{
-			Grabbed:  []model.SearchRunRelease{},
+			Picked:   []model.SearchRunRelease{},
 			RunnerUp: []model.SearchRunRelease{},
 			Rejected: []model.SearchRunRelease{},
 			Excluded: []model.SearchRunRelease{},
@@ -368,8 +368,8 @@ func (s *SearchHistoryService) runDetail(ctx context.Context, run model.SearchRu
 	}
 	for _, rel := range releases {
 		switch rel.Verdict {
-		case model.SearchVerdictGrabbed:
-			detail.Releases.Grabbed = append(detail.Releases.Grabbed, rel)
+		case model.SearchVerdictPicked:
+			detail.Releases.Picked = append(detail.Releases.Picked, rel)
 		case model.SearchVerdictRunnerUp:
 			detail.Releases.RunnerUp = append(detail.Releases.RunnerUp, rel)
 		case model.SearchVerdictRejected:

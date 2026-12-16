@@ -47,7 +47,7 @@ func TestSearchFingerprint(t *testing.T) {
 			[]indexer.IndexerOutcome{idx[0], {IndexerID: 8, Status: indexer.OutcomeEmpty}}, []model.SearchRunRelease{a, b}),
 		"verdict": func() []byte {
 			b2 := b
-			b2.Verdict = model.SearchVerdictGrabbed
+			b2.Verdict = model.SearchVerdictPicked
 			return searchFingerprint(model.SearchOutcomeNothingAcceptable, idx, []model.SearchRunRelease{a, b2})
 		}(),
 		"gate": func() []byte {

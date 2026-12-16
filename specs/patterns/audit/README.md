@@ -115,9 +115,9 @@ Search evidence is kept per run, not per verdict:
 | Evidence | Default |
 | --- | --- |
 | A run's releases, once a later run of the want found something different | 30 days after that later run |
-| A grabbing run's releases | 90 days |
+| The releases of a run that grabbed or proposed its pick | 90 days |
 | The releases the latest run of an unfulfilled want reads | While the want isn't `available`, `failed` or `canceled` |
-| Search runs | 90 days, except the latest run of an unfulfilled want and the run holding its releases |
+| Search runs | 90 days, except the latest run of an unfulfilled want, the run holding its releases, and a run that a kept run repeats (so pruning never turns a repeat into a change) |
 | Indexer outcomes | 30 days |
 | Match decisions | Forever (the supersession chain is the story) |
 | Hygiene findings — dismissed | Forever (so they don't re-surface) |
@@ -161,14 +161,15 @@ The event shape is designed against two producers at opposite ends — if it fit
 Owned by [acquisition](../../modules/acquisition/README.md#decision-logging); satisfies `REQ-SEARCH-004`, `REQ-SEARCH-005` and `REQ-SEARCH-006`. Built: `SearchHistoryService` writes it, `search-history-get` and `search-runs-get` read it (`jobs.read`).
 
 - **Run:** every automatic search of a want is a `search_run`, keyed by the search's `search_id`, so its indexer outcomes (`indexer_search_outcome`) are its own. It holds the query, the outcome and counts. Outcomes:
-  - `grabbed`: a release was picked and sent (or parked as a proposal, with the detail "proposed for approval");
+  - `grabbed`: a release was picked and sent;
+  - `proposed`: a release was picked and parked as a proposal for approval; nothing was sent;
   - `grab_failed`: a release was picked but couldn't be sent, e.g. no default library; `outcome_detail` holds the error;
   - `nothing_acceptable`, `nothing_found`, `indexers_unavailable`.
-- **Evidence:** one `search_run_release` row per release considered (the same release on two indexers is two rows), with what the checks parsed, its verdict (`grabbed`, `runner_up`, `rejected`, `excluded`), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score.
+- **Evidence:** one `search_run_release` row per release considered (the same release on two indexers is two rows), with what the checks parsed, its verdict (`picked`, `runner_up`, `rejected`, `excluded`; the run's outcome says whether the pick was grabbed, proposed or failed to send), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score.
 - **Collapsing repeats.** Every run gets a row, but a run whose fingerprint (outcome, indexer statuses, and every release's verdict and reason) equals the want's previous run stores no release rows: `same_as_run_id` points at the run that holds them, and no event is written. The want counts its searches (`search_count`, `first_searched_at`, `last_searched_at`); the counters outlive pruning. This answers open question 1 without making events mutable.
-- **Event:** `search.completed`, Routine retention, written with the run when its result changed. `data` is `{outcome, resultCount, rejectedCount, excludedCount, runnerUpCount, indexers: {answered, empty, failed, unavailable}}`; the summary is a template with no title or release name ("Search found nothing acceptable among 47 releases"); evidence is `("search_run", id)`.
+- **Event:** `search.completed`, Routine retention, written with the run when its result changed. `data` is `{outcome, resultCount, rejectedCount, excludedCount, runnerUpCount, indexers: {answered, empty, failed, unavailable}}`; the summary is a template with no title or release name ("Search found nothing acceptable among 47 releases", "Search proposed a release from 12 releases for approval"); evidence is `("search_run", id)`.
 - **Subjects:** the want (primary), the media item, the quality profile and, for a season-scoped search, the sibling wants.
-- **Written** inside the grab's transaction on the grab path, so there's no grab without its run, and in a transaction of its own otherwise, including when the search fails. The actor is the acquisition worker's system principal. The interactive candidate search records no runs.
+- **Written** inside the grab's transaction on the grab path, so there's no grab without its run, and in a transaction of its own otherwise, including when the search fails. A search whose pick itself fails (its quality profile can't be loaded) records no run: nothing was decided, and its indexer outcomes are still kept. The actor is the acquisition worker's system principal. The interactive candidate search records no runs.
 - A grab also produces `download.grabbed`, with the routing rule that fired, the library and the downloader as related subjects (unbuilt).
 
 ### Configuration changes (human, low volume, with a diff)

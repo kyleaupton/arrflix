@@ -203,11 +203,11 @@ func TestReqSearch004_SearchHistoryShowsWhatWasConsideredAndWhy(t *testing.T) {
 	}
 
 	rels := h.Latest.Releases
-	if len(rels.Grabbed) != 1 || len(rels.RunnerUp) != 1 || len(rels.Rejected) != 2 || len(rels.Excluded) != 1 {
+	if len(rels.Picked) != 1 || len(rels.RunnerUp) != 1 || len(rels.Rejected) != 2 || len(rels.Excluded) != 1 {
 		t.Fatalf("releases = %+v, want 1 grabbed, 1 runner-up, 2 rejected, 1 excluded", rels)
 	}
 
-	win := rels.Grabbed[0]
+	win := rels.Picked[0]
 	if win.GUID != "winner" || win.Stage != nil || win.Score == nil || win.Grouping != "single" {
 		t.Errorf("grabbed = %+v, want the winner, scored, with no stage", win)
 	}
@@ -244,7 +244,7 @@ func TestReqSearch004_SearchHistoryShowsWhatWasConsideredAndWhy(t *testing.T) {
 	// The run on its own reads the same.
 	var one model.SearchRunDetail
 	e.app.GET(t, "/api/v1/search-runs/"+run.ID.String(), &one, http.StatusOK)
-	if one.Run.ID != run.ID || len(one.Releases.Rejected) != 2 || len(one.Releases.Grabbed) != 1 || len(one.Indexers) != 1 {
+	if one.Run.ID != run.ID || len(one.Releases.Rejected) != 2 || len(one.Releases.Picked) != 1 || len(one.Indexers) != 1 {
 		t.Errorf("search-runs-get = %+v, want the same run with its releases and indexers", one)
 	}
 
@@ -357,7 +357,7 @@ func TestReqSearch005_EmptyAndFailedSearchesAreRecorded(t *testing.T) {
 		if str(h.Latest.Run.OutcomeDetail) == "" {
 			t.Error("grab_failed run has no detail")
 		}
-		if len(h.Latest.Releases.Grabbed) != 1 || h.Latest.Releases.Grabbed[0].GUID != "good" {
+		if len(h.Latest.Releases.Picked) != 1 || h.Latest.Releases.Picked[0].GUID != "good" {
 			t.Errorf("releases = %+v, want the pick", h.Latest.Releases)
 		}
 	})
@@ -551,6 +551,62 @@ func TestSearchHistory_Retention(t *testing.T) {
 		}
 	})
 
+	t.Run("a holder past 90 days with newer repeats stays a holder", func(t *testing.T) {
+		t.Parallel()
+		e := newHistoryEnv(t)
+		cam := historyRelease("cam", "The Matrix 1999 CAM x264", 10)
+		e.source.answer(cam)
+		for range 3 {
+			e.mustSearch(t)
+		}
+		e.source.answer(cam, historyRelease("ts", "The Matrix 1999 TS x264", 10))
+		e.mustSearch(t)
+
+		var holder, oldRepeat, newRepeat uuid.UUID
+		rows, err := e.app.Pool.Query(e.ctx, `SELECT id FROM search_run ORDER BY started_at, id`)
+		if err != nil {
+			t.Fatalf("list runs: %v", err)
+		}
+		var ids []uuid.UUID
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				t.Fatalf("scan run: %v", err)
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if len(ids) != 4 {
+			t.Fatalf("runs = %d, want 4", len(ids))
+		}
+		holder, oldRepeat, newRepeat = ids[0], ids[1], ids[2]
+		backdate := func(id uuid.UUID, age time.Duration) {
+			t.Helper()
+			if _, err := e.app.Pool.Exec(e.ctx, `UPDATE search_run SET started_at = $2, finished_at = $2 WHERE id = $1`,
+				id, time.Now().Add(-age)); err != nil {
+				t.Fatalf("backdate run: %v", err)
+			}
+		}
+		backdate(holder, 100*day)
+		backdate(oldRepeat, 95*day)
+		backdate(newRepeat, 10*day)
+
+		if _, err := e.app.Services.Retention.Prune(e.ctx, time.Now()); err != nil {
+			t.Fatalf("prune: %v", err)
+		}
+
+		e.app.GET(t, "/api/v1/search-runs/"+oldRepeat.String(), nil, http.StatusNotFound)
+		var run model.SearchRunDetail
+		e.app.GET(t, "/api/v1/search-runs/"+newRepeat.String(), &run, http.StatusOK)
+		if run.Run.SameAsRunID == nil || *run.Run.SameAsRunID != holder || run.ReleasesExpired || len(run.Releases.Rejected) != 1 {
+			t.Errorf("newer repeat = %+v, want it still reading the holder's release", run)
+		}
+		h := e.history(t)
+		if len(h.Changes) != 2 || h.Changes[0].ID != ids[3] || h.Changes[1].ID != holder {
+			t.Errorf("changes = %+v, want only the two real results", h.Changes)
+		}
+	})
+
 	t.Run("a grab's releases", func(t *testing.T) {
 		t.Parallel()
 		e := newHistoryEnv(t)
@@ -589,6 +645,70 @@ func TestSearchHistory_Retention(t *testing.T) {
 			t.Errorf("grab's release rows after 91 days = %d, want 0", n)
 		}
 	})
+}
+
+// TestSearchHistory_ProposedPick proves a pick parked for approval is recorded
+// as proposed, not grabbed: the release is the run's pick, the event says it
+// was proposed, and its release rows follow a grab's 90-day retention once a
+// later run supersedes it.
+func TestSearchHistory_ProposedPick(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	e := newHistoryEnv(t)
+	if _, err := e.app.Repo.SetTrackingAutonomy(e.ctx, e.want.TrackingID, string(model.AutonomyPropose), string(model.AutonomyPropose)); err != nil {
+		t.Fatalf("set autonomy propose: %v", err)
+	}
+	e.source.answer(
+		historyRelease("good", "The Matrix 1999 1080p BluRay x264-GRP", 50),
+		historyRelease("runner", "The Matrix 1999 1080p BluRay x264-RUN", 5),
+	)
+	claimWant(t, e.ctx, e.app.Repo, e.want.ID)
+	if got := e.mustSearch(t); got != service.OutcomeProposed {
+		t.Fatalf("outcome = %v, want proposed", got)
+	}
+
+	h := e.history(t)
+	if h.Latest == nil || h.Latest.Run.Outcome != model.SearchOutcomeProposed || h.Latest.Run.OutcomeDetail != nil {
+		t.Fatalf("latest = %+v, want a proposed run with no detail", h.Latest)
+	}
+	if h.Summary.Outcome == nil || *h.Summary.Outcome != model.SearchOutcomeProposed {
+		t.Errorf("summary outcome = %v, want proposed", h.Summary.Outcome)
+	}
+	rels := h.Latest.Releases
+	if len(rels.Picked) != 1 || rels.Picked[0].GUID != "good" || rels.Picked[0].Verdict != model.SearchVerdictPicked {
+		t.Errorf("picked = %+v, want the good release", rels.Picked)
+	}
+	if len(rels.RunnerUp) != 1 || rels.RunnerUp[0].GUID != "runner" {
+		t.Errorf("runner-up = %+v, want the runner release", rels.RunnerUp)
+	}
+	var summary string
+	if err := e.app.Pool.QueryRow(e.ctx, `SELECT summary FROM activity_event WHERE kind = 'search.completed'`).Scan(&summary); err != nil {
+		t.Fatalf("read search event: %v", err)
+	}
+	if summary != "Search proposed a release from 2 releases for approval" {
+		t.Errorf("event summary = %q", summary)
+	}
+
+	// A later, different run supersedes the proposal's; its rows still
+	// follow the 90-day rule, not the 30-day one.
+	proposed := h.Latest.Run.ID
+	e.source.answer()
+	e.mustSearch(t)
+	rows := func() int {
+		return e.count(t, `SELECT count(*) FROM search_run_release WHERE run_id = $1`, proposed)
+	}
+	if _, err := e.app.Services.Retention.Prune(e.ctx, time.Now().Add(31*day)); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if n := rows(); n != 2 {
+		t.Errorf("proposal's release rows after 31 days = %d, want 2 (kept 90 days)", n)
+	}
+	if _, err := e.app.Services.Retention.Prune(e.ctx, time.Now().Add(89*day)); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if n := rows(); n != 2 {
+		t.Errorf("proposal's release rows after 89 days = %d, want 2", n)
+	}
 }
 
 // TestSearchHistory_Authorization proves the read operations sit under

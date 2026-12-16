@@ -58,6 +58,8 @@ func (e SearchCompleted) Summary() string {
 	switch e.Outcome {
 	case model.SearchOutcomeGrabbed:
 		return fmt.Sprintf("Search grabbed a release from %s", releases(e.ResultCount))
+	case model.SearchOutcomeProposed:
+		return fmt.Sprintf("Search proposed a release from %s for approval", releases(e.ResultCount))
 	case model.SearchOutcomeGrabFailed:
 		return fmt.Sprintf("Search picked a release from %s but couldn't send it", releases(e.ResultCount))
 	case model.SearchOutcomeNothingAcceptable:

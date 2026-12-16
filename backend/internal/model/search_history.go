@@ -12,6 +12,9 @@ type SearchRunOutcome string
 const (
 	// SearchOutcomeGrabbed: a release was picked and sent.
 	SearchOutcomeGrabbed SearchRunOutcome = "grabbed"
+	// SearchOutcomeProposed: a release was picked and parked as a proposal for
+	// a person to approve; nothing was sent.
+	SearchOutcomeProposed SearchRunOutcome = "proposed"
 	// SearchOutcomeGrabFailed: a release was picked but couldn't be sent, e.g.
 	// no default library to route it to. The run's OutcomeDetail says why.
 	SearchOutcomeGrabFailed SearchRunOutcome = "grab_failed"
@@ -27,7 +30,9 @@ const (
 type SearchReleaseVerdict string
 
 const (
-	SearchVerdictGrabbed  SearchReleaseVerdict = "grabbed"
+	// SearchVerdictPicked: the search's choice. Whether it was sent is the
+	// run's outcome: grabbed, proposed or grab_failed.
+	SearchVerdictPicked   SearchReleaseVerdict = "picked"
 	SearchVerdictRunnerUp SearchReleaseVerdict = "runner_up"
 	SearchVerdictRejected SearchReleaseVerdict = "rejected"
 	SearchVerdictExcluded SearchReleaseVerdict = "excluded"
@@ -79,7 +84,7 @@ type SearchRunRelease struct {
 	Protocol    string               `json:"protocol"`
 	Grouping    string               `json:"grouping" enum:"single,pack"`
 	Parsed      SearchReleaseParsed  `json:"parsed"`
-	Verdict     SearchReleaseVerdict `json:"verdict" enum:"grabbed,runner_up,rejected,excluded"`
+	Verdict     SearchReleaseVerdict `json:"verdict" enum:"picked,runner_up,rejected,excluded"`
 	Stage       *SearchReleaseStage  `json:"stage"`
 	Gate        *string              `json:"gate"`
 	Detail      *string              `json:"detail"`
@@ -97,7 +102,7 @@ type SearchRun struct {
 	StartedAt        time.Time        `json:"startedAt"`
 	FinishedAt       time.Time        `json:"finishedAt"`
 	Query            SearchRunQuery   `json:"query"`
-	Outcome          SearchRunOutcome `json:"outcome" enum:"grabbed,grab_failed,nothing_acceptable,nothing_found,indexers_unavailable"`
+	Outcome          SearchRunOutcome `json:"outcome" enum:"grabbed,proposed,grab_failed,nothing_acceptable,nothing_found,indexers_unavailable"`
 	OutcomeDetail    *string          `json:"outcomeDetail"`
 	ResultCount      int              `json:"resultCount"`
 	RunnerUpCount    int              `json:"runnerUpCount"`
@@ -121,7 +126,7 @@ type IndexerSearchOutcome struct {
 
 // SearchRunReleases are a run's releases grouped by verdict, best first.
 type SearchRunReleases struct {
-	Grabbed  []SearchRunRelease `json:"grabbed"`
+	Picked   []SearchRunRelease `json:"picked"`
 	RunnerUp []SearchRunRelease `json:"runnerUp"`
 	Rejected []SearchRunRelease `json:"rejected"`
 	Excluded []SearchRunRelease `json:"excluded"`
