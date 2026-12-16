@@ -323,3 +323,59 @@ func TestTriString(t *testing.T) {
 		}
 	}
 }
+
+// TestEvalUnknownFields: a field the Subject marks unknown resolves as
+// unavailable, so its comparison is Unknown rather than a comparison against
+// the zero value, and Kleene logic carries that through not/and/or.
+func TestEvalUnknownFields(t *testing.T) {
+	t.Parallel()
+	reg := NewRegistry()
+	s := searchSubject().WithUnknown("candidate.seeders")
+
+	seedersLow := leaf(OpLt, fld("candidate.seeders"), litInt(5))
+	isBluRay := leaf(OpContains, fld("candidate.title"), litStr("BluRay"))
+	isWeb := leaf(OpContains, fld("candidate.title"), litStr("WEB-DL"))
+
+	tests := []struct {
+		name string
+		cond *Condition
+		want Tri
+	}{
+		{"comparison", seedersLow, Unknown},
+		{"equality", leaf(OpEq, fld("candidate.seeders"), litInt(0)), Unknown},
+		{"not", branch(OpNot, seedersLow), Unknown},
+		{"and with true", branch(OpAnd, seedersLow, isBluRay), Unknown},
+		{"and with false", branch(OpAnd, seedersLow, isWeb), False},
+		{"or with true", branch(OpOr, seedersLow, isBluRay), True},
+		{"or with false", branch(OpOr, seedersLow, isWeb), Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := reg.Eval(tt.cond, s, model.PhaseSearch).Result; got != tt.want {
+				t.Errorf("Eval = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("same tree on a known value is definite", func(t *testing.T) {
+		t.Parallel()
+		if got := reg.Eval(seedersLow, searchSubject(), model.PhaseSearch).Result; got == Unknown {
+			t.Errorf("Eval on a known value = Unknown, want definite")
+		}
+	})
+
+	t.Run("UnknownFields lists only unknown fields asked about", func(t *testing.T) {
+		t.Parallel()
+		tree := branch(OpOr,
+			seedersLow,
+			leaf(OpEq, fld("mediainfo.video_codec"), litEnum("H.265")),
+			branch(OpNot, leaf(OpGt, fld("candidate.seeders"), litInt(1))),
+			isBluRay,
+		)
+		got := UnknownFields(s, reg.Eval(tree, s, model.PhaseSearch).Trace)
+		if len(got) != 1 || got[0] != "candidate.seeders" {
+			t.Errorf("UnknownFields = %v, want [candidate.seeders]", got)
+		}
+	})
+}

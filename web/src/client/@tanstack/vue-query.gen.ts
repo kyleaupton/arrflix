@@ -2117,9 +2117,9 @@ export const qualityUpdateProfileMutation = (options?: Partial<Options<QualityUp
 };
 
 /**
- * Test a quality profile against a release title
+ * Test a quality profile against a release
  *
- * Parses the title in the profile's domain and returns the engine's verdict: bin, pass/reject, score, and rules traces.
+ * Simulates the profile's verdict on a release, for the title it is for, as a real grab would decide it: bin, pass/reject, score, and rules traces. Omitted inputs are unknown and listed in missing when the profile needed them. Changes nothing.
  */
 export const qualityTestProfileMutation = (options?: Partial<Options<QualityTestProfileData>>): UseMutationOptions<QualityTestProfileResponse, QualityTestProfileError, Options<QualityTestProfileData>> => {
     const mutationOptions: UseMutationOptions<QualityTestProfileResponse, QualityTestProfileError, Options<QualityTestProfileData>> = {
@@ -2319,9 +2319,9 @@ export const rolesListOptions = (options?: Options<RolesListData>) => queryOptio
 });
 
 /**
- * Dry-run routing rules against a download candidate
+ * Dry-run routing rules against a release
  *
- * Evaluates at the grab moment and returns the per-rule tri-state dispatch record.
+ * Simulates dispatch for a release and the title it is for, as a real grab would decide it, at the grab moment: the per-rule tri-state dispatch record and the resolved action set. Omitted inputs are unknown and listed in missing when an evaluated rule asked for them. Changes nothing.
  */
 export const routingEvaluateMutation = (options?: Partial<Options<RoutingEvaluateData>>): UseMutationOptions<RoutingEvaluateResponse, RoutingEvaluateError, Options<RoutingEvaluateData>> => {
     const mutationOptions: UseMutationOptions<RoutingEvaluateResponse, RoutingEvaluateError, Options<RoutingEvaluateData>> = {

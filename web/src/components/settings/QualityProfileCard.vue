@@ -16,7 +16,7 @@ import type {
   BinKey,
   QualityBinSize,
   ProfileFormat,
-  QualityEvaluation,
+  QualityTestResult,
   Trace,
   FieldDefinition,
 } from '@/client/types.gen'
@@ -314,7 +314,7 @@ const toggleExpand = () => {
 // ----- Test panel -----
 
 const testTitle = ref('')
-const testResult = ref<QualityEvaluation | null>(null)
+const testResult = ref<QualityTestResult | null>(null)
 const testError = ref<string | null>(null)
 
 const testMutation = useMutation({
@@ -607,6 +607,11 @@ const traceRows = computed(() => flattenTrace(testResult.value?.Trace))
               — {{ testResult.RejectReason.Detail }}
             </span>
           </div>
+
+          <p v-if="testResult.missing?.length" class="text-muted-foreground">
+            Not checked, because it wasn't given:
+            {{ testResult.missing.map((m) => m.label).join(', ') }}
+          </p>
 
           <div v-if="traceRows.length">
             <span class="text-xs font-medium text-muted-foreground block mb-1">Trace</span>

@@ -12,7 +12,7 @@ import {
   nameTemplatesListOptions,
   downloadersListOptions,
 } from '@/client/@tanstack/vue-query.gen'
-import type { Evaluation } from '@/client/types.gen'
+import type { RoutingSimulation } from '@/client/types.gen'
 import RoutingRuleCard from '@/components/settings/RoutingRuleCard.vue'
 import { problemMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -88,7 +88,7 @@ const moveRule = (index: number, delta: number) => {
 // Dry-run panel — evaluate a release title against the rules at grab.
 const dryRunTitle = ref('')
 const dryRunMediaType = ref<'movie' | 'series'>('movie')
-const dryRunResult = ref<Evaluation | null>(null)
+const dryRunResult = ref<RoutingSimulation | null>(null)
 const dryRunError = ref<string | null>(null)
 
 const dryRunMutation = useMutation({
@@ -108,24 +108,7 @@ const handleDryRun = () => {
   dryRunMutation.mutate({
     body: {
       mediaType: dryRunMediaType.value,
-      candidate: {
-        title: dryRunTitle.value,
-        filename: '',
-        link: '',
-        guid: '',
-        indexer: '',
-        indexerId: 0,
-        indexerFlags: [],
-        categories: [],
-        protocol: 'torrent',
-        publishDate: new Date().toISOString(),
-        size: 0,
-        seeders: 0,
-        peers: 0,
-        age: 0,
-        ageHours: 0,
-        grabs: 0,
-      },
+      candidate: { title: dryRunTitle.value },
     },
   })
 }
@@ -295,6 +278,10 @@ const finalSlots = computed(() => {
         <p v-if="dryRunError" class="text-sm text-destructive">{{ dryRunError }}</p>
 
         <div v-if="dryRunResult" class="space-y-4">
+          <p v-if="dryRunResult.missing?.length" class="text-sm text-muted-foreground">
+            Not checked, because it wasn't given:
+            {{ dryRunResult.missing.map((m) => m.label).join(', ') }}
+          </p>
           <!-- Per-rule tri-state results -->
           <div class="space-y-2">
             <div

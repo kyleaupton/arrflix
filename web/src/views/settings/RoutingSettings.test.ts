@@ -9,7 +9,8 @@ import {
   handleRoutingGetFields,
   handleRoutingListRules,
 } from '@/client/msw.gen'
-import type { Evaluation } from '@/client/types.gen'
+import { HttpResponse } from 'msw'
+import type { RoutingEvaluateData, RoutingSimulation } from '@/client/types.gen'
 import { server } from '@/test/server'
 import { renderWithApp } from '@/test/render'
 import RoutingSettings from './RoutingSettings.vue'
@@ -24,12 +25,13 @@ function settingsReads() {
   ]
 }
 
-function evaluation(overrides: Partial<Evaluation> = {}): Evaluation {
+function evaluation(overrides: Partial<RoutingSimulation> = {}): RoutingSimulation {
   return {
     rules: [],
     fired: [],
     final: {},
     fellBack: { downloader: true, library: true, nameTemplate: true },
+    missing: [],
     ...overrides,
   }
 }
@@ -67,4 +69,42 @@ test('REQ-PATH-002: the dry run shows an unset save location as left to the down
   await dryRun('Dune.2021.1080p.BluRay.x264-GRP')
 
   expect(await screen.findByText('Not set: the downloader decides')).toBeInTheDocument()
+})
+
+test("REQ-MCP-004: the dry run sends only the title and media type, and names what wasn't given", async () => {
+  const sent: RoutingEvaluateData['body'][] = []
+  server.use(
+    ...settingsReads(),
+    handleRoutingEvaluate(async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json(
+        evaluation({
+          missing: [
+            { path: 'candidate.seeders', label: 'Seeders' },
+            { path: 'candidate.size', label: 'Size' },
+          ],
+        }),
+      )
+    }),
+  )
+  renderWithApp(RoutingSettings)
+
+  await dryRun('Dune.2021.1080p.BluRay.x264-GRP')
+
+  expect(
+    await screen.findByText("Not checked, because it wasn't given: Seeders, Size"),
+  ).toBeInTheDocument()
+  expect(sent).toEqual([
+    { mediaType: 'movie', candidate: { title: 'Dune.2021.1080p.BluRay.x264-GRP' } },
+  ])
+})
+
+test('REQ-MCP-004: the dry run shows no missing line when nothing was missing', async () => {
+  server.use(...settingsReads(), handleRoutingEvaluate({ body: evaluation() }))
+  renderWithApp(RoutingSettings)
+
+  await dryRun('Dune.2021.1080p.BluRay.x264-GRP')
+
+  expect(await screen.findByText('Not set: the downloader decides')).toBeInTheDocument()
+  expect(screen.queryByText(/Not checked, because/)).not.toBeInTheDocument()
 })

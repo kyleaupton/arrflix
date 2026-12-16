@@ -54,6 +54,12 @@ type Subject struct {
 	Release Release
 	Media   MediaFields `namespace:"media"`
 	Want    *WantFields `namespace:"want"` // nil until acquisition assembles it
+
+	// unknown holds the field paths whose values weren't given. Only a
+	// simulation marks any: a real grab knows every value it holds, while a
+	// simulated release can omit, say, its seeder count. An unknown field
+	// reads as unavailable, never as its zero value.
+	unknown map[string]struct{}
 }
 
 // MediaFields contains TMDB/media metadata
@@ -196,6 +202,27 @@ func (s Subject) WithSeriesInfo(season, episode *int, episodeTitle *string) Subj
 	s.Media.Episode = episode
 	s.Media.EpisodeTitle = episodeTitle
 	return s
+}
+
+// WithUnknown marks field paths as unknown: their values weren't given, so
+// rules and the quality profile's structural checks treat them as unavailable
+// instead of reading the zero value the Subject holds.
+func (s Subject) WithUnknown(paths ...string) Subject {
+	next := make(map[string]struct{}, len(s.unknown)+len(paths))
+	for p := range s.unknown {
+		next[p] = struct{}{}
+	}
+	for _, p := range paths {
+		next[p] = struct{}{}
+	}
+	s.unknown = next
+	return s
+}
+
+// IsUnknown reports whether the field path was marked unknown.
+func (s Subject) IsUnknown(path string) bool {
+	_, ok := s.unknown[path]
+	return ok
 }
 
 // WithMediaInfo sets the mediainfo fields on the Release half (import time)

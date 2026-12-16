@@ -7,9 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
-	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
-	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/routing"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
@@ -177,49 +175,36 @@ func (h *Routing) GetFields(ctx context.Context, _ *RoutingGetFieldsInput) (*Rou
 
 // ----- Evaluate -----
 
-// routingEvaluateBody is the dry-run request shape: the raw candidate plus
-// the explicit media type the caller wants the rules evaluated against.
-// Parse requires a domain, so the caller has to commit to one. Evaluation
-// always runs at the grab moment — routing's moment; per-moment preview is a
-// later editor concern.
-type routingEvaluateBody struct {
-	MediaType string                  `json:"mediaType" required:"true" enum:"movie,series" doc:"Media type to evaluate against (movie or series). Required — parsing is domain-dispatched."`
-	Candidate model.DownloadCandidate `json:"candidate" doc:"The download candidate to evaluate"`
+// RoutingEvaluateInput is the dry-run request: the media type the rules are
+// evaluated against (parsing is domain-dispatched, so the caller commits to
+// one), the release (only its title is required) and, optionally, the title
+// it is for. Evaluation always runs at the grab moment, routing's moment.
+type RoutingEvaluateInput struct {
+	Body struct {
+		MediaType string                `json:"mediaType" required:"true" enum:"movie,series" doc:"Media type to evaluate against (movie or series). Required — parsing is domain-dispatched."`
+		Candidate SimulationReleaseBody `json:"candidate" doc:"The release to evaluate; omitted fields are unknown"`
+		Media     *simulationMediaBody  `json:"media,omitempty" doc:"The title the release is for: a library title, or its facts"`
+	}
 }
 
-type RoutingEvaluateInput struct {
-	Body routingEvaluateBody
+// RoutingSimulation is the dispatch record a real grab of the release would
+// get, flattened, plus the inputs it wasn't given that an evaluated rule asked
+// for.
+type RoutingSimulation struct {
+	routing.Evaluation
+	Missing []model.MissingInput `json:"missing" doc:"Inputs that weren't given and that an evaluated rule asked for; the verdict didn't take them into account. Empty when nothing was missing."`
 }
 
 type RoutingEvaluateOutput struct {
-	Body routing.Evaluation
+	Body RoutingSimulation
 }
 
 func (h *Routing) Evaluate(ctx context.Context, input *RoutingEvaluateInput) (*RoutingEvaluateOutput, error) {
-	// Map the explicit media type onto a parsing domain. The enum tag on the
-	// body field rejects anything other than movie/series before we get here;
-	// this switch is the belt to that suspenders, surfacing the same 422 with
-	// an explicit detail message if a future code path bypasses the tag.
-	var domain parsing.Domain
-	switch model.MediaType(input.Body.MediaType) {
-	case model.MediaTypeMovie:
-		domain = parsing.DomainMovie
-	case model.MediaTypeSeries:
-		domain = parsing.DomainSeries
-	default:
-		return nil, apperrors.Validation("media type is required to evaluate routing rules — pick movie or series",
-			apperrors.Field("body.mediaType", "must be 'movie' or 'series'"),
-		).Op("RoutingHandler.Evaluate")
-	}
-
-	q := parsing.Parse(input.Body.Candidate.Title, domain)
-	subject := model.NewSubject(input.Body.Candidate, q)
-
-	_, eval, err := h.svc.Routing.Dispatch(ctx, subject)
+	out, err := h.svc.Routing.Simulate(ctx, model.MediaType(input.Body.MediaType), input.Body.Candidate.toRelease(), input.Body.Media.toMedia())
 	if err != nil {
 		return nil, err
 	}
-	return &RoutingEvaluateOutput{Body: eval}, nil
+	return &RoutingEvaluateOutput{Body: RoutingSimulation{Evaluation: out.Evaluation, Missing: out.Missing}}, nil
 }
 
 // ----- Register -----
@@ -294,9 +279,9 @@ func (h *Routing) RegisterHumachi(api huma.API) {
 		OperationID: "routing-evaluate",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/routing/evaluate",
-		Summary:     "Dry-run routing rules against a download candidate",
-		Description: "Evaluates at the grab moment and returns the per-rule tri-state dispatch record.",
+		Summary:     "Dry-run routing rules against a release",
+		Description: "Simulates dispatch for a release and the title it is for, as a real grab would decide it, at the grab moment: the per-rule tri-state dispatch record and the resolved action set. Omitted inputs are unknown and listed in missing when an evaluated rule asked for them. Changes nothing.",
 		Tags:        []string{"routing"},
-		Errors:      errsWrite,
+		Errors:      errs(errsRead, errsWrite),
 	}, h.Evaluate)
 }

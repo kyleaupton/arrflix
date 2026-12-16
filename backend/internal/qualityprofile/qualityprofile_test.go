@@ -443,3 +443,60 @@ func TestProfile_StrictlyBetterQuality(t *testing.T) {
 		})
 	}
 }
+
+// TestGateUnknownInputs: a structural check whose input wasn't given is
+// skipped, not read as zero, and Missing names the input it skipped.
+func TestGateUnknownInputs(t *testing.T) {
+	t.Parallel()
+	reg := rules.NewRegistry()
+	p := sizeProfile() // min 5 seeders; band on BluRay-1080p
+
+	t.Run("unknown seeders skip the minimum", func(t *testing.T) {
+		t.Parallel()
+		s := subj("BluRay", "1080p", "", 0, 0, "").WithUnknown("candidate.seeders", "candidate.size")
+		if ok, reason := p.Gate(reg, s, model.PhaseSearch); !ok {
+			t.Errorf("passed=false reason=%+v, want pass with seeders unknown", reason)
+		}
+	})
+
+	t.Run("a known zero seeders still rejects", func(t *testing.T) {
+		t.Parallel()
+		s := withRuntime(subj("BluRay", "1080p", "", 0, 1000, ""), 10)
+		if ok, reason := p.Gate(reg, s, model.PhaseSearch); ok || reason.Gate != "min_seeders" {
+			t.Errorf("ok=%v reason=%+v, want reject on min_seeders", ok, reason)
+		}
+	})
+
+	t.Run("unknown size skips the band", func(t *testing.T) {
+		t.Parallel()
+		s := withRuntime(subj("BluRay", "1080p", "", 10, 0, ""), 10).WithUnknown("candidate.size")
+		if ok, reason := p.Gate(reg, s, model.PhaseSearch); !ok {
+			t.Errorf("passed=false reason=%+v, want pass with size unknown", reason)
+		}
+	})
+
+	t.Run("Missing names what a check needed", func(t *testing.T) {
+		t.Parallel()
+		s := subj("BluRay", "1080p", "", 0, 0, "").WithUnknown("candidate.seeders", "candidate.size", "media.runtime", "candidate.indexer")
+		got := p.Missing(reg, s, model.PhaseSearch)
+		want := []string{"candidate.seeders", "candidate.size", "media.runtime"}
+		if len(got) != len(want) {
+			t.Fatalf("Missing = %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("Missing = %v, want %v", got, want)
+			}
+		}
+	})
+
+	t.Run("Missing leaves out checks the profile doesn't make", func(t *testing.T) {
+		t.Parallel()
+		q := testProfile()
+		q.MinSeeders = 0
+		s := subj("BluRay", "1080p", "", 0, 0, "").WithUnknown("candidate.seeders", "candidate.size", "media.runtime")
+		if got := q.Missing(reg, s, model.PhaseSearch); len(got) != 0 {
+			t.Errorf("Missing = %v, want none (no minimum, no size band)", got)
+		}
+	})
+}
