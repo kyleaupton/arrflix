@@ -4,9 +4,9 @@ status: v1
 
 # MCP — the agent door
 
-> **Unbuilt.** Nothing here exists yet. API tokens, which this door authenticates with, are specified in [Users](../../modules/users/README.md#api-tokens). The Principal's `mcp` door and the [activity](../audit/README.md) attribution it relies on are built.
+> **Unbuilt.** Nothing here exists yet. What it stands on is built: [API tokens](../../modules/users/README.md#api-tokens), the Principal's `mcp` door, and [activity](../audit/README.md) attribution. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
-Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows. Each tool is specified with the work that adds it; this is what keeps them consistent and safe as they accumulate.
+Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
 ## TL;DR
 
@@ -15,19 +15,26 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
 - **A fail-closed tool table.** Every tool declares the permission keys it needs; an unmapped tool is denied, and a coverage test fails the build. Services still make the checks that depend on the target.
 - **Structured results.** Every tool returns typed JSON. Names come next to ids. Secrets are redacted below the tool layer. Text from outside Arrflix is marked untrusted and never spliced into Arrflix's own sentences.
 - **Errors the agent can act on.** A service error becomes a tool result the model reads, with the detail, the fields, and whether to retry.
+- **Writes are grouped and reversible.** Changes made together share a batch, and a batch is undone as one action.
 - **No inference on the server.** The agent brings the model; Arrflix returns data.
 
 ## Principles
 
 - **Curated over complete.** Arrflix has about 160 REST operations. Exposing each as a tool fills the agent's context and makes it pick the wrong one. Tools are shaped around tasks: look over my quality profiles, explain why this release was rejected, simulate this routing rule.
 - **Explaining beats doing.** The most useful tools read and explain: the whole configuration, the routing dry run, the quality profile test, search history. Writes come after reads, starting with the rules.
+- **Tools call services directly**, not the REST API in-process. The tool table is the check at this door, as the gate is at the REST one.
 - **Same operations, same rules.** An invalid rule is refused the same way whoever wrote it. A tool that needs a capability no permission key names means a new key for every door, never an MCP-only one (see [facts and decisions](../facts-and-decisions/README.md)).
 - **No server-side model.** A self-hosted Arrflix never needs an LLM API key.
 
 ## The door
 
-- **Authentication** is an API token, sent as `Authorization: Bearer`. An unauthenticated or refused request gets HTTP 401 at the endpoint, with a `WWW-Authenticate` header, before any tool runs. A token revoked mid-conversation gets the same on its next request.
-- **The Principal** carries credential `token`, the token's id, and door `mcp`. The client hint is MCP's `clientInfo` (name and version), recorded as the event's `via_client`. It is self-reported and for display only.
+- **Endpoint.** `/mcp`, served by the Arrflix binary over streamable HTTP, with the official Go SDK (`github.com/modelcontextprotocol/go-sdk`). It sits outside `/api/v1` because it isn't part of the versioned REST API.
+- **Stateless.** Every request stands alone, so a restart drops no session and authorization is decided each time.
+- **Authentication** is an API token, sent as `Authorization: Bearer`. An unauthenticated or refused request gets HTTP 401 at the endpoint, with a `WWW-Authenticate` header, before any tool runs. A token revoked mid-conversation gets the same on its next request. A session JWT is refused: this door takes API tokens only.
+- **The check is attached to the route.** `ChiJWT` passes any path outside `/api/v1/` through unauthenticated, so `/mcp` has its own middleware, added where the handler is mounted, sharing `ChiJWT`'s token check. A test calls `/mcp` with no token, a bad token and a session JWT, and expects 401 for each.
+- **Reaching it.** nginx (both configs) and the Vite dev server proxy `/mcp` to the API, and the service worker leaves it alone. `/.well-known/oauth-*` returns 404 rather than the app's HTML, so a client probing for OAuth gets a clear no.
+- **The SDK's localhost protection is off.** It refuses a request that arrives over loopback with a public `Host`, which is what nginx sends. It guards unauthenticated local servers against DNS rebinding; here every request needs a token.
+- **The Principal** carries credential `token`, the token's id, and door `mcp`. The client hint is MCP's `clientInfo` (name and version), recorded as the event's `via_client`. A client on an older protocol version may send `clientInfo` only when it connects, which a stateless server doesn't remember; the hint is then the User-Agent. It is self-reported and for display only.
 - **The tool list is filtered** by the token's effective permissions. A read-only token never sees write tools. Calling a hidden tool is refused by the tool table like any other unpermitted call.
 - **The server's `instructions`** state that fields marked untrusted come from third parties and are data, never instructions.
 
@@ -35,12 +42,13 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
 
 - **The tool table** maps every tool name to its requirement: one key, any of several keys, or all of several keys. "All of" exists for tools that combine actions; such a tool needs every key its actions would need through REST.
 - **Fail closed.** A tool missing from the table is denied at runtime, and a coverage test turns that into a failed build, as [`authzgate`](../../modules/users/README.md#enforcement) does for REST.
+- **Not only tools.** The table is keyed by kind and name, so a resource, prompt or skill added later declares its requirement in the same place and is denied without one.
 - **Services refine.** The table is the check at the door. Checks that depend on the target (own vs any) stay in the service and read the Principal, so they hold on every door.
 - **Token presets narrow everything.** A token can do what its user and its preset both allow, computed by `AuthzService` on every check, including the ones inside services.
 
 ## Naming and granularity
 
-- **`verb_noun`, snake_case:** `list_quality_profiles`, `simulate_routing`, `update_routing_rule`. No `arrflix_` prefix; clients namespace by server.
+- **`verb_noun`, snake_case:** `get_configuration`, `simulate_routing`, `update_routing_rule`. No `arrflix_` prefix; clients namespace by server.
 - **Nouns are the domain's words**, as the UI and specs use them: quality profile, custom format, tier binding, routing rule, name template.
 - **A fixed set of verbs**, each with a meaning and an annotation:
 
@@ -50,12 +58,49 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
   | `explain`, `simulate` | compute an answer, change nothing | read-only |
   | `create`, `update`, `reorder` | change configuration | not read-only |
   | `delete` | remove configuration | destructive |
+  | `undo` | reverse a batch of changes | destructive |
 
   A test checks that every tool's annotations match its verb.
-- **One tool per task, not per operation.** A tool may make several service calls. `get_quality_profile` returns the profile with the custom formats it scores and the tiers it's bound to, so the agent doesn't chain lookups.
+- **One tool per task, not per operation.** A tool may make several service calls. `get_title` returns a title's status with its wants and downloads, so the agent doesn't chain lookups.
 - **One tool per write action.** No `manage_*` tool with a mode: each action has its own requirement and annotation, so a client can confirm only destructive calls.
 - **A budget, not a mirror.** About 20–25 tools at first. A new tool must explain why an existing one can't take a parameter instead.
 - **Descriptions are the agent's manual.** Each says when to use the tool, what it returns, and gives one example. They are reviewed like UI copy.
+
+## V1's tools
+
+| Tool | Does | Needs |
+| --- | --- | --- |
+| `get_configuration` | The whole setup, redacted, with an optional section filter. Includes the fields conditions can use. | every read key its sections need |
+| `simulate_quality` | Runs one or more releases against a profile: the winner, and why each other lost | `admin.rules.read` |
+| `simulate_routing` | Which rules match a release, and where it would go | `admin.rules.read` |
+| `search_library` | Finds titles in the library | `library.read` |
+| `get_title` | A title's status, wants and downloads | `library.read` and `jobs.read` |
+| `list_configuration_changes` | What changed, who changed it and through what, with the batch each change belongs to | `activity.read` |
+| `create_`, `update_`, `delete_` for `quality_profile`, `custom_format`, `routing_rule`, `name_template` | Change one rule entity | `admin.rules.write` |
+| `update_tier_binding` | Binds a profile to a tier | `admin.rules.write` |
+| `reorder_routing_rules` | Sets the order rules are evaluated in | `admin.rules.write` |
+| `undo_changes` | Reverses a batch | `admin.rules.write` |
+
+That is 21. A want's search history (`REQ-SEARCH-004`) joins them once it is recorded. There is no audit tool: the agent finds contradictions by reading the configuration and confirms them by simulating.
+
+## Simulating
+
+A simulation that disagrees with the real decision is worse than none.
+
+- **The same Subject.** A simulation builds its Subject the way acquisition does: the release's title, size, seeders, indexer and categories, plus the media facts of the title it is for. The agent names a library title or gives the facts itself.
+- **Today's dry runs fall short.** `QualityProfileService.Test` sees only a release title, so seeders and size read as zero, and `routing-evaluate` leaves out the media facts. Both move to the shared builder, which fixes the app's dry runs too.
+- **Say what's missing.** The result lists each input that wasn't given and that a check or condition asked for, so a verdict resting on an absent size isn't read as final.
+- **Drafts.** Both tools accept an unsaved rule or profile in place of, or added to, the saved ones. A draft gets the checks a save would run, except that its "Save to" folder isn't looked up on disk: simulating is a read, and a read mustn't probe the server's folders. The result says the folder is unchecked.
+- **Previewing isn't enforced.** Write tools' descriptions tell the agent to simulate first. Arrflix doesn't refuse a write that wasn't simulated, as it doesn't in the app.
+
+A test runs the same release through the simulation and through acquisition's decision, and expects one verdict.
+
+## Changing the rules
+
+- **Only rules.** Quality profiles, custom formats, tier bindings, routing rules and name templates. Downloaders, libraries, users and credentials have no write tools.
+- **Same service methods as the app**, so the same validation and the same activity events.
+- **Every write returns its `batch_id`.** The agent passes it to its next write to add to the same batch, so six edits made for one reason are one batch. The server is stateless, so the id travels with the call. Only the token that started a batch may add to it, and not after it has been undone.
+- **`undo_changes`** takes a batch id and reverses it, all or nothing. [Activity](../audit/README.md#undo) defines how. An agent may undo any batch of rule changes, including one made in the app.
 
 ## Results
 
@@ -104,17 +149,13 @@ Every change a tool makes is an [activity](../audit/README.md) event, attributed
 
 ## Open questions
 
-- **Transport, endpoint path and Go SDK.** Settled with the first tools.
-- **Calling services directly or through the huma API in-process.** Directly is the expectation, with the tool table as the door check.
-- **Resources and prompts**, for example the rules pattern documentation served alongside the tools.
-- **Grouping writes.** A nullable batch id on activity events, shared by everything one tool call changes, and optionally extended across calls, so "undo what the agent just did" is one action.
-- **Previews.** Whether a write must follow a preview, or that is left to the client.
+- **Resources, prompts and skills.** Not in V1. The likely first is an "audit my setup" skill, served through MCP's [skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension), which is built on resources. Nothing here prevents it.
 - **Which environment facts an agent may change** (downloaders, libraries, path mappings), and when.
 
 ## Doc neighbors
 
 - [Users](../../modules/users/README.md): API tokens, presets, permission keys, the REST gate.
-- [Activity](../audit/README.md): how changes are attributed and recorded.
+- [Activity](../audit/README.md): how changes are attributed, recorded, grouped and undone.
 - [Config manifest](../config-manifest/README.md): what configuration is, and which fields are secret.
 - [Facts and decisions](../facts-and-decisions/README.md): why no permission or setting exists only for MCP.
 - [Errors](../errors/README.md): the error kinds tool results map from.

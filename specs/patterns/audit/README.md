@@ -6,7 +6,7 @@ status: v1
 
 Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), and the session lifecycle is recorded as `session.*` events; there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)). Search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`) follows in V1.1.
+> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), and the session lifecycle is recorded as `session.*` events; there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)), search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`), and batches with undo (`REQ-MCP-008`, [unbuilt](#undo)). The read surfaces in the app follow in V1.1.
 
 ## TL;DR
 
@@ -16,7 +16,7 @@ Arrflix keeps a record of what happened, who or what made it happen, and why. A 
 - **Events are about entities, plural.** A link table attaches each event to every entity it concerns. Any entity's timeline, and any user's page, is one indexed query.
 - **Written with the change, in the same transaction.** No change without its event; no event for a change that rolled back. Services and workers write them, from the request's Principal.
 - **Retention is per kind, and evidence expires before the story.** "Searched; 47 releases considered" outlives the 47 per-release rows.
-- **Configuration changes carry before/after snapshots**, secrets redacted. That is what makes undo possible later, and what makes agent-driven writes safe to allow.
+- **Configuration changes carry before/after snapshots**, secrets redacted. That is what makes [undo](#undo) possible, and what makes agent-driven writes safe to allow.
 
 ## Vocabulary
 
@@ -148,7 +148,7 @@ A producer:
 
 ## First producers
 
-The event shape is designed against two producers at opposite ends — if it fits both, it fits the rest. Configuration changes ship in V1; search history in V1.1.
+The event shape is designed against two producers at opposite ends — if it fits both, it fits the rest. Both ship in V1.
 
 ### Search history (automated, high volume, with evidence)
 
@@ -182,6 +182,29 @@ Which entities are configuration, which of their fields are secret, and how they
 
 **Guard.** An integration test (`TestReqAct001_EveryConfigKindRecordsItsWrites`) holds a table keyed by manifest kind, listing each kind's write operations; it runs each through the API and asserts it records its one event. It fails when a manifest kind has no entry (other than kinds declared as having no writer, today `size_defaults`), when an entry's verbs differ from the events `activity.Registered` declares for that kind, or when a registered event about configuration that isn't a `<kind>.<verb>` (the reorder) has no entry of its own. The cascades and default demotions have entries of their own too.
 
+### Undo
+
+> **Unbuilt.** `REQ-MCP-008`.
+
+**Batches.** `activity_event` gains a nullable `batch_id`. Every configuration write gets one, through any door, and all the events the write records share it, cascades included. Through [MCP](../mcp/README.md#changing-the-rules), later writes can join an earlier batch. Events from before batches existed have none and can't be undone.
+
+**What can be undone.** A batch whose events are all about rules: quality profiles, custom formats, tier bindings, routing rules and name templates. One that also touches a downloader, library or setting is refused, since a redacted secret can't be restored and those are facts about the server, not choices.
+
+**How.** Undo works out each entity's state before and after the batch, then restores the before, in one transaction and in an order that satisfies references:
+
+- **An updated entity** gets its earlier snapshot back.
+- **A created entity** is deleted.
+- **A deleted entity** is recreated with its original id, so its timeline continues and references to it resolve.
+- **A reorder** puts the earlier order back.
+
+**It refuses instead of overwriting.** Before writing, each entity's current state is compared with its state after the batch. Any difference refuses the whole undo with a Conflict naming what changed, when and by whom. The tier grid is compared only in the cells the batch changed. A restored entity is validated like any save, so a rule whose library has since been deleted is refused with the reason.
+
+**Rule order.** A rule's snapshot leaves out its position, so `routing_rule.created` and `.deleted` also carry the rule's place in the list as `data.index`. An undone delete puts the rule back there, or last if the list is now shorter. A delete recorded without an index can't be undone.
+
+**Undo is a change.** It writes ordinary events in a batch of its own, with `data.undoes` naming the batch it reversed. History is never rewritten, and undoing the undo is how to redo.
+
+**Operation.** One service method behind the REST API and the `undo_changes` tool, under `admin.rules.write`.
+
 Change history is not a backup. Retention can prune it, and rebuilding the whole configuration at a past moment would mean replaying every event. Export, import and whole-configuration versions are the manifest's concern.
 
 ## Existing tables
@@ -202,13 +225,13 @@ Existing rows are not backfilled into events; timelines start when their produce
 - **Compliance-grade audit.** Rows are not signed or tamper-evident.
 - **Replace logs.** Operational and runtime detail stays in logs.
 - **Replace per-subsystem workspaces.** The matcher inbox, the hygiene dashboard and the request queue stay; Activity links into them.
-- **Undo.** Snapshots make it possible; the operation is unbuilt design (see open questions).
+- **Restore the whole configuration.** Undo reverses one batch of rule changes. Going back to a past moment is the [config manifest](../config-manifest/README.md)'s concern.
 
 ## Open questions
 
 1. **Coalescing repeats.** A want searched every few hours writes many identical `nothing_acceptable` events. Collapse consecutive identical outcomes into one event with a count and last-seen time ("searched 14 times since Tuesday, nothing acceptable")? Lean: yes for `search.completed` only, as an explicit exception to append-only; it also gives `REQ-SEARCH-006` a real cumulative count.
-2. **Grouping for undo.** An agent session that changes six rules is one intent. Record a group id on events made in one batch, so "revert this batch" is possible? Lean: yes, decided with undo.
-3. **Permission to read.** A new `activity.read` key for the admin perspective, alongside the permission-key split for rules? Decided with the key split.
+2. **Grouping for undo. (Answered: `batch_id`, see [Undo](#undo).)**
+3. **Permission to read. (Answered: `activity.read`, granted to admins.)**
 4. **Directory name.** This doc lives at `patterns/audit/`, linked from many specs. Rename to `patterns/activity/` and update links?
 5. **Hygiene for configuration.** Contradictory or never-matching rules are configuration entropy. A hygiene category, or something else? Raised here because the evidence would be events; owned by [hygiene](../../modules/hygiene/README.md).
 
