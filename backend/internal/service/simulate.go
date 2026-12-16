@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -239,6 +241,20 @@ func libraryMedia(ctx context.Context, r *repo.Repository, mediaType model.Media
 		sm.Runtime = &rt
 	}
 	return sm, true, nil
+}
+
+// draftFields takes the field problems out of a draft's validation error,
+// placed under the simulation argument that holds the draft. Any other error
+// is returned as it is.
+func draftFields(err error, arg string) ([]apperrors.FieldError, error) {
+	if !apperrors.IsValidation(err) {
+		return nil, err
+	}
+	fields := slices.Clone(apperrors.FieldsOf(err))
+	for i := range fields {
+		fields[i].Location = "body." + arg + "." + strings.TrimPrefix(fields[i].Location, "body.")
+	}
+	return fields, nil
 }
 
 // missingInputs labels the missing field paths from the field registry.

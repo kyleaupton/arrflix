@@ -4,7 +4,7 @@ status: v1
 
 # MCP — the agent door
 
-> **Partly built.** The door, authorization, errors and the six read tools exist, in `backend/internal/mcpserver`. Simulating drafts and everything under [Changing the rules](#changing-the-rules) are unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
+> **Partly built.** The door, authorization, errors and the six read tools, simulated drafts included, exist in `backend/internal/mcpserver`. Everything under [Changing the rules](#changing-the-rules) is unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
 Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
@@ -92,6 +92,7 @@ A simulation that disagrees with the real decision is worse than none.
 - **Say what's missing.** An input that wasn't given is unknown, never zero: a rule comparing it is `Unknown`, and the seeder minimum or size band it feeds is skipped. `media.type` is always known. The result's `missing` lists, as `{path, label}`, each unknown input that a check or condition asked for (a gate or format condition, an evaluated routing rule, the seeder minimum, or a size band's `candidate.size` and `media.runtime`), so a verdict resting on an absent size isn't read as final. A later-phase field isn't missing. An explicit 0 is a real 0.
 - **Several releases compete as they would in a search.** `simulate_quality` returns each one's verdict and what decided against it. Releases that tie on quality and score are split on seeders, then size, so an absent one is listed in `missing` there too. It judges releases only: relevance to the title, past failures and the preference for season packs belong to acquisition.
 - **Drafts.** Both tools accept an unsaved rule or profile in place of, or added to, the saved ones. A draft gets the checks a save would run, except that its "Save to" folder isn't looked up on disk: simulating is a read, and a read mustn't probe the server's folders. The result says the folder is unchecked.
+- **What a draft is.** The whole entity, in the fields a save takes, plus an `id` when it would replace a saved one. `simulate_routing` takes a `rule`, with an optional `position` so an order can be tried before it is set; without one, a new rule is last, where a save puts it. `simulate_quality` takes a `profile` in place of `profileId`, and a `customFormat` for whichever profile is used, with the `weight` that profile would give it.
 - **Previewing isn't enforced.** Write tools' descriptions tell the agent to simulate first. Arrflix doesn't refuse a write that wasn't simulated, as it doesn't in the app.
 
 A test runs the same release through the simulation and through acquisition's decision, and expects one verdict.

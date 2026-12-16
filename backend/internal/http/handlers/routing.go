@@ -200,7 +200,7 @@ type RoutingEvaluateOutput struct {
 }
 
 func (h *Routing) Evaluate(ctx context.Context, input *RoutingEvaluateInput) (*RoutingEvaluateOutput, error) {
-	out, err := h.svc.Routing.Simulate(ctx, model.MediaType(input.Body.MediaType), input.Body.Candidate.toRelease(), input.Body.Media.toMedia())
+	out, err := h.svc.Routing.Simulate(ctx, model.MediaType(input.Body.MediaType), input.Body.Candidate.toRelease(), input.Body.Media.toMedia(), nil)
 	if err != nil {
 		return nil, err
 	}

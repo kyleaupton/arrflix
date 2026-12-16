@@ -12,6 +12,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/logger"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/service"
 )
@@ -99,8 +101,12 @@ var schemaOptions = &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonsc
 	reflect.TypeFor[uuid.UUID](): {
 		Type: "string", Format: "uuid", Pattern: "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
 	},
-	reflect.TypeFor[time.Time](): {Type: "string", Format: "date-time"},
-	reflect.TypeFor[Untrusted](): {Type: "string", Title: thirdParty},
+	reflect.TypeFor[time.Time]():          {Type: "string", Format: "date-time"},
+	reflect.TypeFor[Untrusted]():          {Type: "string", Title: thirdParty},
+	reflect.TypeFor[conditionTree]():      {Type: "object"},
+	reflect.TypeFor[parsing.Source]():     {Type: "string", Enum: binValues(func(b parsing.Bin) parsing.Source { return b.Source })},
+	reflect.TypeFor[parsing.Resolution](): {Type: "string", Enum: binValues(func(b parsing.Bin) parsing.Resolution { return b.Resolution })},
+	reflect.TypeFor[parsing.Modifier]():   {Type: "string", Enum: binValues(func(b parsing.Bin) parsing.Modifier { return b.Modifier })},
 	reflect.TypeFor[traceView](): {
 		Type: "object", Title: thirdParty,
 		Description: "How the condition tree was evaluated. Each node has op and result (true, false or unknown). " +
@@ -115,6 +121,17 @@ func enumOf[T ~string](values ...T) []any {
 		out[i] = string(v)
 	}
 	return out
+}
+
+// binValues lists the values one part of a quality takes across both domains.
+func binValues[T ~string](part func(parsing.Bin) T) []any {
+	var values []T
+	for _, b := range slices.Concat(parsing.Vocabulary(parsing.DomainMovie), parsing.Vocabulary(parsing.DomainSeries)) {
+		if v := part(b); !slices.Contains(values, v) {
+			values = append(values, v)
+		}
+	}
+	return enumOf(values...)
 }
 
 // addTool registers a tool. Its annotations come from its verb, its schemas
