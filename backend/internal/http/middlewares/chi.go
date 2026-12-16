@@ -255,10 +255,50 @@ func ChiJWT(secret string, tokens TokenAuthenticator, log *logger.Logger) func(h
 
 // serveToken is ChiJWT's API token path.
 func serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, tokens TokenAuthenticator, log *logger.Logger, raw string) {
+	ctx, err := authenticateToken(r, tokens, log, raw, model.DoorAPI)
+	if err != nil {
+		writeProblem(w, err)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// ChiAPIToken guards the MCP endpoint: an API token is the only credential it
+// takes, so a browser session's JWT is refused. Attach it to the route itself,
+// because ChiJWT lets every path outside /api/v1/ through.
+//
+// A 401 carries WWW-Authenticate, which MCP clients need to recognise it.
+func ChiAPIToken(tokens TokenAuthenticator, log *logger.Logger, door model.Door) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || raw == "" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="arrflix"`)
+				writeProblem(w, apperrors.Unauthenticatedf("missing API token"))
+				return
+			}
+			ctx, err := r.Context(), error(apperrors.Unauthenticatedf("this endpoint takes an API token"))
+			if strings.HasPrefix(raw, service.APITokenPrefix) {
+				ctx, err = authenticateToken(r, tokens, log, raw, door)
+			}
+			if err != nil {
+				if apperrors.IsUnauthenticated(err) {
+					w.Header().Set("WWW-Authenticate", `Bearer realm="arrflix", error="invalid_token"`)
+				}
+				writeProblem(w, err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// authenticateToken checks an API token and returns the request's context
+// carrying a token principal through door.
+func authenticateToken(r *http.Request, tokens TokenAuthenticator, log *logger.Logger, raw string, door model.Door) (context.Context, error) {
 	ctx := r.Context()
 	if tokens == nil {
-		writeProblem(w, apperrors.Unauthenticatedf("invalid token"))
-		return
+		return nil, apperrors.Unauthenticatedf("invalid token")
 	}
 	userID, tokenID, err := tokens.Authenticate(ctx, raw)
 	if err != nil {
@@ -276,15 +316,13 @@ func serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, token
 			}
 			ev.Msg("api token refused")
 		}
-		writeProblem(w, err)
-		return
+		return nil, err
 	}
 	// Best effort: a failure to record the use never fails the request.
 	if err := tokens.TouchLastUsed(ctx, tokenID); err != nil && log != nil {
 		log.Error().Err(err).Str("token_id", tokenID.String()).Msg("record api token use")
 	}
-	ctx = principal.With(ctx, principal.Token(userID, tokenID, model.DoorAPI, r.UserAgent()))
-	next.ServeHTTP(w, r.WithContext(ctx))
+	return principal.With(ctx, principal.Token(userID, tokenID, door, r.UserAgent())), nil
 }
 
 // tokenIdentity reads the user (sub) and session (sid) a token was issued for.

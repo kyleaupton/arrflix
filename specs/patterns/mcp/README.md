@@ -4,7 +4,7 @@ status: v1
 
 # MCP — the agent door
 
-> **Unbuilt.** Nothing here exists yet. What it stands on is built: [API tokens](../../modules/users/README.md#api-tokens), the Principal's `mcp` door, and [activity](../audit/README.md) attribution. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
+> **Partly built.** The door, authorization, errors and `get_configuration` exist, in `backend/internal/mcpserver`. The other tools, and everything under [Changing the rules](#changing-the-rules), are unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
 Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
@@ -32,7 +32,7 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
 - **Stateless.** Every request stands alone, so a restart drops no session and authorization is decided each time.
 - **Authentication** is an API token, sent as `Authorization: Bearer`. An unauthenticated or refused request gets HTTP 401 at the endpoint, with a `WWW-Authenticate` header, before any tool runs. A token revoked mid-conversation gets the same on its next request. A session JWT is refused: this door takes API tokens only.
 - **The check is attached to the route.** `ChiJWT` passes any path outside `/api/v1/` through unauthenticated, so `/mcp` has its own middleware, added where the handler is mounted, sharing `ChiJWT`'s token check. A test calls `/mcp` with no token, a bad token and a session JWT, and expects 401 for each.
-- **Reaching it.** nginx (both configs) and the Vite dev server proxy `/mcp` to the API, and the service worker leaves it alone. `/.well-known/oauth-*` returns 404 rather than the app's HTML, so a client probing for OAuth gets a clear no.
+- **Reaching it.** nginx (both configs) and the Vite dev server proxy `/mcp` to the API, and the service worker leaves it alone. `/.well-known/` returns 404 rather than the app's HTML, so a client probing for OAuth gets a clear no.
 - **The SDK's localhost protection is off.** It refuses a request that arrives over loopback with a public `Host`, which is what nginx sends. It guards unauthenticated local servers against DNS rebinding; here every request needs a token.
 - **The Principal** carries credential `token`, the token's id, and door `mcp`. The client hint is MCP's `clientInfo` (name and version), recorded as the event's `via_client`. A client on an older protocol version may send `clientInfo` only when it connects, which a stateless server doesn't remember; the hint is then the User-Agent. It is self-reported and for display only.
 - **The tool list is filtered** by the token's effective permissions. A read-only token never sees write tools. Calling a hidden tool is refused by the tool table like any other unpermitted call.
@@ -40,9 +40,9 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
 
 ## Authorization
 
-- **The tool table** maps every tool name to its requirement: one key, any of several keys, or all of several keys. "All of" exists for tools that combine actions; such a tool needs every key its actions would need through REST.
+- **The tool table** maps every tool name to the keys it needs, all of them. A tool that combines actions needs every key its actions would need through REST.
 - **Fail closed.** A tool missing from the table is denied at runtime, and a coverage test turns that into a failed build, as [`authzgate`](../../modules/users/README.md#enforcement) does for REST.
-- **Not only tools.** The table is keyed by kind and name, so a resource, prompt or skill added later declares its requirement in the same place and is denied without one.
+- **Not only tools.** The table is keyed by kind and name, so a resource, prompt or skill added later declares its requirement in the same place and is denied without one. A request for any other MCP method is refused until the gate has a check for it.
 - **Services refine.** The table is the check at the door. Checks that depend on the target (own vs any) stay in the service and read the Principal, so they hold on every door.
 - **Token presets narrow everything.** A token can do what its user and its preset both allow, computed by `AuthzService` on every check, including the ones inside services.
 
@@ -112,7 +112,7 @@ A test runs the same release through the simulation and through acquisition's de
 
 ## Errors
 
-Two channels. A **protocol error** (JSON-RPC) is for a malformed call: an unknown tool, or arguments that don't match the schema. The MCP SDK produces these. Everything a service returns is a **tool result with `isError: true`**, which the model reads and can act on, mapped from the [error kind](../errors/README.md) in one function:
+Two channels. A **protocol error** (JSON-RPC) is for a call that can't reach a tool: an unknown tool or method. The MCP SDK produces these. Everything else is a **tool result with `isError: true`**, which the model reads and can act on. Arguments that don't match the schema are a Validation result, and a service's error is mapped from the [error kind](../errors/README.md) in one function:
 
 | Kind | What the result says |
 | --- | --- |
@@ -120,10 +120,10 @@ Two channels. A **protocol error** (JSON-RPC) is for a malformed call: an unknow
 | NotFound | What wasn't found, and which `list_` tool finds the right id. |
 | Conflict | The service's detail, which is written as the next step to take. |
 | Forbidden | Which permission is missing, and which token preset carries it. Unlike REST, the key is named: the caller is an authenticated token holder, and knowing it is how the token gets fixed. |
-| BadGateway | Which upstream failed, its message in `upstream_message`, and `retryable: true`. |
+| BadGateway | That an upstream failed, with which one and its message in `upstream_message`, and `retryable: true`. |
 | Internal | A generic message and the request id that matches the log line. The detail stays hidden. |
 
-`structuredContent` on an error is `{kind, detail, fields, retryable}`, plus `upstream_message` for BadGateway. A test covers each kind's mapping.
+`structuredContent` on an error is `{kind, detail, fields, retryable}`, plus `upstream_message` for BadGateway and `request_id` for Internal. A tool that runs out of time returns kind `timeout`. A test covers each kind's mapping.
 
 ## Long-running work
 

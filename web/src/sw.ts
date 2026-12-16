@@ -27,11 +27,11 @@ declare let self: ServiceWorkerGlobalScope & {
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
-// Serve the cached app shell for SPA navigations, except anything under /api —
-// those must hit the network so the backend answers them as normal.
+// Serve the cached app shell for SPA navigations, except the paths the backend
+// answers.
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL('index.html'), {
-    denylist: [/^\/api/],
+    denylist: [/^\/api/, /^\/mcp$/, /^\/\.well-known\//],
   }),
 )
 
