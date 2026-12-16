@@ -31,7 +31,7 @@ type fakeProwlarr struct {
 
 func newFakeProwlarr(t *testing.T) (*fakeProwlarr, *IndexerService) {
 	t.Helper()
-	f := &fakeProwlarr{stored: prowlarr.IndexerOutput{
+	return newFakeProwlarrWith(t, prowlarr.IndexerOutput{
 		ID:             1,
 		Name:           "Private Tracker",
 		Implementation: cardigannImplementation,
@@ -47,7 +47,13 @@ func newFakeProwlarr(t *testing.T) (*fakeProwlarr, *IndexerService) {
 			{Name: "freeleech", Type: "checkbox", Value: true},
 			{Name: "baseSettings.queryLimit", Type: "number", Value: float64(10)},
 		},
-	}}
+	})
+}
+
+// newFakeProwlarrWith serves stored, which must have ID 1.
+func newFakeProwlarrWith(t *testing.T, stored prowlarr.IndexerOutput) (*fakeProwlarr, *IndexerService) {
+	t.Helper()
+	f := &fakeProwlarr{stored: stored}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	return f, NewIndexerService(nil, logger.New(false), srv.URL, "test-key")
@@ -187,14 +193,108 @@ func TestIndexerService_GetMasksCardigannSecrets(t *testing.T) {
 	assertMasked(t, out)
 }
 
-func TestIndexerService_NonCardigannPassesThrough(t *testing.T) {
+func TestIndexerService_BuiltinBaseURLStaysVisible(t *testing.T) {
 	t.Parallel()
 	ix := &prowlarr.IndexerOutput{Implementation: "Newznab", Fields: []*starr.FieldOutput{
 		{Name: "baseUrl", Type: "textbox", Value: "https://example.test"},
+		{Name: "apiKey", Type: "textbox", Value: indexerSecretMask},
+		{Name: "additionalParameters", Type: "textbox", Value: "&key=secret"},
+		{Name: "passkey", Type: "textbox", Value: ""},
 	}}
 	maskIndexerSecrets(ix)
-	if got := outputValue(ix, "baseUrl"); got != "https://example.test" {
-		t.Errorf("baseUrl = %v, want it unmasked", got)
+	for name, want := range map[string]any{
+		"baseUrl": "https://example.test", "apiKey": indexerSecretMask,
+		"additionalParameters": indexerSecretMask, "passkey": "",
+	} {
+		if got := outputValue(ix, name); got != want {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// builtinSecretCase is a built-in indexer with one setting Prowlarr returns
+// in clear.
+type builtinSecretCase struct {
+	name           string
+	implementation string
+	secretField    string
+	secret         string
+	visibleField   string
+	visible        string
+}
+
+var builtinSecretCases = []builtinSecretCase{
+	{"MyAnonamouse mamId", "MyAnonamouse", "mamId", "mam-session-secret", "baseUrl", "https://www.myanonamouse.net/"},
+	{"SceneHD passkey", "SceneHD", "passkey", "passkey-secret", "baseUrl", "https://scenehd.org/"},
+	{"SpeedApp apiKey", "SpeedApp", "apiKey", "speedapp-secret", "email", "alice@example.test"},
+	{"Libble twoFactorAuthCode", "Libble", "twoFactorAuthCode", "123456", "username", "alice"},
+	{"Torznab additionalParameters", "Torznab", "additionalParameters", "&apikey=secret", "baseUrl", "https://torznab.example.test"},
+	{"Torrent RSS cookie", torrentRSSImplementation, "cookie", "uid=1; pass=x", "defaultReleaseSize", "2"},
+	{"Torrent RSS feed URL", torrentRSSImplementation, "baseUrl", "https://tracker.example.test/rss?passkey=abc", "defaultReleaseSize", "2"},
+}
+
+func (c builtinSecretCase) stored() prowlarr.IndexerOutput {
+	return prowlarr.IndexerOutput{
+		ID: 1, Name: c.implementation, Implementation: c.implementation,
+		ConfigContract: c.implementation + "Settings", Enable: true,
+		Fields: []*starr.FieldOutput{
+			{Name: c.secretField, Type: "textbox", Value: c.secret},
+			{Name: c.visibleField, Type: "textbox", Value: c.visible},
+			{Name: "username", Type: "textbox", Value: "alice"},
+		},
+	}
+}
+
+func TestIndexerService_BuiltinSecretsMaskedOnRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range builtinSecretCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, svc := newFakeProwlarrWith(t, c.stored())
+			read, err := svc.GetIndexer(t.Context(), 1)
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			list, err := svc.ListConfiguredIndexers(t.Context())
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			for _, ix := range []*prowlarr.IndexerOutput{read, list[0]} {
+				if got := outputValue(ix, c.secretField); got != indexerSecretMask {
+					t.Errorf("%s = %v, want the mask", c.secretField, got)
+				}
+				if got := outputValue(ix, c.visibleField); got != c.visible {
+					t.Errorf("%s = %v, want %v", c.visibleField, got, c.visible)
+				}
+			}
+		})
+	}
+}
+
+func TestIndexerService_BuiltinSaveWithMaskKeepsStoredSecret(t *testing.T) {
+	t.Parallel()
+	for _, c := range builtinSecretCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fake, svc := newFakeProwlarrWith(t, c.stored())
+			read, err := svc.GetIndexer(t.Context(), 1)
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			out, err := svc.SaveIndexerConfig(t.Context(), editInput(read))
+			if err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			if got := fake.storedValue(c.secretField); got != c.secret {
+				t.Errorf("stored %s after a masked save = %v, want it unchanged", c.secretField, got)
+			}
+			if got := fake.storedValue("username"); got != "bob" {
+				t.Errorf("stored username = %v, want the edit applied", got)
+			}
+			if got := outputValue(out, c.secretField); got != indexerSecretMask {
+				t.Errorf("save response %s = %v, want the mask", c.secretField, got)
+			}
+		})
 	}
 }
 

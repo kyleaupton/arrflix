@@ -16,39 +16,67 @@ const indexerSecretMask = "********"
 // driven by a Cardigann YAML definition.
 const cardigannImplementation = "Cardigann"
 
-// isCardigannSecret reports whether f is a setting of a Cardigann indexer
-// whose value must not leave Arrflix.
+// torrentRSSImplementation is Prowlarr's implementation name for the Torrent
+// RSS Feed indexer, whose feed URL usually embeds the user's passkey.
+const torrentRSSImplementation = "TorrentRssIndexer"
+
+// builtinSecretFields are settings of built-in indexers that Prowlarr 2.3.0
+// declares with no privacy on at least one indexer, so it returns them in
+// clear (e.g. MyAnonamouse mamId, SceneHD passkey, SpeedApp apiKey, Libble
+// twoFactorAuthCode, Newznab/Torznab additionalParameters, Torrent RSS
+// cookie). Fields Prowlarr does mark private come back as the mask already.
+var builtinSecretFields = map[string]bool{
+	"mamId":                true,
+	"passkey":              true,
+	"cookie":               true,
+	"apiKey":               true,
+	"twoFactorAuthCode":    true,
+	"additionalParameters": true,
+}
+
+// isIndexerSecret reports whether f is a setting of an indexer with the given
+// implementation whose value must not leave Arrflix. Empty values and values
+// already masked are left alone.
 //
-// Prowlarr masks the fields built-in indexers mark private, but it maps a
-// Cardigann definition's settings (MapCardigannField) with no privacy and
-// returns their stored values in clear. Definitions keep passwords in
-// `password` settings and API keys, passkeys, cookies and 2FA codes in plain
-// `text` ones (a `textbox` on the wire), so every non-empty password or
+// Cardigann: Prowlarr maps a definition's settings (MapCardigannField) with
+// no privacy and returns their stored values in clear. Definitions keep
+// passwords in `password` settings and API keys, passkeys, cookies and 2FA
+// codes in plain `text` ones (a `textbox` on the wire), so every password or
 // textbox setting is a secret except the username. definitionFile and the
 // dotted base settings (baseSettings.*, torrentBaseSettings.*) come from
 // Prowlarr's own settings classes, not the definition, and hold no secret.
-func isCardigannSecret(implementation string, f *starr.FieldOutput) bool {
-	if implementation != cardigannImplementation || f == nil {
-		return false
-	}
-	if f.Type != "password" && f.Type != "textbox" {
-		return false
-	}
-	if f.Name == "username" || f.Name == "definitionFile" || strings.Contains(f.Name, ".") {
+//
+// Built-in indexers: the fields in builtinSecretFields, plus baseUrl on the
+// Torrent RSS Feed indexer only. Other indexers' baseUrl is a public site
+// address and stays visible.
+func isIndexerSecret(implementation string, f *starr.FieldOutput) bool {
+	if f == nil {
 		return false
 	}
 	v, ok := f.Value.(string)
-	return ok && v != "" && v != indexerSecretMask
+	if !ok || v == "" || v == indexerSecretMask {
+		return false
+	}
+	if implementation == cardigannImplementation {
+		if f.Type != "password" && f.Type != "textbox" {
+			return false
+		}
+		return f.Name != "username" && f.Name != "definitionFile" && !strings.Contains(f.Name, ".")
+	}
+	if implementation == torrentRSSImplementation && f.Name == "baseUrl" {
+		return true
+	}
+	return builtinSecretFields[f.Name]
 }
 
-// maskIndexerSecrets replaces each Cardigann secret in ix with the mask, in
+// maskIndexerSecrets replaces each secret in ix with the mask, in
 // place. ix must be a fresh read: it is never forwarded to Prowlarr after.
 func maskIndexerSecrets(ix *prowlarr.IndexerOutput) {
 	if ix == nil {
 		return
 	}
 	for _, f := range ix.Fields {
-		if isCardigannSecret(ix.Implementation, f) {
+		if isIndexerSecret(ix.Implementation, f) {
 			f.Value = indexerSecretMask
 		}
 	}
