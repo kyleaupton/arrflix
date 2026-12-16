@@ -89,3 +89,8 @@ func checkJoin(ctx context.Context, r *repo.Repository, id uuid.UUID, events []m
 	}
 	return nil
 }
+
+// ListBatch returns every change of a batch, oldest first.
+func (s *ActivityService) ListBatch(ctx context.Context, id uuid.UUID) ([]model.ActivityEvent, error) {
+	return s.repo.ListActivityEventsByBatch(ctx, id)
+}

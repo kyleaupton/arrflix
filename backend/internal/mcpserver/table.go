@@ -31,6 +31,21 @@ var requirements = map[capability][]string{
 	{kindTool, "search_library"}:             {authz.LibraryRead},
 	{kindTool, "get_title"}:                  {authz.LibraryRead, authz.JobsRead},
 	{kindTool, "list_configuration_changes"}: {authz.ActivityRead},
+	{kindTool, "create_quality_profile"}:     {authz.AdminRulesWrite},
+	{kindTool, "update_quality_profile"}:     {authz.AdminRulesWrite},
+	{kindTool, "delete_quality_profile"}:     {authz.AdminRulesWrite},
+	{kindTool, "create_custom_format"}:       {authz.AdminRulesWrite},
+	{kindTool, "update_custom_format"}:       {authz.AdminRulesWrite},
+	{kindTool, "delete_custom_format"}:       {authz.AdminRulesWrite},
+	{kindTool, "create_routing_rule"}:        {authz.AdminRulesWrite},
+	{kindTool, "update_routing_rule"}:        {authz.AdminRulesWrite},
+	{kindTool, "delete_routing_rule"}:        {authz.AdminRulesWrite},
+	{kindTool, "create_name_template"}:       {authz.AdminRulesWrite},
+	{kindTool, "update_name_template"}:       {authz.AdminRulesWrite},
+	{kindTool, "delete_name_template"}:       {authz.AdminRulesWrite},
+	{kindTool, "update_tier_binding"}:        {authz.AdminRulesWrite},
+	{kindTool, "reorder_routing_rules"}:      {authz.AdminRulesWrite},
+	{kindTool, "undo_changes"}:               {authz.AdminRulesWrite},
 }
 
 // check reports whether held satisfies c's requirement, and which keys are

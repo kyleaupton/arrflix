@@ -10,6 +10,7 @@ import (
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
 	"github.com/kyleaupton/arrflix/internal/repo"
+	"github.com/kyleaupton/arrflix/internal/template"
 )
 
 // NameTemplatesService manages name templates. Each type always has exactly
@@ -40,7 +41,7 @@ func (s *NameTemplatesService) GetDefault(ctx context.Context, typ string) (mode
 
 // validateNameTemplateInput collects every field-level problem with the
 // supplied payload. Returns nil when valid.
-func validateNameTemplateInput(name, typ, template string, movieDirTemplate *string) *apperrors.Error {
+func validateNameTemplateInput(name, typ, fileTemplate string, showTemplate, seasonTemplate, movieDirTemplate *string) *apperrors.Error {
 	var fields []apperrors.FieldError
 	if name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
@@ -48,11 +49,25 @@ func validateNameTemplateInput(name, typ, template string, movieDirTemplate *str
 	if typ != "movie" && typ != "series" {
 		fields = append(fields, apperrors.Field("body.type", "must be 'movie' or 'series'"))
 	}
-	if template == "" {
+	if fileTemplate == "" {
 		fields = append(fields, apperrors.Field("body.template", "required"))
 	}
 	if typ == "movie" && (movieDirTemplate == nil || *movieDirTemplate == "") {
-		fields = append(fields, apperrors.Field("body.movie_dir_template", "required for movie type"))
+		fields = append(fields, apperrors.Field("body.movieDirTemplate", "required for movie type"))
+	}
+	for _, t := range []struct {
+		field string
+		text  *string
+	}{
+		{"template", &fileTemplate}, {"seriesShowTemplate", showTemplate},
+		{"seriesSeasonTemplate", seasonTemplate}, {"movieDirTemplate", movieDirTemplate},
+	} {
+		if t.text == nil {
+			continue
+		}
+		if err := template.Check(*t.text); err != nil {
+			fields = append(fields, apperrors.Field("body."+t.field, err.Error()))
+		}
 	}
 	if len(fields) > 0 {
 		return apperrors.Validation("invalid name template", fields...)
@@ -61,7 +76,7 @@ func validateNameTemplateInput(name, typ, template string, movieDirTemplate *str
 }
 
 func (s *NameTemplatesService) Create(ctx context.Context, name, typ, template string, showTemplate, seasonTemplate, movieDirTemplate *string, isDefault bool) (model.NameTemplate, error) {
-	if err := validateNameTemplateInput(name, typ, template, movieDirTemplate); err != nil {
+	if err := validateNameTemplateInput(name, typ, template, showTemplate, seasonTemplate, movieDirTemplate); err != nil {
 		return model.NameTemplate{}, err.Op("NameTemplatesService.Create")
 	}
 
@@ -103,7 +118,7 @@ func (s *NameTemplatesService) Create(ctx context.Context, name, typ, template s
 // type, is refused, since its type would be left without one.
 func (s *NameTemplatesService) Update(ctx context.Context, id uuid.UUID, name, typ, template string, showTemplate, seasonTemplate, movieDirTemplate *string, isDefault bool) (model.NameTemplate, error) {
 	const op = "NameTemplatesService.Update"
-	if err := validateNameTemplateInput(name, typ, template, movieDirTemplate); err != nil {
+	if err := validateNameTemplateInput(name, typ, template, showTemplate, seasonTemplate, movieDirTemplate); err != nil {
 		return model.NameTemplate{}, err.Op(op)
 	}
 
@@ -330,7 +345,7 @@ func (s *NameTemplatesService) parkForUndo(ctx context.Context, r *repo.Reposito
 // it under id when cur is nil, and records the change from cur. It runs the
 // checks a save runs.
 func (s *NameTemplatesService) restoreTemplate(ctx context.Context, r *repo.Repository, id uuid.UUID, cur *model.NameTemplate, target model.NameTemplate) error {
-	if err := validateNameTemplateInput(target.Name, target.Type, target.Template, target.MovieDirTemplate); err != nil {
+	if err := validateNameTemplateInput(target.Name, target.Type, target.Template, target.SeriesShowTemplate, target.SeriesSeasonTemplate, target.MovieDirTemplate); err != nil {
 		return notRestorable(err.Op("NameTemplatesService.restoreTemplate"), "name template", target.Name)
 	}
 	params := repo.CreateNameTemplateParams{

@@ -4,7 +4,7 @@ status: v1
 
 # MCP — the agent door
 
-> **Partly built.** The door, authorization, errors and the six read tools, simulated drafts included, exist in `backend/internal/mcpserver`. Everything under [Changing the rules](#changing-the-rules) is unbuilt. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
+> **Built**, in `backend/internal/mcpserver`, except a want's search history, which waits for it to be recorded. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
 Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
@@ -101,7 +101,9 @@ A test runs the same release through the simulation and through acquisition's de
 
 - **Only rules.** Quality profiles, custom formats, tier bindings, routing rules and name templates. Downloaders, libraries, users and credentials have no write tools.
 - **Same service methods as the app**, so the same validation and the same activity events.
-- **Every write returns its `batch_id`.** The agent passes it to its next write to add to the same batch, so six edits made for one reason are one batch. The server is stateless, so the id travels with the call. Only the token that started a batch may add to it, and not after it has been undone.
+- **Every write returns its `batchId`**, and what it changed. The agent passes it to its next write to add to the same batch, so six edits made for one reason are one batch. The server is stateless, so the id travels with the call. Only the token that started a batch may add to it, not after it has been undone, and never to an undo's own batch. A write that changes nothing and joins no batch returns a null `batchId`.
+- **The result lists every change**, cascades included, with the fields that differ. An update replaces the entity whole, so this is how the agent notices a field it dropped.
+- **An unknown id is NotFound**, deletes included, with the tool that lists the right ones. The services' deletes accept any id, so the tools check first.
 - **`undo_changes`** takes a batch id and reverses it, all or nothing. [Activity](../audit/README.md#undo) defines how. An agent may undo any batch of rule changes, including one made in the app.
 
 ## Results

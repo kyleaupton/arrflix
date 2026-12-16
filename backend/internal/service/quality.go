@@ -460,13 +460,22 @@ func (s *QualityProfileService) ListTierBindings(ctx context.Context) ([]model.T
 	return s.repo.ListTierBindings(ctx)
 }
 
-// BindTier binds a (tier, domain) selection to a concrete profile, replacing any
-// existing binding for that pair. The grid is one entity: the change is
-// recorded as tier_bindings/all, with the newly bound profile and the one it
-// replaced as related subjects.
+// BindTier binds a (tier, domain) selection to a concrete profile of that
+// domain, replacing any existing binding for that pair. The grid is one
+// entity: the change is recorded as tier_bindings/all, with the newly bound
+// profile and the one it replaced as related subjects.
 func (s *QualityProfileService) BindTier(ctx context.Context, tier, domain string, profileID uuid.UUID) (model.TierBinding, error) {
 	var out model.TierBinding
 	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		// A profile that doesn't exist is left to fail the foreign key.
+		profile, err := r.GetQualityProfile(ctx, profileID)
+		if err != nil && !apperrors.IsNotFound(err) {
+			return err
+		}
+		if err == nil && profile.Domain != domain {
+			return apperrors.Validation("invalid tier binding", apperrors.Field("body.profileId",
+				fmt.Sprintf("%q is a %s profile, not a %s one", profile.Name, profile.Domain, domain))).Op("QualityProfileService.BindTier")
+		}
 		if err := r.LockTierBindings(ctx); err != nil {
 			return err
 		}
@@ -591,6 +600,24 @@ func (s *QualityProfileService) validateProfileInput(ctx context.Context, r *rep
 		}
 		if !inBins {
 			fields = append(fields, apperrors.Field("body.cutoff", "must be one of the profile's bins"))
+		}
+	}
+
+	if in.Domain == "movie" || in.Domain == "series" {
+		known := map[parsing.BinKey]bool{}
+		for _, b := range parsing.Vocabulary(parsing.Domain(in.Domain)) {
+			known[b.Key()] = true
+		}
+		problem := fmt.Sprintf("not a %s quality: no release is ever read as this source, resolution and modifier together", in.Domain)
+		for i, b := range in.Bins {
+			if !known[b] {
+				fields = append(fields, apperrors.Field(fmt.Sprintf("body.bins[%d]", i), problem))
+			}
+		}
+		for i, o := range in.SizeOverrides {
+			if !known[o.Bin] {
+				fields = append(fields, apperrors.Field(fmt.Sprintf("body.sizeOverrides[%d].bin", i), problem))
+			}
 		}
 	}
 
