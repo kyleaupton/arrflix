@@ -445,3 +445,70 @@ func TestRoutingSimulation_NoCategoriesNoRules(t *testing.T) {
 		t.Errorf("missing = %#v, want empty: no rule asked for anything", sim.Missing)
 	}
 }
+
+// TestQualitySimulation_SeriesFactsRuntime: given a series' facts rather than
+// a library title, the runtime is one episode's. A single episode is sized
+// against it, as a grab would; a season pack or multi-episode release can't be
+// sized from it, so the size band is skipped and media.runtime is missing
+// rather than the release being rejected against one episode.
+func TestQualitySimulation_SeriesFactsRuntime(t *testing.T) {
+	t.Parallel()
+
+	const gib = int64(1) << 30
+	// Three 60-minute episodes: one episode allows 6000 MiB.
+	tests := []struct {
+		name        string
+		title       string
+		size        int64
+		grab        bool
+		missRuntime bool
+	}{
+		{"season pack", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 10 * gib, true, true},
+		{"multi-episode", "Game of Thrones S03E01E02 1080p BluRay x264", 10 * gib, true, true},
+		{"single episode over its band", "Game of Thrones S03E01 1080p BluRay x264", 8 * gib, false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			app := testapp.New(t, dbtest.New(t))
+			seeded := seedPendingSeasonWants(t, ctx, app.Repo, 3, 1, 2, 3)
+			profileID := seeded.wants[1].QualityProfileID
+			prof, err := app.Repo.GetQualityProfile(ctx, profileID)
+			if err != nil {
+				t.Fatalf("get profile: %v", err)
+			}
+			if _, err := app.Repo.UpdateQualityProfile(ctx, repo.UpdateQualityProfileParams{
+				ID: prof.ID, Name: prof.Name, Domain: prof.Domain, Bins: prof.Bins, Cutoff: prof.Cutoff,
+				MinSeeders: prof.MinSeeders, Indexers: prof.Indexers, Gates: prof.Gates,
+				SizeOverrides: []model.QualityBinSize{simSizeBand},
+			}); err != nil {
+				t.Fatalf("set size band: %v", err)
+			}
+
+			release := simResult("rel", tc.title, tc.size, 20)
+			release.Categories = []string{"TV"}
+			body := releaseBody(release)
+			body["media"] = map[string]any{"title": "Game of Thrones", "season": 3, "episode": 1, "runtime": 60}
+			var sim handlers.QualityTestResult
+			app.POST(t, "/api/v1/quality-profiles/"+profileID.String()+"/test", body, &sim, http.StatusOK)
+
+			grabbed := acquireWith(t, ctx, app.Repo, seeded.wants[1], release)
+			if grabbed != tc.grab {
+				t.Fatalf("grabbed = %v, want %v", grabbed, tc.grab)
+			}
+			if sim.Passed != grabbed {
+				t.Errorf("simulation passed = %v (%+v), acquisition grabbed = %v", sim.Passed, sim.RejectReason, grabbed)
+			}
+			missRuntime := false
+			for _, m := range sim.Missing {
+				if m.Path == "media.runtime" {
+					missRuntime = true
+				}
+			}
+			if missRuntime != tc.missRuntime {
+				t.Errorf("missing = %+v, media.runtime listed = %v, want %v", sim.Missing, missRuntime, tc.missRuntime)
+			}
+		})
+	}
+}

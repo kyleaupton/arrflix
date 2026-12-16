@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/rules"
 )
@@ -154,6 +155,14 @@ func simulatedSubject(ctx context.Context, r *repo.Repository, mediaType model.M
 		}
 		if mediaType == model.MediaTypeSeries {
 			sm.Season, sm.Episode, sm.EpisodeTitle = m.Season, m.Episode, m.EpisodeTitle
+			// The given runtime is one episode's. A pack is sized against the
+			// summed runtime of the episodes it covers, which only a library
+			// title knows, so a pack's runtime is unknown and its size band is
+			// skipped rather than checked against one episode.
+			if isPack(parsing.Parse(rel.Title, parsing.DomainSeries)) {
+				sm.Runtime = nil
+				runtimeGiven = false
+			}
 			if m.Season == nil {
 				unknown = append(unknown, "media.season")
 			}

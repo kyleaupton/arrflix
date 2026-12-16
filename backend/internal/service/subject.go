@@ -43,7 +43,7 @@ func buildSubject(cand model.DownloadCandidate, m subjectMedia) model.Subject {
 	}
 
 	runtime := m.Runtime
-	if n := parsed.Identity.Numbering; n.FullSeason.Value || len(n.EpisodeNumbers.Value) > 1 {
+	if isPack(parsed) {
 		if pr := packRuntimeMinutes(parsed, m.SeasonEpisodes, m.SeriesRuntime); pr != nil {
 			runtime = pr
 		}
@@ -51,4 +51,11 @@ func buildSubject(cand model.DownloadCandidate, m subjectMedia) model.Subject {
 	return subject.
 		WithMedia(m.Type, m.Title, m.Year, m.TmdbID, runtime).
 		WithSeriesInfo(m.Season, m.Episode, m.EpisodeTitle)
+}
+
+// isPack reports whether a series release covers a full season or more than
+// one episode.
+func isPack(parsed parsing.ParsedRelease) bool {
+	n := parsed.Identity.Numbering
+	return n.FullSeason.Value || len(n.EpisodeNumbers.Value) > 1
 }

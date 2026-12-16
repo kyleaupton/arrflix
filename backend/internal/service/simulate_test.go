@@ -112,3 +112,39 @@ func TestSimulatedSubject_Unknown(t *testing.T) {
 		t.Errorf("media.type = %q, want series", s.Media.Type)
 	}
 }
+
+// TestSimulatedSubject_FactsRuntime: a series' given runtime is one episode's.
+// A single episode is sized against it; a season pack or multi-episode release
+// leaves the runtime unknown, so its size band is skipped rather than checked
+// against one episode.
+func TestSimulatedSubject_FactsRuntime(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		title   string
+		runtime *int
+	}{
+		{"single episode", "Show S03E01 1080p BluRay x264", intp(60)},
+		{"season pack", "Show S03 COMPLETE 1080p BluRay x264", nil},
+		{"multi-episode", "Show S03E01E02 1080p BluRay x264", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, err := simulatedSubject(context.Background(), nil, model.MediaTypeSeries, SimulatedRelease{Title: tt.title},
+				&SimulatedMedia{Title: strp("Show"), Season: intp(3), Runtime: intp(60)}, "test")
+			if err != nil {
+				t.Fatalf("simulatedSubject: %v", err)
+			}
+			if tt.runtime == nil {
+				if s.Media.Runtime != nil || !s.IsUnknown("media.runtime") {
+					t.Errorf("runtime = %v, unknown = %v; want unset and unknown", s.Media.Runtime, s.IsUnknown("media.runtime"))
+				}
+				return
+			}
+			if s.Media.Runtime == nil || *s.Media.Runtime != *tt.runtime || s.IsUnknown("media.runtime") {
+				t.Errorf("runtime = %v, unknown = %v; want %d and known", s.Media.Runtime, s.IsUnknown("media.runtime"), *tt.runtime)
+			}
+		})
+	}
+}
