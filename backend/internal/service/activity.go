@@ -88,6 +88,11 @@ func (s *ActivityService) Record(ctx context.Context, r *repo.Repository, ev act
 		Evidence:        ev.Evidence(),
 		Subjects:        subjects,
 	}
+	if isConfigEvent(ev) {
+		batch := r.BatchID()
+		row.BatchID = &batch
+		row.UndoesBatchID = r.UndoesBatchID()
+	}
 	if p.Client != "" {
 		client := p.Client
 		row.ViaClient = &client
@@ -123,6 +128,16 @@ func (s *ActivityService) Record(ctx context.Context, r *repo.Repository, ev act
 	return err
 }
 
+// isConfigEvent reports whether ev records a configuration change, and so
+// belongs to its transaction's batch.
+func isConfigEvent(ev activity.Event) bool {
+	switch ev.(type) {
+	case activity.ConfigChange, activity.RoutingRulesReordered:
+		return true
+	}
+	return false
+}
+
 // configChange is one configuration entity's change, as recordConfigChange
 // takes it: unredacted snapshots straight from the Snapshot* functions.
 type configChange struct {
@@ -134,6 +149,8 @@ type configChange struct {
 	after   configmanifest.Snapshot
 	related []model.ActivitySubject
 	cause   *activity.ConfigCause
+	// index is a routing rule's place in the list, for its create and delete.
+	index *int
 }
 
 // recordConfigChange records c through r, the producer's transactional
@@ -158,6 +175,7 @@ func (s *ActivityService) recordConfigChange(ctx context.Context, r *repo.Reposi
 		After:   after,
 		Related: c.related,
 		Cause:   c.cause,
+		Index:   c.index,
 	})
 }
 
@@ -170,6 +188,8 @@ type ActivityFilter struct {
 	SubjectID   string
 	// ActorUserID selects what one user did.
 	ActorUserID *uuid.UUID
+	// BatchID selects the events of one batch.
+	BatchID *uuid.UUID
 	// KindPrefix matches kinds that start with it, e.g. "routing_rule.".
 	KindPrefix string
 	// From (inclusive) and Before (exclusive) bound occurred_at.
@@ -224,6 +244,7 @@ func (s *ActivityService) List(ctx context.Context, f ActivityFilter) (ActivityP
 
 	params := repo.ListActivityEventsParams{
 		ActorUserID:    f.ActorUserID,
+		BatchID:        f.BatchID,
 		OccurredFrom:   f.From,
 		OccurredBefore: f.Before,
 		CursorAt:       cursorAt,

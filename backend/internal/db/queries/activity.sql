@@ -4,12 +4,13 @@
 INSERT INTO activity_event (
   kind, actor_user_id, actor_label,
   via_credential, via_credential_id, via_credential_label, via_door, via_client,
-  summary, data, evidence_type, evidence_id
+  summary, data, evidence_type, evidence_id, batch_id, undoes_batch_id
 ) VALUES (
   sqlc.arg(kind), sqlc.narg(actor_user_id), sqlc.narg(actor_label),
   sqlc.arg(via_credential), sqlc.narg(via_credential_id), sqlc.narg(via_credential_label),
   sqlc.arg(via_door), sqlc.narg(via_client),
-  sqlc.arg(summary), sqlc.arg(data), sqlc.narg(evidence_type), sqlc.narg(evidence_id)
+  sqlc.arg(summary), sqlc.arg(data), sqlc.narg(evidence_type), sqlc.narg(evidence_id),
+  sqlc.narg(batch_id), sqlc.narg(undoes_batch_id)
 )
 RETURNING id, occurred_at;
 
@@ -31,6 +32,7 @@ SELECT sqlc.arg(event_id)::uuid,
 SELECT e.*
 FROM activity_event e
 WHERE (sqlc.narg(actor_user_id)::uuid IS NULL OR e.actor_user_id = sqlc.narg(actor_user_id)::uuid)
+  AND (sqlc.narg(batch_id)::uuid IS NULL OR e.batch_id = sqlc.narg(batch_id)::uuid)
   AND (sqlc.narg(kind_prefix)::text IS NULL OR starts_with(e.kind, sqlc.narg(kind_prefix)::text))
   AND (sqlc.narg(occurred_from)::timestamptz IS NULL OR e.occurred_at >= sqlc.narg(occurred_from)::timestamptz)
   AND (sqlc.narg(occurred_before)::timestamptz IS NULL OR e.occurred_at < sqlc.narg(occurred_before)::timestamptz)
@@ -51,6 +53,7 @@ JOIN activity_event e ON e.id = s.event_id
 WHERE s.subject_type = sqlc.arg(subject_type)::text
   AND s.subject_id = sqlc.arg(subject_id)::text
   AND (sqlc.narg(actor_user_id)::uuid IS NULL OR e.actor_user_id = sqlc.narg(actor_user_id)::uuid)
+  AND (sqlc.narg(batch_id)::uuid IS NULL OR e.batch_id = sqlc.narg(batch_id)::uuid)
   AND (sqlc.narg(kind_prefix)::text IS NULL OR starts_with(e.kind, sqlc.narg(kind_prefix)::text))
   AND (sqlc.narg(occurred_from)::timestamptz IS NULL OR s.occurred_at >= sqlc.narg(occurred_from)::timestamptz)
   AND (sqlc.narg(occurred_before)::timestamptz IS NULL OR s.occurred_at < sqlc.narg(occurred_before)::timestamptz)
@@ -65,3 +68,16 @@ SELECT event_id, subject_type, subject_id, role
 FROM activity_event_subject
 WHERE event_id = ANY(sqlc.arg(event_ids)::uuid[])
 ORDER BY event_id, (role = 'primary') DESC, subject_type, subject_id;
+
+-- name: ListActivityEventsByBatch :many
+-- Every event of one batch, oldest first.
+SELECT * FROM activity_event
+WHERE batch_id = sqlc.arg(batch_id)::uuid
+ORDER BY occurred_at, id;
+
+-- name: GetLatestUndoOfBatch :one
+-- The newest event an undo of the batch recorded.
+SELECT * FROM activity_event
+WHERE undoes_batch_id = sqlc.arg(batch_id)::uuid
+ORDER BY occurred_at DESC, id DESC
+LIMIT 1;

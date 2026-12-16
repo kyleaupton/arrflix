@@ -38,6 +38,7 @@ func RegisterHumachiHandlers(api huma.API, deps Deps) {
 	NewEmailProvider(deps.Services, deps.EmailManager).RegisterHumachi(api)
 	NewNameTemplates(deps.Services).RegisterHumachi(api)
 	NewRouting(deps.Services).RegisterHumachi(api)
+	NewActivity(deps.Services).RegisterHumachi(api)
 	NewQualityProfiles(deps.Services).RegisterHumachi(api)
 	NewSettings(deps.Services).RegisterHumachi(api)
 	NewInvites(deps.Services).RegisterHumachi(api)

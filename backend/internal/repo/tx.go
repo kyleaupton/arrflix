@@ -3,9 +3,14 @@ package repo
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 )
+
+// newBatchID is where a transaction's batch id comes from: every configuration
+// event one transaction records shares it.
+func newBatchID() uuid.UUID { return uuid.New() }
 
 // InTx runs fn inside a database transaction.
 //
@@ -32,9 +37,10 @@ func (r *Repository) InTx(ctx context.Context, fn func(*Repository) error) error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	txRepo := &Repository{
-		Pool: r.Pool,
-		Q:    r.Q.WithTx(tx),
-		inTx: true,
+		Pool:    r.Pool,
+		Q:       r.Q.WithTx(tx),
+		inTx:    true,
+		batchID: newBatchID(),
 	}
 
 	if err := fn(txRepo); err != nil {

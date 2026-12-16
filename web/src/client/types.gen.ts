@@ -3001,6 +3001,35 @@ export type TrackingSetAutonomyInputBody = {
     ongoing: 'auto' | 'propose' | 'manual';
 };
 
+export type UndoChange = {
+    /**
+     * Event kind, e.g. routing_rule.created
+     */
+    kind: string;
+    subjectId: string;
+    subjectType: string;
+    summary: string;
+};
+
+export type UndoResult = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The undo's own batch: undo it to redo the changes
+     */
+    batchId: string;
+    /**
+     * Each change the undo recorded, in the order it made them
+     */
+    changes: Array<UndoChange> | null;
+    /**
+     * The batch the undo reversed
+     */
+    undoes: string;
+};
+
 export type UpdateDetails = {
     latest?: LatestVersionInfo;
     reason?: string;
@@ -4592,6 +4621,21 @@ export type TrackingSetAutonomyInputBodyWritable = {
     ongoing: 'auto' | 'propose' | 'manual';
 };
 
+export type UndoResultWritable = {
+    /**
+     * The undo's own batch: undo it to redo the changes
+     */
+    batchId: string;
+    /**
+     * Each change the undo recorded, in the order it made them
+     */
+    changes: Array<UndoChange> | null;
+    /**
+     * The batch the undo reversed
+     */
+    undoes: string;
+};
+
 export type UserWritable = {
     allow4k: boolean;
     autoApprove: boolean;
@@ -4670,6 +4714,52 @@ export type WantWritable = {
     trackingId: string;
     updatedAt: string;
 };
+
+export type ActivityUndoBatchData = {
+    body?: never;
+    path: {
+        /**
+         * The batch of configuration changes to undo
+         */
+        batchId: string;
+    };
+    query?: never;
+    url: '/api/v1/activity/batches/{batchId}/undo';
+};
+
+export type ActivityUndoBatchErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type ActivityUndoBatchError = ActivityUndoBatchErrors[keyof ActivityUndoBatchErrors];
+
+export type ActivityUndoBatchResponses = {
+    /**
+     * OK
+     */
+    200: UndoResult;
+};
+
+export type ActivityUndoBatchResponse = ActivityUndoBatchResponses[keyof ActivityUndoBatchResponses];
 
 export type AuthAcceptInviteData = {
     body: AcceptInviteInputBodyWritable;

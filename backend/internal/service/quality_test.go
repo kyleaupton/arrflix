@@ -72,7 +72,7 @@ func TestValidateProfileInput_CutoffNotInBins(t *testing.T) {
 	bluray := bk(parsing.SourceBluRay, parsing.Res1080p, parsing.ModNone)
 	webdl := bk(parsing.SourceWEBDL, parsing.Res1080p, parsing.ModNone)
 
-	_, err := s.validateProfileInput(context.Background(), QualityProfileInput{
+	_, err := s.validateProfileInput(context.Background(), s.repo, QualityProfileInput{
 		Name:   "HD",
 		Domain: "movie",
 		Bins:   []parsing.BinKey{bluray},
@@ -99,7 +99,7 @@ func TestValidateProfileInput_BadGateTree(t *testing.T) {
 		t.Fatalf("marshal gates: %v", err)
 	}
 
-	_, verr := s.validateProfileInput(context.Background(), QualityProfileInput{
+	_, verr := s.validateProfileInput(context.Background(), s.repo, QualityProfileInput{
 		Name:   "HD",
 		Domain: "movie",
 		Bins:   []parsing.BinKey{bluray},
@@ -127,7 +127,7 @@ func TestValidateProfileInput_Valid(t *testing.T) {
 		t.Fatalf("marshal gates: %v", err)
 	}
 
-	canonical, verr := s.validateProfileInput(context.Background(), QualityProfileInput{
+	canonical, verr := s.validateProfileInput(context.Background(), s.repo, QualityProfileInput{
 		Name:   "HD",
 		Domain: "movie",
 		Bins:   []parsing.BinKey{bluray},

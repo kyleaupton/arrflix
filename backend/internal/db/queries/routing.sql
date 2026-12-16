@@ -45,6 +45,24 @@ values (
 )
 returning *;
 
+-- InsertRoutingRuleWithID recreates a rule under the id it had, for undo. It
+-- goes last in the list; the caller puts it in its place.
+-- name: InsertRoutingRuleWithID :one
+insert into routing_rule (id, name, enabled, "position", conditions, downloader_id, library_id, name_template_id, save_to, "continue")
+values (
+  sqlc.arg(id),
+  sqlc.arg(name),
+  sqlc.arg(enabled),
+  coalesce((select max("position") + 1 from routing_rule), 0),
+  sqlc.arg(conditions),
+  sqlc.arg(downloader_id),
+  sqlc.arg(library_id),
+  sqlc.arg(name_template_id),
+  sqlc.narg(save_to),
+  sqlc.arg(rule_continue)
+)
+returning *;
+
 -- name: UpdateRoutingRule :one
 update routing_rule
 set name = sqlc.arg(name),

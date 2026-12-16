@@ -188,3 +188,30 @@ func (r *Repository) UpdateRoutingRulePositions(ctx context.Context, ids []uuid.
 		Positions: positions,
 	}), "reorder routing rules")
 }
+
+// InsertRoutingRuleWithIDParams is the input for InsertRoutingRuleWithID: a
+// rule's writeable fields under the id it had.
+type InsertRoutingRuleWithIDParams struct {
+	ID uuid.UUID
+	CreateRoutingRuleParams
+}
+
+// InsertRoutingRuleWithID recreates a deleted rule under its original id, last
+// in the list. A row with that id already existing is a Conflict.
+func (r *Repository) InsertRoutingRuleWithID(ctx context.Context, params InsertRoutingRuleWithIDParams) (model.RoutingRule, error) {
+	row, err := r.Q.InsertRoutingRuleWithID(ctx, dbgen.InsertRoutingRuleWithIDParams{
+		ID:             pgtypeFromUUID(params.ID),
+		Name:           params.Name,
+		Enabled:        params.Enabled,
+		Conditions:     params.Conditions,
+		DownloaderID:   pgtypeFromUUIDPtr(params.DownloaderID),
+		LibraryID:      pgtypeFromUUIDPtr(params.LibraryID),
+		NameTemplateID: pgtypeFromUUIDPtr(params.NameTemplateID),
+		SaveTo:         params.SaveTo,
+		RuleContinue:   params.Continue,
+	})
+	if err != nil {
+		return model.RoutingRule{}, apperrors.FromPg(err, "create routing rule %q", params.Name)
+	}
+	return toModelRoutingRule(row), nil
+}

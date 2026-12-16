@@ -247,6 +247,8 @@ type ActivityEvent struct {
 	Data               []byte      `json:"data"`
 	EvidenceType       *string     `json:"evidence_type"`
 	EvidenceID         *string     `json:"evidence_id"`
+	BatchID            pgtype.UUID `json:"batch_id"`
+	UndoesBatchID      pgtype.UUID `json:"undoes_batch_id"`
 }
 
 type ActivityEventSubject struct {

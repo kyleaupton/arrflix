@@ -58,6 +58,32 @@ set name = sqlc.arg(name),
 where id = sqlc.arg(id)
 returning *;
 
+-- InsertQualityProfileWithID recreates a profile under the id it had, for
+-- undo. Unlike SeedQualityProfile, an existing row is a conflict.
+-- name: InsertQualityProfileWithID :one
+insert into quality_profile (id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides)
+values (
+  sqlc.arg(id),
+  sqlc.arg(name),
+  sqlc.arg(domain),
+  sqlc.arg(bins),
+  sqlc.arg(cutoff),
+  sqlc.arg(min_seeders),
+  sqlc.arg(indexers),
+  sqlc.arg(gates),
+  sqlc.arg(size_overrides)
+)
+returning *;
+
+-- QualityProfileUsedByTracking reports whether a tracking or a want selects
+-- the profile.
+-- name: QualityProfileUsedByTracking :one
+select exists (
+  select 1 from tracking t where t.quality_profile_id = sqlc.arg(id)::uuid
+  union all
+  select 1 from want w where w.quality_profile_id = sqlc.arg(id)::uuid
+);
+
 -- name: DeleteQualityProfile :exec
 delete from quality_profile where id = $1;
 
@@ -114,6 +140,13 @@ set name = sqlc.arg(name),
 where id = sqlc.arg(id)
 returning *;
 
+-- InsertCustomFormatWithID recreates a custom format under the id it had, for
+-- undo. Unlike SeedCustomFormat, an existing row is a conflict.
+-- name: InsertCustomFormatWithID :one
+insert into custom_format (id, name, domain, conditions)
+values (sqlc.arg(id), sqlc.arg(name), sqlc.arg(domain), sqlc.arg(conditions))
+returning *;
+
 -- name: DeleteCustomFormat :exec
 delete from custom_format where id = $1;
 
@@ -167,6 +200,10 @@ insert into tier_binding (tier, domain, profile_id)
 values (sqlc.arg(tier), sqlc.arg(domain), sqlc.arg(profile_id))
 on conflict (tier, domain) do update set profile_id = excluded.profile_id
 returning *;
+
+-- name: DeleteTierBinding :exec
+delete from tier_binding
+where tier = sqlc.arg(tier) and domain = sqlc.arg(domain);
 
 -- Size defaults
 

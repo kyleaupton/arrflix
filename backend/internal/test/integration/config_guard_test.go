@@ -363,6 +363,38 @@ func TestReqAct001_EveryConfigKindRecordsItsWrites(t *testing.T) {
 			}
 		})
 	}
+	t.Run("every configuration event has a batch", func(t *testing.T) {
+		configSubject := map[model.ActivitySubjectType]bool{}
+		for _, s := range activity.ConfigSubjects {
+			configSubject[s] = true
+		}
+		f := service.ActivityFilter{Limit: 200}
+		seen := 0
+		for {
+			page, err := app.Services.Activity.List(context.Background(), f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range page.Events {
+				for _, sub := range e.Subjects {
+					if sub.Role != model.ActivitySubjectPrimary || !configSubject[sub.Type] {
+						continue
+					}
+					seen++
+					if e.BatchID == nil {
+						t.Errorf("%s on %s/%s has no batch id", e.Kind, sub.Type, sub.ID)
+					}
+				}
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			f.Cursor = page.NextCursor
+		}
+		if seen == 0 {
+			t.Error("no configuration events to check")
+		}
+	})
 }
 
 // guardKindTotal is how many events of kind exist.

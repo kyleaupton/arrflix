@@ -198,6 +198,7 @@ var operationPerms = map[string]requirement{
 	"routing-reorder-rules":        perm(authz.AdminRulesWrite),
 	"name-templates-create":        perm(authz.AdminRulesWrite),
 	"name-templates-update":        perm(authz.AdminRulesWrite),
+	"activity-undo-batch":          perm(authz.AdminRulesWrite),
 	"name-templates-delete":        perm(authz.AdminRulesWrite),
 
 	// ----- admin.indexers.read -----

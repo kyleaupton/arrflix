@@ -6,7 +6,7 @@ status: v1
 
 Arrflix keeps a record of what happened, who or what made it happen, and why. A title has a story ("requested → searched 14 times → grabbed → imported → available"), a user has a history ("changed the 4K routing rule, via Claude"), and every automated choice can be explained after the fact. This doc defines how that record is shaped, who writes it, and how it is read.
 
-> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), and the session lifecycle is recorded as `session.*` events; there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)), search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`), and batches with undo (`REQ-MCP-008`, [unbuilt](#undo)). The read surfaces in the app follow in V1.1.
+> **Beyond what's built:** most producers and every read surface. The event store, the Principal and the write and list paths exist (`activity_event`, `internal/activity`, `internal/principal`, `ActivityService`), the session lifecycle is recorded as `session.*` events, and a batch of rule changes can be undone (`POST /api/v1/activity/batches/{batchId}/undo`); there is no Activity view, entity timeline or HTTP read operation. Today `match_decision`, `download_job_event` and `import_task_event` record per-entity history in their own shapes, and a request row keeps only its latest decision. V1 builds the event store, configuration-change events and session events (`REQ-ACT-*` in [V1.md](../../V1.md)), search history (`REQ-SEARCH-004`, `REQ-SEARCH-005`), and batches with [undo](#undo) (`REQ-MCP-008`). The read surfaces in the app follow in V1.1.
 
 ## TL;DR
 
@@ -56,6 +56,8 @@ The columns of `activity_event`:
 | `summary` | A plain-text sentence, written at event time, with names as they were then. The fallback for any reader without a renderer for this kind, including agents. |
 | `data` | Small JSONB the renderer needs: name snapshots, outcome, counts, and for configuration changes the before/after snapshot. Bounded; anything large is evidence. |
 | `evidence_type`, `evidence_id` | Optional pointer to the producer's evidence row, for drill-down. Both or neither. The id is text, since evidence is keyed by UUID or bigint. |
+| `batch_id` | The [batch](#undo) a configuration event belongs to: every configuration event one transaction records shares it. NULL on other events and on events from before batches existed. |
+| `undoes_batch_id` | Set on the events an undo records: the batch it reversed. |
 
 And, one-to-many:
 
@@ -184,26 +186,31 @@ Which entities are configuration, which of their fields are secret, and how they
 
 ### Undo
 
-> **Unbuilt.** `REQ-MCP-008`.
+**Batches.** Every configuration write gets a `batch_id`, through any door, and all the events the write records share it, cascades and default demotions included: `Repository.InTx` gives each transaction a fresh batch id, and `ActivityService.Record` stores it on configuration events (`ConfigChange` and `routing_rules.reordered`). Other events (sessions, tokens) have none. Through [MCP](../mcp/README.md#changing-the-rules), later writes can join an earlier batch. Events from before batches existed have none and can't be undone.
 
-**Batches.** `activity_event` gains a nullable `batch_id`. Every configuration write gets one, through any door, and all the events the write records share it, cascades included. Through [MCP](../mcp/README.md#changing-the-rules), later writes can join an earlier batch. Events from before batches existed have none and can't be undone.
+**What can be undone.** A batch whose events are all about rules: quality profiles, custom formats, tier bindings, routing rules and name templates. One that also touches a downloader, library or setting is refused, since a redacted secret can't be restored and those are facts about the server, not choices. A batch written by the system, such as the startup seeds, is refused too.
 
-**What can be undone.** A batch whose events are all about rules: quality profiles, custom formats, tier bindings, routing rules and name templates. One that also touches a downloader, library or setting is refused, since a redacted secret can't be restored and those are facts about the server, not choices.
-
-**How.** Undo works out each entity's state before and after the batch, then restores the before, in one transaction and in an order that satisfies references:
+**How.** Undo (`UndoService`) works out each entity's net change across the batch, the first event's before and the last event's after, then restores the before, in one transaction and in an order that satisfies references: custom formats, quality profiles with their format scores, tier cells, name templates (clearing a default before setting another), routing rules, the rule order, and last the deletes of what the batch created. An entity created and deleted within the batch, or left as it began, needs nothing; a batch with no net change is refused.
 
 - **An updated entity** gets its earlier snapshot back.
 - **A created entity** is deleted.
 - **A deleted entity** is recreated with its original id, so its timeline continues and references to it resolve.
 - **A reorder** puts the earlier order back.
 
-**It refuses instead of overwriting.** Before writing, each entity's current state is compared with its state after the batch. Any difference refuses the whole undo with a Conflict naming what changed, when and by whom. The tier grid is compared only in the cells the batch changed. A restored entity is validated like any save, so a rule whose library has since been deleted is refused with the reason.
+Each rule kind's snapshot has an inverse in `internal/configmanifest` (`RestoreRoutingRule`, …), and the quality, routing and name template services restore their own entities through the undo's transaction.
 
-**Rule order.** A rule's snapshot leaves out its position, so `routing_rule.created` and `.deleted` also carry the rule's place in the list as `data.index`. An undone delete puts the rule back there, or last if the list is now shorter. A delete recorded without an index can't be undone.
+**It refuses instead of overwriting.** Each of these is a Conflict, and nothing is written:
 
-**Undo is a change.** It writes ordinary events in a batch of its own, with `data.undoes` naming the batch it reversed. History is never rewritten, and undoing the undo is how to redo.
+- **An entity differs from the batch's after**, is missing, or exists when the batch deleted it. The detail names the entity and, from its latest event after the batch, what happened, who did it and when, up to three, then "and N more". If the batch was already undone, it says so instead. The tier grid is compared only in the cells the batch changed. Snapshots are compared after a JSON round trip, so a stored number equals a fresh one.
+- **Something outside the batch now uses what the batch created**: a profile that scores the format, a rule that uses the template, a tier bound to the profile, a tracking on the profile. Deleting it would cascade into that entity unrecorded.
+- **The restored entity isn't valid any more.** It runs the checks a save runs, against the undo's transaction, so it sees entities restored a moment earlier. A rule whose library is gone, or whose "Save to" folder is missing, is refused with that reason.
+- **The snapshot has different fields from today's.** It was recorded by another version of Arrflix, and a guess could lose a setting.
 
-**Operation.** One service method behind the REST API and the `undo_changes` tool, under `admin.rules.write`.
+**Rule order.** A rule's snapshot leaves out its position, so `routing_rule.created` and `.deleted` also carry the rule's 0-based place in the list as `data.index`: after the create, before the delete. Updates don't carry it. Undo replays the batch's order changes backwards over the current list, newest first: an undone create takes the rule out, an undone delete puts it back at its index, or last if the list is now shorter, and an undone reorder needs the list to equal the reorder's `after` and makes it its `before`, or the undo is refused. Every index the undo records is the rule's true place at that moment, so the undo can itself be undone; it records `routing_rules.reordered` only when the batch contained a reorder.
+
+**Undo is a change.** It writes ordinary events in a batch of its own, with `undoes_batch_id` naming the batch it reversed. History is never rewritten, and undoing the undo is how to redo.
+
+**Operation.** One service method, `UndoService.UndoBatch`, behind `POST /api/v1/activity/batches/{batchId}/undo` (`activity-undo-batch`) and, with the MCP write tools, the `undo_changes` tool, under `admin.rules.write`. It returns the undo's own batch id, the batch it reversed, and each change it recorded.
 
 Change history is not a backup. Retention can prune it, and rebuilding the whole configuration at a past moment would mean replaying every event. Export, import and whole-configuration versions are the manifest's concern.
 

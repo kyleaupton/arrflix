@@ -127,6 +127,67 @@ func (q *Queries) GetRoutingRuleForUpdate(ctx context.Context, id pgtype.UUID) (
 	return i, err
 }
 
+const insertRoutingRuleWithID = `-- name: InsertRoutingRuleWithID :one
+insert into routing_rule (id, name, enabled, "position", conditions, downloader_id, library_id, name_template_id, save_to, "continue")
+values (
+  $1,
+  $2,
+  $3,
+  coalesce((select max("position") + 1 from routing_rule), 0),
+  $4,
+  $5,
+  $6,
+  $7,
+  $8,
+  $9
+)
+returning id, name, enabled, position, conditions, downloader_id, library_id, name_template_id, continue, created_at, updated_at, save_to
+`
+
+type InsertRoutingRuleWithIDParams struct {
+	ID             pgtype.UUID `json:"id"`
+	Name           string      `json:"name"`
+	Enabled        bool        `json:"enabled"`
+	Conditions     []byte      `json:"conditions"`
+	DownloaderID   pgtype.UUID `json:"downloader_id"`
+	LibraryID      pgtype.UUID `json:"library_id"`
+	NameTemplateID pgtype.UUID `json:"name_template_id"`
+	SaveTo         *string     `json:"save_to"`
+	RuleContinue   bool        `json:"rule_continue"`
+}
+
+// InsertRoutingRuleWithID recreates a rule under the id it had, for undo. It
+// goes last in the list; the caller puts it in its place.
+func (q *Queries) InsertRoutingRuleWithID(ctx context.Context, arg InsertRoutingRuleWithIDParams) (RoutingRule, error) {
+	row := q.db.QueryRow(ctx, insertRoutingRuleWithID,
+		arg.ID,
+		arg.Name,
+		arg.Enabled,
+		arg.Conditions,
+		arg.DownloaderID,
+		arg.LibraryID,
+		arg.NameTemplateID,
+		arg.SaveTo,
+		arg.RuleContinue,
+	)
+	var i RoutingRule
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Enabled,
+		&i.Position,
+		&i.Conditions,
+		&i.DownloaderID,
+		&i.LibraryID,
+		&i.NameTemplateID,
+		&i.Continue,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SaveTo,
+	)
+	return i, err
+}
+
 const listRoutingRules = `-- name: ListRoutingRules :many
 
 select id, name, enabled, position, conditions, downloader_id, library_id, name_template_id, continue, created_at, updated_at, save_to from routing_rule

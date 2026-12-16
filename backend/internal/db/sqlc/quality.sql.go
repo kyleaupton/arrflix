@@ -161,6 +161,21 @@ func (q *Queries) DeleteQualityProfile(ctx context.Context, id pgtype.UUID) erro
 	return err
 }
 
+const deleteTierBinding = `-- name: DeleteTierBinding :exec
+delete from tier_binding
+where tier = $1 and domain = $2
+`
+
+type DeleteTierBindingParams struct {
+	Tier   string `json:"tier"`
+	Domain string `json:"domain"`
+}
+
+func (q *Queries) DeleteTierBinding(ctx context.Context, arg DeleteTierBindingParams) error {
+	_, err := q.db.Exec(ctx, deleteTierBinding, arg.Tier, arg.Domain)
+	return err
+}
+
 const getCustomFormat = `-- name: GetCustomFormat :one
 select id, name, domain, conditions, created_at, updated_at from custom_format
 where id = $1
@@ -263,6 +278,99 @@ func (q *Queries) GetTierBinding(ctx context.Context, arg GetTierBindingParams) 
 	row := q.db.QueryRow(ctx, getTierBinding, arg.Tier, arg.Domain)
 	var i TierBinding
 	err := row.Scan(&i.Tier, &i.Domain, &i.ProfileID)
+	return i, err
+}
+
+const insertCustomFormatWithID = `-- name: InsertCustomFormatWithID :one
+insert into custom_format (id, name, domain, conditions)
+values ($1, $2, $3, $4)
+returning id, name, domain, conditions, created_at, updated_at
+`
+
+type InsertCustomFormatWithIDParams struct {
+	ID         pgtype.UUID `json:"id"`
+	Name       string      `json:"name"`
+	Domain     string      `json:"domain"`
+	Conditions []byte      `json:"conditions"`
+}
+
+// InsertCustomFormatWithID recreates a custom format under the id it had, for
+// undo. Unlike SeedCustomFormat, an existing row is a conflict.
+func (q *Queries) InsertCustomFormatWithID(ctx context.Context, arg InsertCustomFormatWithIDParams) (CustomFormat, error) {
+	row := q.db.QueryRow(ctx, insertCustomFormatWithID,
+		arg.ID,
+		arg.Name,
+		arg.Domain,
+		arg.Conditions,
+	)
+	var i CustomFormat
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Domain,
+		&i.Conditions,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertQualityProfileWithID = `-- name: InsertQualityProfileWithID :one
+insert into quality_profile (id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides)
+values (
+  $1,
+  $2,
+  $3,
+  $4,
+  $5,
+  $6,
+  $7,
+  $8,
+  $9
+)
+returning id, name, domain, bins, cutoff, min_seeders, indexers, gates, size_overrides, created_at, updated_at
+`
+
+type InsertQualityProfileWithIDParams struct {
+	ID            pgtype.UUID `json:"id"`
+	Name          string      `json:"name"`
+	Domain        string      `json:"domain"`
+	Bins          []byte      `json:"bins"`
+	Cutoff        []byte      `json:"cutoff"`
+	MinSeeders    int32       `json:"min_seeders"`
+	Indexers      []byte      `json:"indexers"`
+	Gates         []byte      `json:"gates"`
+	SizeOverrides []byte      `json:"size_overrides"`
+}
+
+// InsertQualityProfileWithID recreates a profile under the id it had, for
+// undo. Unlike SeedQualityProfile, an existing row is a conflict.
+func (q *Queries) InsertQualityProfileWithID(ctx context.Context, arg InsertQualityProfileWithIDParams) (QualityProfile, error) {
+	row := q.db.QueryRow(ctx, insertQualityProfileWithID,
+		arg.ID,
+		arg.Name,
+		arg.Domain,
+		arg.Bins,
+		arg.Cutoff,
+		arg.MinSeeders,
+		arg.Indexers,
+		arg.Gates,
+		arg.SizeOverrides,
+	)
+	var i QualityProfile
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Domain,
+		&i.Bins,
+		&i.Cutoff,
+		&i.MinSeeders,
+		&i.Indexers,
+		&i.Gates,
+		&i.SizeOverrides,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -580,6 +688,23 @@ lock table tier_binding in exclusive mode
 func (q *Queries) LockTierBindings(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTierBindings)
 	return err
+}
+
+const qualityProfileUsedByTracking = `-- name: QualityProfileUsedByTracking :one
+select exists (
+  select 1 from tracking t where t.quality_profile_id = $1::uuid
+  union all
+  select 1 from want w where w.quality_profile_id = $1::uuid
+)
+`
+
+// QualityProfileUsedByTracking reports whether a tracking or a want selects
+// the profile.
+func (q *Queries) QualityProfileUsedByTracking(ctx context.Context, id pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, qualityProfileUsedByTracking, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const seedCustomFormat = `-- name: SeedCustomFormat :execrows

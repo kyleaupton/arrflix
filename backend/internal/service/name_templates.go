@@ -304,3 +304,69 @@ func (s *NameTemplatesService) SeedDefaults(ctx context.Context) error {
 	}
 	return nil
 }
+
+// --- Undo --------------------------------------------------------------------
+
+// clearDefaultForUndo takes the default flag off cur through r, so another
+// template of its type can be made the default; a type may have only one at a
+// time. It records nothing: restoreTemplate or deleteForUndo records the
+// template's whole change.
+func (s *NameTemplatesService) clearDefaultForUndo(ctx context.Context, r *repo.Repository, cur model.NameTemplate) error {
+	_, err := r.UpdateNameTemplate(ctx, repo.UpdateNameTemplateParams{
+		ID:                   cur.ID,
+		Name:                 cur.Name,
+		Type:                 cur.Type,
+		Template:             cur.Template,
+		SeriesShowTemplate:   cur.SeriesShowTemplate,
+		SeriesSeasonTemplate: cur.SeriesSeasonTemplate,
+		MovieDirTemplate:     cur.MovieDirTemplate,
+		IsDefault:            false,
+	})
+	return err
+}
+
+// restoreTemplate writes target as template id's state through r, recreating
+// it under id when cur is nil, and records the change from cur. It runs the
+// checks a save runs.
+func (s *NameTemplatesService) restoreTemplate(ctx context.Context, r *repo.Repository, id uuid.UUID, cur *model.NameTemplate, target model.NameTemplate) error {
+	if err := validateNameTemplateInput(target.Name, target.Type, target.Template, target.MovieDirTemplate); err != nil {
+		return notRestorable(err.Op("NameTemplatesService.restoreTemplate"), "name template", target.Name)
+	}
+	params := repo.CreateNameTemplateParams{
+		Name:                 target.Name,
+		Type:                 target.Type,
+		Template:             target.Template,
+		SeriesShowTemplate:   target.SeriesShowTemplate,
+		SeriesSeasonTemplate: target.SeriesSeasonTemplate,
+		MovieDirTemplate:     target.MovieDirTemplate,
+		IsDefault:            target.Default,
+	}
+	var err error
+	if cur == nil {
+		_, err = r.InsertNameTemplateWithID(ctx, repo.InsertNameTemplateWithIDParams{ID: id, CreateNameTemplateParams: params})
+	} else {
+		_, err = r.UpdateNameTemplate(ctx, repo.UpdateNameTemplateParams{
+			ID: id, Name: params.Name, Type: params.Type, Template: params.Template,
+			SeriesShowTemplate: params.SeriesShowTemplate, SeriesSeasonTemplate: params.SeriesSeasonTemplate,
+			MovieDirTemplate: params.MovieDirTemplate, IsDefault: params.IsDefault,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	after, err := r.GetNameTemplate(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.recordChange(ctx, r, id, cur, &after, nil)
+}
+
+// deleteForUndo deletes a template the undone batch created, and records it
+// with cur, its state when the undo began, as the before. The caller has
+// checked no rule outside the batch uses it.
+func (s *NameTemplatesService) deleteForUndo(ctx context.Context, r *repo.Repository, cur model.NameTemplate) error {
+	if err := r.DeleteNameTemplate(ctx, cur.ID); err != nil {
+		return err
+	}
+	return s.recordChange(ctx, r, cur.ID, &cur, nil, nil)
+}

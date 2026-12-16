@@ -47,6 +47,7 @@ type Services struct {
 	Requests           *RequestService
 	Scheduler          *SchedulerService
 	Routing            *RoutingService
+	Undo               *UndoService
 	Scanner            *ScannerService
 	Sessions           *SessionService
 	TitleStatus        *TitleStatusService
@@ -100,6 +101,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	media := NewMediaService(r, l, tmdb, settings)
 	routingSvc := NewRoutingService(r, activity)
 	quality := NewQualityProfileService(r, activity)
+	nameTemplates := NewNameTemplatesService(r, activity)
 	authz := NewAuthzService(r)
 	notifications := NewNotificationService(r, authz)
 	sessions := NewSessionService(r, activity, cfg.jwtSecret, c.AccessTokenTTL, c.SessionTTL)
@@ -153,7 +155,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Matcher:            matcherSvc,
 		MatchDecisions:     matchDecisionsSvc,
 		Media:              media,
-		NameTemplates:      NewNameTemplatesService(r, activity),
+		NameTemplates:      nameTemplates,
 		PathMapping:        NewPathMappingService(r, cfg.downloaders),
 		Notifications:      notifications,
 		Proposals:          proposals,
@@ -161,6 +163,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Reconcile:          reconcile,
 		Requests:           NewRequestService(r, l, tmdb, quality, enrichment, reconcile, authz, titleStatus, notifications),
 		Routing:            routingSvc,
+		Undo:               NewUndoService(r, activity, quality, routingSvc, nameTemplates),
 		Scanner:            NewScannerService(r, l, tmdb, broker, matcherSvc, enrichment),
 		Scheduler:          scheduler,
 		Sessions:           sessions,
