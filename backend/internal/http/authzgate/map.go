@@ -201,8 +201,9 @@ var operationPerms = map[string]requirement{
 	"name-templates-delete":        perm(authz.AdminRulesWrite),
 
 	// ----- admin.indexers.read -----
-	// Prowlarr returns private indexer fields (passwords, API keys, cookies)
-	// masked, so these reads expose no secret.
+	// These reads expose no secret: Prowlarr masks the private fields of
+	// built-in indexers, and IndexerService masks the secret settings of
+	// Cardigann indexers, which Prowlarr returns in clear.
 	"indexers-list-configured": perm(authz.AdminIndexersRead),
 	"indexers-get":             perm(authz.AdminIndexersRead),
 	"indexers-get-schema":      perm(authz.AdminIndexersRead),

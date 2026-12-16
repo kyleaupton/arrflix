@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"golift.io/starr"
@@ -38,7 +39,8 @@ func NewIndexerService(r *repo.Repository, l *logger.Logger, baseURL, apiKey str
 	return &IndexerService{repo: r, logger: l, prowlarrURL: baseURL, prowlarrAPIKey: apiKey, prowlarr: prowlarrClient}
 }
 
-// IndexersConfigured returns all configured indexers from Jackett
+// ListConfiguredIndexers returns every indexer configured in Prowlarr, with
+// secrets masked.
 func (s *IndexerService) ListConfiguredIndexers(ctx context.Context) ([]*prowlarr.IndexerOutput, error) {
 	configuredIndexers, err := s.prowlarr.GetIndexersContext(ctx)
 	if err != nil {
@@ -47,6 +49,9 @@ func (s *IndexerService) ListConfiguredIndexers(ctx context.Context) ([]*prowlar
 			Op("IndexerService.ListConfiguredIndexers")
 	}
 
+	for _, ix := range configuredIndexers {
+		maskIndexerSecrets(ix)
+	}
 	return configuredIndexers, nil
 }
 
@@ -76,7 +81,7 @@ func (s *IndexerService) GetSchema(ctx context.Context) ([]any, error) {
 	return schemaData, nil
 }
 
-// GetIndexer returns a specific indexer by ID
+// GetIndexer returns a specific indexer by ID, with its secrets masked.
 func (s *IndexerService) GetIndexer(ctx context.Context, indexerID int64) (*prowlarr.IndexerOutput, error) {
 	res, err := s.prowlarr.GetIndexerContext(ctx, indexerID)
 	if err != nil {
@@ -84,11 +89,45 @@ func (s *IndexerService) GetIndexer(ctx context.Context, indexerID int64) (*prow
 			Op("IndexerService.GetIndexer")
 	}
 
+	maskIndexerSecrets(res)
 	return res, nil
 }
 
-// SaveIndexerConfig saves or updates the configuration for a specific indexer
+// restoreMaskedSecrets replaces every field the caller sent as the mask with
+// the value Prowlarr holds for that indexer, so sending back a masked read
+// leaves the secret unchanged. A new indexer (ID 0) has nothing stored.
+func (s *IndexerService) restoreMaskedSecrets(ctx context.Context, input *prowlarr.IndexerInput) error {
+	if input.ID == 0 || !slices.ContainsFunc(input.Fields, isMaskedField) {
+		return nil
+	}
+	stored, err := s.prowlarr.GetIndexerContext(ctx, input.ID)
+	if err != nil {
+		return apperrors.BadGatewayf("prowlarr get indexer %d: %v", input.ID, err).
+			Op("IndexerService.restoreMaskedSecrets")
+	}
+	restoreSecrets(input, stored)
+	return nil
+}
+
+// SaveIndexerConfig saves or updates the configuration for a specific
+// indexer. A field sent as the mask keeps its stored value, and the response
+// is masked like a read.
 func (s *IndexerService) SaveIndexerConfig(ctx context.Context, input *prowlarr.IndexerInput) (*prowlarr.IndexerOutput, error) {
+	if err := s.restoreMaskedSecrets(ctx, input); err != nil {
+		return nil, err
+	}
+
+	res, err := s.saveRaw(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	maskIndexerSecrets(res)
+	return res, nil
+}
+
+// saveRaw forwards input to Prowlarr as is and returns Prowlarr's unmasked
+// response.
+func (s *IndexerService) saveRaw(ctx context.Context, input *prowlarr.IndexerInput) (*prowlarr.IndexerOutput, error) {
 	var res *prowlarr.IndexerOutput
 	var err error
 
@@ -167,13 +206,14 @@ func (s *IndexerService) ToggleIndexer(ctx context.Context, indexerID int64) (*p
 		Fields:         fields,
 	}
 
-	// Save the updated configuration
-	result, err := s.SaveIndexerConfig(ctx, input)
+	// Save the stored configuration as read, unmasked, so no secret is
+	// replaced by the mask.
+	result, err := s.saveRaw(ctx, input)
 	if err != nil {
 		s.logger.Error().Int64("indexerID", indexerID).Err(err).Msg("Failed to toggle indexer")
-		// SaveIndexerConfig already returns a typed error.
 		return nil, err
 	}
+	maskIndexerSecrets(result)
 
 	s.logger.Info().Int64("indexerID", indexerID).Bool("enabled", result.Enable).Msg("Successfully toggled indexer")
 	return result, nil
@@ -225,8 +265,16 @@ func (s *IndexerService) Action(ctx context.Context, actionName string, input an
 	return action, nil
 }
 
-// TestIndexer tests an unsaved indexer configuration
+// TestIndexer tests an unsaved indexer configuration. Fields sent as the mask
+// are tested with the stored secret.
 func (s *IndexerService) TestIndexer(ctx context.Context, input *prowlarr.IndexerInput) (*model.IndexerTestResult, error) {
+	if err := s.restoreMaskedSecrets(ctx, input); err != nil {
+		return nil, err
+	}
+	return s.testRaw(ctx, input)
+}
+
+func (s *IndexerService) testRaw(ctx context.Context, input *prowlarr.IndexerInput) (*model.IndexerTestResult, error) {
 	testCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -277,7 +325,7 @@ func (s *IndexerService) TestIndexerByID(ctx context.Context, indexerID int64) (
 		Fields:         fields,
 	}
 
-	return s.TestIndexer(ctx, input)
+	return s.testRaw(ctx, input)
 }
 
 // TestAllIndexers tests all configured indexers using Prowlarr's testall endpoint

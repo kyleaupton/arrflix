@@ -54,7 +54,8 @@ type App struct {
 }
 
 type options struct {
-	tmdbClient *tmdb.Client
+	tmdbClient   *tmdb.Client
+	prowlarrPort string
 }
 
 type Option func(*options)
@@ -64,6 +65,14 @@ type Option func(*options)
 func WithTMDB(client *tmdb.Client) Option {
 	return func(o *options) {
 		o.tmdbClient = client
+	}
+}
+
+// WithProwlarrPort points the indexer service at a fake Prowlarr listening on
+// localhost at port — typically an httptest server's port.
+func WithProwlarrPort(port string) Option {
+	return func(o *options) {
+		o.prowlarrPort = port
 	}
 }
 
@@ -91,6 +100,9 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 		JWTSecret:      jwtSecret,
 		ProwlarrPort:   "0",
 		ProwlarrAPIKey: "test-prowlarr-key",
+	}
+	if o.prowlarrPort != "" {
+		cfg.ProwlarrPort = o.prowlarrPort
 	}
 
 	logg := logger.New(false)
