@@ -57,3 +57,57 @@ type IndexerInfo struct {
 	Protocol string
 	Enabled  bool
 }
+
+// SearchResponse is what one IndexerSource.Search returns: the merged results
+// from every indexer that answered, and how each searched indexer fared.
+type SearchResponse struct {
+	Results  []SearchResult
+	Outcomes []IndexerOutcome
+}
+
+// OutcomeStatus is how one indexer fared in one search.
+type OutcomeStatus string
+
+const (
+	// OutcomeAnswered: the indexer returned one or more valid results.
+	OutcomeAnswered OutcomeStatus = "answered"
+	// OutcomeEmpty: the indexer answered with nothing.
+	OutcomeEmpty OutcomeStatus = "empty"
+	// OutcomeFailed: the request errored or timed out, or the backend recorded a
+	// failure for the indexer during the search.
+	OutcomeFailed OutcomeStatus = "failed"
+	// OutcomeUnavailable: the backend has paused the indexer after earlier
+	// failures, so it was not searched.
+	OutcomeUnavailable OutcomeStatus = "unavailable"
+)
+
+// MaxOutcomeErrorLen caps IndexerOutcome.Error, in characters.
+const MaxOutcomeErrorLen = 500
+
+// IndexerOutcome is how one indexer fared in one search.
+type IndexerOutcome struct {
+	IndexerID   int64
+	IndexerName string
+	Status      OutcomeStatus
+	ResultCount int
+	Duration    time.Duration
+	// Error is the upstream message, untrusted text capped at
+	// MaxOutcomeErrorLen characters. Empty unless Status is failed.
+	Error string
+}
+
+// Responded reports whether the indexer answered the search, with results or
+// without.
+func (o IndexerOutcome) Responded() bool {
+	return o.Status == OutcomeAnswered || o.Status == OutcomeEmpty
+}
+
+// TruncateOutcomeError caps an upstream error message at MaxOutcomeErrorLen
+// characters.
+func TruncateOutcomeError(msg string) string {
+	r := []rune(msg)
+	if len(r) <= MaxOutcomeErrorLen {
+		return msg
+	}
+	return string(r[:MaxOutcomeErrorLen])
+}

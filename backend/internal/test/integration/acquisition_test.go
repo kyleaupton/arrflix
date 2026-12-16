@@ -19,15 +19,35 @@ import (
 	"github.com/kyleaupton/arrflix/internal/test/dbtest"
 )
 
-// stubIndexerSource is a hand-rolled indexer.IndexerSource whose Search is
-// driven by a SearchFn field. ListIndexers/Test are unused by the acquisition
-// flow and return zero values.
+// stubIndexerSource is a hand-rolled indexer.IndexerSource. ResponseFn, when
+// set, returns the full response; otherwise SearchFn's results are wrapped with
+// one default outcome for a single stub indexer (answered, empty or failed per
+// the results and error). ListIndexers/Test are unused by the acquisition flow
+// and return zero values.
 type stubIndexerSource struct {
-	SearchFn func(ctx context.Context, q indexer.SearchQuery) ([]indexer.SearchResult, error)
+	SearchFn   func(ctx context.Context, q indexer.SearchQuery) ([]indexer.SearchResult, error)
+	ResponseFn func(ctx context.Context, q indexer.SearchQuery) (indexer.SearchResponse, error)
 }
 
-func (s stubIndexerSource) Search(ctx context.Context, q indexer.SearchQuery) ([]indexer.SearchResult, error) {
-	return s.SearchFn(ctx, q)
+// stubIndexerID is the indexer the default stub outcome is recorded against.
+const stubIndexerID int64 = 1
+
+func (s stubIndexerSource) Search(ctx context.Context, q indexer.SearchQuery) (indexer.SearchResponse, error) {
+	if s.ResponseFn != nil {
+		return s.ResponseFn(ctx, q)
+	}
+	results, err := s.SearchFn(ctx, q)
+	outcome := indexer.IndexerOutcome{IndexerID: stubIndexerID, IndexerName: "stub", ResultCount: len(results)}
+	switch {
+	case err != nil:
+		outcome.Status = indexer.OutcomeFailed
+		outcome.Error = err.Error()
+	case len(results) == 0:
+		outcome.Status = indexer.OutcomeEmpty
+	default:
+		outcome.Status = indexer.OutcomeAnswered
+	}
+	return indexer.SearchResponse{Results: results, Outcomes: []indexer.IndexerOutcome{outcome}}, err
 }
 
 func (s stubIndexerSource) ListIndexers(ctx context.Context) ([]indexer.IndexerInfo, error) {

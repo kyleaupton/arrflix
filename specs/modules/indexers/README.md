@@ -4,11 +4,11 @@ status: as-built
 
 # Indexers — release discovery via Prowlarr
 
-> **Beyond what's built:** Only the Prowlarr pass-through is built — the CRUD/test proxy, the `IndexerSource` text-search adapter, and result validation. §The mirror entity, §The search-execution path (cache, capability-aware dispatch, outcome recording), §Search cache, the ID-based and category-scoped parts of §Search quality, §Runtime health, §Per-indexer stats, and the `indexer-override` endpoint are unbuilt design. Indexer health is deferred with [Story 10](../../stories/10-indexer-health-degraded-and-recovery.md) ([V1.md](../../V1.md#out--later)).
+> **Beyond what's built:** Built: the CRUD/test proxy, the `IndexerSource` text-search adapter with per-indexer dispatch through Prowlarr, result validation, and outcome recording to `indexer_search_outcome`. §The mirror entity, the cache and capability-aware dispatch of §The search-execution path, §Search cache, the ID-based and category-scoped parts of §Search quality, §Runtime health, §Per-indexer stats, and the `indexer-override` endpoint are unbuilt design. Indexer health is deferred with [Story 10](../../stories/10-indexer-health-degraded-and-recovery.md) ([V1.md](../../V1.md#out--later)).
 
 An indexer is a source of release metadata — a torrent tracker or usenet provider — that Arrflix queries to find candidate releases for a [want](../acquisition/README.md). Arrflix does not talk to trackers directly: it delegates to a **bundled Prowlarr** instance, which owns the tracker definitions, credentials, and the actual scraping. Arrflix is Prowlarr's client and aggregator.
 
-Today that relationship is a thin pass-through: Arrflix holds no indexer state of its own, runs free-text searches only, and has no health awareness. The only caching is the interactive candidate search's 5-minute in-memory map (in `DownloadCandidatesService`); the autonomous path searches uncached. This spec keeps Prowlarr as the config source-of-truth but gives Arrflix a **mirror entity** to hang three things on that the pass-through can't support: runtime **health**, per-indexer **stats**, and a durable, shared **search cache**. All three converge on a single search-execution path — that convergence is the spine of this spec.
+Today that relationship is a thin pass-through: Arrflix holds no indexer configuration of its own, records only how each indexer answered each search, runs free-text searches only, and has no health awareness. The only caching is the interactive candidate search's 5-minute in-memory map (in `DownloadCandidatesService`); the autonomous path searches uncached. This spec keeps Prowlarr as the config source-of-truth but gives Arrflix a **mirror entity** to hang three things on that the pass-through can't support: runtime **health**, per-indexer **stats**, and a durable, shared **search cache**. All three converge on a single search-execution path — that convergence is the spine of this spec.
 
 ## TL;DR
 
@@ -28,14 +28,14 @@ Arrflix wraps Prowlarr through the `golift.io/starr` client (`internal/service/i
 What stays in Prowlarr:
 
 - **Tracker definitions and credentials** — the per-indexer login, API keys, base URLs. Arrflix never stores these; the add/edit UI is a schema-driven proxy to Prowlarr's `/indexer/schema` and CRUD endpoints.
-- **The actual scrape** — Prowlarr fans a single search out to every enabled tracker and returns the aggregate. Arrflix does not query trackers individually.
+- **All the tracker work** — Prowlarr talks to every tracker. Arrflix asks Prowlarr once per enabled indexer (`indexerIds=[id]`) so it can see how each one answered, and never contacts a tracker itself.
 - **Test mechanics** — `TestIndexerContext` / `/testall`.
 
 What lives in Arrflix by design (none of it built yet):
 
 - **The mirror entity** (below) — so health, stats, scoping, and FK integrity have a home.
 - **The search cache** — durable, shared (below).
-- **Capability-aware search dispatch and result aggregation** — the search-execution path.
+- **Capability-aware search dispatch** — the search-execution path.
 
 This division means a Prowlarr reset wipes tracker config (recoverable by re-adding) but Arrflix retains the *names and identity* of indexers referenced by historical download jobs and decision-log rows.
 
@@ -81,11 +81,11 @@ So a single Prowlarr round-trip produces three outputs: liveness (health), confi
 
 ## The search-execution path
 
-**Unbuilt.** Today both paths call `IndexerSource.Search` directly — one Prowlarr search, no cache, no per-indexer outcome recording. The spine of this spec. Every search — autonomous (the [AcquisitionWorker](../acquisition/README.md)) or manual (the candidate-search UI) — flows through one execution path in the indexer service. That path does three things in sequence:
+**Partly built.** Per-indexer dispatch and outcome recording are built; the cache and capability-aware dispatch are not. Both the acquisition search of a want and the interactive candidate search go through `SearchService` (`internal/service/search.go`), which calls `IndexerSource.Search` and records its outcomes. The Prowlarr adapter lists the enabled indexers, reads `/api/v1/indexerstatus`, and searches each indexer in parallel by text, each with its own 30-second timeout; the merged results are what the caller sees. Each indexer ends `answered`, `empty`, `failed` or `unavailable` (paused by Prowlarr after earlier failures, so not searched). Prowlarr answers a failing indexer's search with an empty 200 and records the failure only in its indexer status, so a zero-result indexer whose `mostRecentFailure` falls inside the search is `failed`. The search is an error (retryable BadGateway) only when no indexer answered; a partial failure uses the indexers that did. The spine of this spec. Every search — autonomous (the [AcquisitionWorker](../acquisition/README.md)) or manual (the candidate-search UI) — flows through one execution path in the indexer service. That path does three things in sequence:
 
 1. **Cache check / write** — consult `indexer_search_cache` for the query; on miss, query Prowlarr and store the result blob.
 2. **Capability-aware dispatch** — when querying Prowlarr, choose ID-based vs text search per indexer from the `capabilities` snapshot, and scope by category.
-3. **Outcome recording** — write one `indexer_search_outcome` row per indexer that participated, capturing result count, error, and latency. This stream feeds *both* health and stats.
+3. **Outcome recording** (built) — write one `indexer_search_outcome` row per enabled indexer, capturing status, result count, error, and latency. This stream feeds *both* health and stats.
 
 Co-locating these is the whole architectural point of the mirror: **health, stats, and cache are not three features bolted on — they are three byproducts of running a search.** Owning search in the indexer module rather than in acquisition is what makes that convergence possible, and gives manual search the same caching and instrumentation the autonomous worker gets for free.
 
@@ -166,9 +166,9 @@ Health transitions emit on the `indexer.health` [realtime](../realtime/README.md
 
 ## Per-indexer stats
 
-**Unbuilt.** Stats and passive health are **two readings of one stream**, not two features. Every search writes per-indexer outcome rows; health reads the recent window, stats reads the time-windowed aggregate.
+**Partly built:** the outcome stream exists; nothing reads it yet, and the projection is unbuilt. Stats and passive health are **two readings of one stream**, not two features. Every search writes per-indexer outcome rows; health reads the recent window, stats reads the time-windowed aggregate.
 
-- **`indexer_search_outcome`** — one row per `(search_run, indexer)`: result count, error (if any), latency. This *is* the rolling window passive health consumes, and the durable substrate for time-windowed stats. Single source of truth.
+- **`indexer_search_outcome`** (built) — one row per indexer per search: `search_id` (shared by the search's rows; search history uses it as its run id), `searched_at`, `source` (`acquisition` or `interactive`), `want_id` (acquisition searches only), `indexer_id` (Prowlarr's id) and `indexer_name` at the time, `status` (`answered`, `empty`, `failed`, `unavailable`), `result_count`, `duration_ms`, and `error` (the upstream message, untrusted, capped at 500 characters). Indexed by `search_id` and by `(indexer_id, searched_at DESC)` for health. This *is* the rolling window passive health consumes, and the durable substrate for time-windowed stats. Single source of truth. Pruning arrives with the search history pruner.
 - **Denormalized projection on the `indexer` row** — current status plus cheap counters (searches answered, average results contributed, last-success timestamp, grab counts) for fast settings-table reads, recomputed from the outcome stream.
 
 This unlocks the "are my indexers earning their keep?" settings view — surfacing, e.g., "this tracker has contributed 0 results and 0 grabs in 90 days, consider removing." For self-hosters who accumulate 10–20 indexers with no visibility into which matter, that's a concrete win, and it costs almost nothing because the outcome stream already exists for health.

@@ -148,6 +148,7 @@ var NotConfig = map[string]NotConfigReason{
 	"notification_episode_pending": ReasonState,
 	"activity_event":               ReasonState,
 	"activity_event_subject":       ReasonState,
+	"indexer_search_outcome":       ReasonState,
 
 	"api_cache":             ReasonCache,
 	"media_metadata_source": ReasonCache,
