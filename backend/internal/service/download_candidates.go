@@ -28,7 +28,7 @@ type cachedSearchResult struct {
 type DownloadCandidatesService struct {
 	repo    *repo.Repository
 	logger  *logger.Logger
-	source  indexer.IndexerSource
+	search  *SearchService
 	media   *MediaService
 	routing *RoutingService
 	cache   map[string]*cachedSearchResult
@@ -40,7 +40,7 @@ func NewDownloadCandidatesService(r *repo.Repository, l *logger.Logger, source i
 	return &DownloadCandidatesService{
 		repo:    r,
 		logger:  l,
-		source:  source,
+		search:  NewSearchService(r, source),
 		media:   media,
 		routing: routingSvc,
 		cache:   make(map[string]*cachedSearchResult),
@@ -113,7 +113,7 @@ func (s *DownloadCandidatesService) SearchSeriesDownloadCandidates(ctx context.C
 }
 
 func (s *DownloadCandidatesService) searchAndCache(ctx context.Context, query indexer.SearchQuery) ([]model.DownloadCandidate, error) {
-	results, err := s.source.Search(ctx, query)
+	resp, _, err := s.search.Search(ctx, model.SearchSourceInteractive, nil, query)
 	if err != nil {
 		s.logger.Error().Err(err).Str("query", query.Query).Msg("Failed to search indexer")
 		return nil, apperrors.BadGatewayf("indexer search %q: %v", query.Query, err).
@@ -124,8 +124,8 @@ func (s *DownloadCandidatesService) searchAndCache(ctx context.Context, query in
 	s.cleanExpiredCache()
 
 	// Store results in cache and transform to DownloadCandidate
-	candidates := make([]model.DownloadCandidate, 0, len(results))
-	for _, result := range results {
+	candidates := make([]model.DownloadCandidate, 0, len(resp.Results))
+	for _, result := range resp.Results {
 		// Cache the result
 		cacheKey := s.cacheKey(result.IndexerID, result.GUID)
 		s.cacheMu.Lock()

@@ -111,7 +111,7 @@ Requirements carry stable ids per [the stories contract](./README.md#conventions
 ### The system can say what it tried
 
 - **REQ-SEARCH-004** — For any unfulfilled want, the system must be able to show what was considered and why each candidate was rejected. **Unbuilt** — no search history, no per-release decisions, no reasons. This is the story's headline requirement and the thing a user actually wants at hour twenty.
-- **REQ-SEARCH-005** — A search that returns nothing must still be recorded, along with which indexers answered. *"We found nothing"* and *"we didn't look"* are different claims, and only a record distinguishes them. **Unbuilt** — an empty search leaves only a "no eligible release" note on the want.
+- **REQ-SEARCH-005** — A search that returns nothing must still be recorded, along with which indexers answered. *"We found nothing"* and *"we didn't look"* are different claims, and only a record distinguishes them. **Partly built:** every search records how each indexer answered (`answered`, `empty`, `failed` or `unavailable`) in `indexer_search_outcome`, linked to the want, but no surface shows it yet and there is no search run alongside it.
 - **REQ-SEARCH-006** — Any progress figure shown to a user must reflect real cumulative effort. **Not currently true:** the attempt counter resets on each unsuccessful cycle, so a count of attempts can never rise above one. No surface displays it.
 
 ### Searching backs off, sensibly

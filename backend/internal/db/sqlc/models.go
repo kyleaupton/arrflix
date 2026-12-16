@@ -479,6 +479,20 @@ type ImportTaskEvent struct {
 	CreatedAt    time.Time   `json:"created_at"`
 }
 
+type IndexerSearchOutcome struct {
+	ID          pgtype.UUID `json:"id"`
+	SearchID    pgtype.UUID `json:"search_id"`
+	SearchedAt  time.Time   `json:"searched_at"`
+	Source      string      `json:"source"`
+	WantID      pgtype.UUID `json:"want_id"`
+	IndexerID   int64       `json:"indexer_id"`
+	IndexerName string      `json:"indexer_name"`
+	Status      string      `json:"status"`
+	ResultCount int32       `json:"result_count"`
+	DurationMs  int32       `json:"duration_ms"`
+	Error       *string     `json:"error"`
+}
+
 type Library struct {
 	ID        pgtype.UUID `json:"id"`
 	Name      string      `json:"name"`

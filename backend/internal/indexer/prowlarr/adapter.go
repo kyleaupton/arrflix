@@ -3,10 +3,15 @@ package prowlarr
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
+	"golift.io/starr"
 	"golift.io/starr/prowlarr"
 
+	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/indexer"
 	"github.com/kyleaupton/arrflix/internal/logger"
 )
@@ -15,21 +20,122 @@ import (
 type ProwlarrSource struct {
 	client *prowlarr.Prowlarr
 	logger *logger.Logger
+	// searchTimeout is indexerSearchTimeout; tests shorten it.
+	searchTimeout time.Duration
 }
 
 // New creates a new ProwlarrSource.
 func New(client *prowlarr.Prowlarr, logger *logger.Logger) *ProwlarrSource {
 	return &ProwlarrSource{
-		client: client,
-		logger: logger,
+		client:        client,
+		logger:        logger,
+		searchTimeout: indexerSearchTimeout,
 	}
 }
 
-// Search performs a search query against Prowlarr and returns validated results.
-func (p *ProwlarrSource) Search(ctx context.Context, query indexer.SearchQuery) ([]indexer.SearchResult, error) {
+// indexerSearchTimeout bounds each per-indexer search, so one slow tracker
+// can't hold up the others or the whole search.
+const indexerSearchTimeout = 30 * time.Second
+
+// bpIndexerStatus is Prowlarr's indexer status endpoint. starr has no method
+// for it, so it is read through the client's generic GetInto.
+const bpIndexerStatus = prowlarr.APIver + "/indexerstatus"
+
+// indexerStatus is one entry of GET /api/v1/indexerstatus. Prowlarr lists only
+// indexers with a failure on record. Its timestamps have one-second precision.
+type indexerStatus struct {
+	IndexerID         int64      `json:"indexerId"`
+	DisabledTill      *time.Time `json:"disabledTill"`
+	MostRecentFailure *time.Time `json:"mostRecentFailure"`
+}
+
+// Search asks Prowlarr once per enabled indexer, in parallel, and returns the
+// merged validated results plus one outcome per enabled indexer.
+//
+// How a failing indexer shows up, confirmed against Prowlarr 2.3.0.5236: a
+// search with indexerIds=[id] whose tracker errors comes back as an empty 200,
+// exactly like a tracker with nothing to offer (Prowlarr's search controller
+// swallows per-indexer errors). The only trace is in /api/v1/indexerstatus,
+// where the indexer gains a mostRecentFailure and a disabledTill (Prowlarr's
+// back-off). So an HTTP error from the search endpoint means Prowlarr itself
+// failed, and a zero-result answer is resolved against indexerstatus read
+// after the searches.
+func (p *ProwlarrSource) Search(ctx context.Context, query indexer.SearchQuery) (indexer.SearchResponse, error) {
+	start := time.Now()
+
+	all, err := p.client.GetIndexersContext(ctx)
+	if err != nil {
+		return indexer.SearchResponse{}, apperrors.BadGatewayf("prowlarr list indexers: %v", err).
+			Op("ProwlarrSource.Search")
+	}
+	statuses, err := p.indexerStatuses(ctx)
+	if err != nil {
+		return indexer.SearchResponse{}, apperrors.BadGatewayf("prowlarr indexer status: %v", err).
+			Op("ProwlarrSource.Search")
+	}
+
+	enabled := make([]*prowlarr.IndexerOutput, 0, len(all))
+	for _, idx := range all {
+		if idx.Enable {
+			enabled = append(enabled, idx)
+		}
+	}
+	sort.Slice(enabled, func(i, j int) bool { return enabled[i].ID < enabled[j].ID })
+
+	outcomes := make([]indexer.IndexerOutcome, len(enabled))
+	perIndexer := make([][]indexer.SearchResult, len(enabled))
+	var wg sync.WaitGroup
+	for i, idx := range enabled {
+		outcomes[i] = indexer.IndexerOutcome{IndexerID: idx.ID, IndexerName: idx.Name}
+		if st, ok := statuses[idx.ID]; ok && st.DisabledTill != nil && st.DisabledTill.After(start) {
+			outcomes[i].Status = indexer.OutcomeUnavailable
+			continue
+		}
+		wg.Add(1)
+		go func(i int, id int64) {
+			defer wg.Done()
+			perIndexer[i], outcomes[i] = p.searchIndexer(ctx, id, query, outcomes[i])
+		}(i, idx.ID)
+	}
+	wg.Wait()
+
+	p.resolveEmpty(ctx, outcomes, start)
+
+	var results []indexer.SearchResult
+	responded := false
+	for i, o := range outcomes {
+		if o.Responded() {
+			responded = true
+			results = append(results, perIndexer[i]...)
+		}
+	}
+	resp := indexer.SearchResponse{Results: results, Outcomes: outcomes}
+
+	p.logger.Debug().
+		Str("query", query.Query).
+		Int("indexers", len(outcomes)).
+		Int("valid_count", len(results)).
+		Msg("Prowlarr search completed")
+
+	if len(enabled) == 0 {
+		return resp, apperrors.BadGatewayf("prowlarr has no enabled indexers").
+			Op("ProwlarrSource.Search")
+	}
+	if !responded {
+		return resp, apperrors.BadGatewayf("no indexer answered: all %d enabled indexers failed or are unavailable", len(enabled)).
+			Op("ProwlarrSource.Search")
+	}
+	return resp, nil
+}
+
+// searchIndexer runs the query against one indexer with its own timeout, and
+// fills in the outcome's status, count, duration and error. A zero-result
+// answer is left as empty; resolveEmpty decides whether it was a failure.
+func (p *ProwlarrSource) searchIndexer(ctx context.Context, id int64, query indexer.SearchQuery, out indexer.IndexerOutcome) ([]indexer.SearchResult, indexer.IndexerOutcome) {
 	input := prowlarr.SearchInput{
-		Query: query.Query,
-		Limit: query.Limit,
+		Query:      query.Query,
+		Limit:      query.Limit,
+		IndexerIDs: []int64{id},
 	}
 
 	// Set search type based on media type. We deliberately do NOT embed
@@ -47,14 +153,19 @@ func (p *ProwlarrSource) Search(ctx context.Context, query indexer.SearchQuery) 
 		input.Type = "search"
 	}
 
-	results, err := p.client.SearchContext(ctx, input)
+	sctx, cancel := context.WithTimeout(ctx, p.searchTimeout)
+	defer cancel()
+	began := time.Now()
+	raw, err := p.client.SearchContext(sctx, input)
+	out.Duration = time.Since(began)
 	if err != nil {
-		return nil, fmt.Errorf("prowlarr search: %w", err)
+		out.Status = indexer.OutcomeFailed
+		out.Error = indexer.TruncateOutcomeError(err.Error())
+		return nil, out
 	}
 
-	// Map and validate results
-	validated := make([]indexer.SearchResult, 0, len(results))
-	for _, r := range results {
+	validated := make([]indexer.SearchResult, 0, len(raw))
+	for _, r := range raw {
 		sr, err := p.mapResult(r)
 		if err != nil {
 			p.logger.Debug().
@@ -67,13 +178,60 @@ func (p *ProwlarrSource) Search(ctx context.Context, query indexer.SearchQuery) 
 		validated = append(validated, sr)
 	}
 
-	p.logger.Debug().
-		Str("query", query.Query).
-		Int("raw_count", len(results)).
-		Int("valid_count", len(validated)).
-		Msg("Prowlarr search completed")
+	out.ResultCount = len(validated)
+	if len(validated) > 0 {
+		out.Status = indexer.OutcomeAnswered
+	} else {
+		out.Status = indexer.OutcomeEmpty
+	}
+	return validated, out
+}
 
-	return validated, nil
+// resolveEmpty re-reads indexerstatus when any indexer came back with nothing,
+// and marks those Prowlarr recorded a failure for during this search as
+// failed. start is truncated to the second because Prowlarr's timestamps are.
+// If the status can't be read the zero-result indexers stay empty: the search
+// itself succeeded, and there is no evidence either way.
+func (p *ProwlarrSource) resolveEmpty(ctx context.Context, outcomes []indexer.IndexerOutcome, start time.Time) {
+	anyEmpty := false
+	for _, o := range outcomes {
+		if o.Status == indexer.OutcomeEmpty {
+			anyEmpty = true
+			break
+		}
+	}
+	if !anyEmpty {
+		return
+	}
+	statuses, err := p.indexerStatuses(ctx)
+	if err != nil {
+		p.logger.Warn().Err(err).Msg("Reading Prowlarr indexer status after search")
+		return
+	}
+	since := start.Truncate(time.Second)
+	for i, o := range outcomes {
+		if o.Status != indexer.OutcomeEmpty {
+			continue
+		}
+		st, ok := statuses[o.IndexerID]
+		if ok && st.MostRecentFailure != nil && !st.MostRecentFailure.Before(since) {
+			outcomes[i].Status = indexer.OutcomeFailed
+			outcomes[i].Error = "Prowlarr recorded a failure"
+		}
+	}
+}
+
+// indexerStatuses reads /api/v1/indexerstatus, keyed by indexer id.
+func (p *ProwlarrSource) indexerStatuses(ctx context.Context) (map[int64]indexerStatus, error) {
+	var list []indexerStatus
+	if err := p.client.GetInto(ctx, starr.Request{URI: bpIndexerStatus}, &list); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]indexerStatus, len(list))
+	for _, st := range list {
+		out[st.IndexerID] = st
+	}
+	return out, nil
 }
 
 // ListIndexers returns information about all configured indexers.

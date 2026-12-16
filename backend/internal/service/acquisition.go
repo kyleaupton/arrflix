@@ -28,7 +28,7 @@ import (
 type AcquisitionService struct {
 	repo      *repo.Repository
 	log       *logger.Logger
-	source    indexer.IndexerSource
+	search    *SearchService
 	routing   *RoutingService
 	quality   *QualityProfileService
 	proposals *ProposalService
@@ -42,7 +42,7 @@ func NewAcquisitionService(r *repo.Repository, l *logger.Logger, source indexer.
 	return &AcquisitionService{
 		repo:      r,
 		log:       l,
-		source:    source,
+		search:    NewSearchService(r, source),
 		routing:   routingSvc,
 		quality:   qualitySvc,
 		proposals: proposalsSvc,
@@ -133,13 +133,14 @@ func (s *AcquisitionService) ProcessWant(ctx context.Context, want model.Want) (
 	// enter the pool; the first sibling processed grabs the pack and the
 	// alreadyCoveredByPack early-skip spares the rest a redundant search.
 	seasonScoped := len(siblings) >= 2
-	results, err := s.source.Search(ctx, s.wantToQuery(mi, epCtx, seasonScoped))
+	wantID := want.ID
+	resp, _, err := s.search.Search(ctx, model.SearchSourceAcquisition, &wantID, s.wantToQuery(mi, epCtx, seasonScoped))
 	if err != nil {
 		return model.Want{}, OutcomeNoRelease, apperrors.BadGatewayf("indexer search %q: %v", mi.Title, err).
 			Op("AcquisitionService.ProcessWant")
 	}
 
-	outcome, err := s.pick(ctx, want, mi, imdbID, epCtx, siblings, results, excl)
+	outcome, err := s.pick(ctx, want, mi, imdbID, epCtx, siblings, resp.Results, excl)
 	if err != nil {
 		return model.Want{}, OutcomeNoRelease, err
 	}
