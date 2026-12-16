@@ -392,3 +392,24 @@ func (q *Queries) LockBatch(ctx context.Context, batchID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockBatch, batchID)
 	return err
 }
+
+const pruneActivityEvents = `-- name: PruneActivityEvents :execrows
+DELETE FROM activity_event
+WHERE kind = ANY($1::text[])
+  AND occurred_at < $2::timestamptz
+`
+
+type PruneActivityEventsParams struct {
+	Kinds  []string  `json:"kinds"`
+	Before time.Time `json:"before"`
+}
+
+// Delete events of the given kinds that occurred before before. Their subject
+// rows cascade.
+func (q *Queries) PruneActivityEvents(ctx context.Context, arg PruneActivityEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneActivityEvents, arg.Kinds, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

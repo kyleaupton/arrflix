@@ -18,7 +18,7 @@ SET status = 'canceled',
     updated_at = now()
 WHERE id = $1
   AND status NOT IN ('available', 'failed', 'canceled')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // CancelWant terminally cancels a want via compare-and-swap: it succeeds only
@@ -43,6 +43,9 @@ func (q *Queries) CancelWant(ctx context.Context, id pgtype.UUID) (Want, error) 
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -63,7 +66,7 @@ SET status = 'searching',
     updated_at = now()
 FROM cte
 WHERE w.id = cte.id
-RETURNING w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at
+RETURNING w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at, w.search_count, w.first_searched_at, w.last_searched_at
 `
 
 // ClaimRunnableWants atomically claims pending wants that are due, flipping them
@@ -92,6 +95,9 @@ func (q *Queries) ClaimRunnableWants(ctx context.Context, limit int32) ([]Want, 
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -116,7 +122,7 @@ VALUES (
   $7,
   COALESCE($8, now())
 )
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type CreateWantParams struct {
@@ -157,6 +163,9 @@ func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, e
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -174,7 +183,7 @@ VALUES (
   COALESCE($8, now())
 )
 ON CONFLICT (tracking_id, episode_id) WHERE episode_id IS NOT NULL DO NOTHING
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type CreateWantIfAbsentParams struct {
@@ -218,6 +227,9 @@ func (q *Queries) CreateWantIfAbsent(ctx context.Context, arg CreateWantIfAbsent
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -228,7 +240,7 @@ SET next_run_at = $1,
     updated_at = now()
 WHERE id = $2
   AND status = 'pending'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type DeferPendingWantParams struct {
@@ -258,12 +270,15 @@ func (q *Queries) DeferPendingWant(ctx context.Context, arg DeferPendingWantPara
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
 
 const findLiveWantForEpisode = `-- name: FindLiveWantForEpisode :one
-SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at FROM want
+SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at FROM want
 WHERE tracking_id = $1
   AND episode_id = $2
   AND status IN ('pending', 'searching')
@@ -296,12 +311,15 @@ func (q *Queries) FindLiveWantForEpisode(ctx context.Context, arg FindLiveWantFo
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
 
 const getWant = `-- name: GetWant :one
-SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at FROM want
+SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at FROM want
 WHERE id = $1
 `
 
@@ -322,6 +340,9 @@ func (q *Queries) GetWant(ctx context.Context, id pgtype.UUID) (Want, error) {
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -333,7 +354,7 @@ SET status = 'grabbed',
     updated_at = now()
 WHERE id = $1
   AND status = 'searching'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // GrabWant claims a searching want for grab via compare-and-swap: it succeeds
@@ -359,6 +380,9 @@ func (q *Queries) GrabWant(ctx context.Context, id pgtype.UUID) (Want, error) {
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -370,7 +394,7 @@ SET status = 'grabbed',
     updated_at = now()
 WHERE id = $1
   AND status IN ('pending', 'searching', 'failed', 'canceled')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // GrabWantManual flips a want to 'grabbed' for the manual-grab path via
@@ -397,6 +421,9 @@ func (q *Queries) GrabWantManual(ctx context.Context, id pgtype.UUID) (Want, err
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -408,7 +435,7 @@ SET status = 'grabbed',
     updated_at = now()
 WHERE id = ANY($1::uuid[])
   AND status IN ('pending', 'searching')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // GrabWantsForPack batch-claims the in-flight wants a season pack covers,
@@ -440,6 +467,9 @@ func (q *Queries) GrabWantsForPack(ctx context.Context, ids []pgtype.UUID) ([]Wa
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -458,7 +488,7 @@ SET hold = 'proposed',
 WHERE id = ANY($1::uuid[])
   AND status IN ('pending', 'searching')
   AND hold IS NULL
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // HoldProposedWants stamps hold='proposed' on the wants a proposal covers,
@@ -491,6 +521,9 @@ func (q *Queries) HoldProposedWants(ctx context.Context, ids []pgtype.UUID) ([]W
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -510,7 +543,7 @@ WHERE tracking_id = $1
   AND segment = $2
   AND status IN ('pending', 'searching')
   AND hold IS NULL
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type HoldWantsForSegmentParams struct {
@@ -547,6 +580,9 @@ func (q *Queries) HoldWantsForSegment(ctx context.Context, arg HoldWantsForSegme
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -559,7 +595,7 @@ func (q *Queries) HoldWantsForSegment(ctx context.Context, arg HoldWantsForSegme
 }
 
 const listInFlightWantsForTrackingSeason = `-- name: ListInFlightWantsForTrackingSeason :many
-SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at FROM want w
+SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at, w.search_count, w.first_searched_at, w.last_searched_at FROM want w
 JOIN media_episode me ON me.id = w.episode_id
 WHERE w.tracking_id = $1
   AND me.season_id = $2
@@ -600,6 +636,9 @@ func (q *Queries) ListInFlightWantsForTrackingSeason(ctx context.Context, arg Li
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -612,7 +651,7 @@ func (q *Queries) ListInFlightWantsForTrackingSeason(ctx context.Context, arg Li
 }
 
 const listWantsByDownloadJob = `-- name: ListWantsByDownloadJob :many
-SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at FROM want w
+SELECT w.id, w.tracking_id, w.media_item_id, w.episode_id, w.quality_profile_id, w.status, w.segment, w.hold, w.next_run_at, w.attempt_count, w.last_error, w.created_at, w.updated_at, w.search_count, w.first_searched_at, w.last_searched_at FROM want w
 JOIN download_job_want djw ON djw.want_id = w.id
 WHERE djw.download_job_id = $1
 ORDER BY w.created_at ASC
@@ -644,6 +683,9 @@ func (q *Queries) ListWantsByDownloadJob(ctx context.Context, downloadJobID pgty
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -656,7 +698,7 @@ func (q *Queries) ListWantsByDownloadJob(ctx context.Context, downloadJobID pgty
 }
 
 const listWantsByTracking = `-- name: ListWantsByTracking :many
-SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at FROM want
+SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at FROM want
 WHERE tracking_id = $1
 ORDER BY created_at DESC
 `
@@ -684,6 +726,9 @@ func (q *Queries) ListWantsByTracking(ctx context.Context, trackingID pgtype.UUI
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -696,7 +741,7 @@ func (q *Queries) ListWantsByTracking(ctx context.Context, trackingID pgtype.UUI
 }
 
 const lockWant = `-- name: LockWant :one
-SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at FROM want
+SELECT id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at FROM want
 WHERE id = $1
 FOR NO KEY UPDATE
 `
@@ -721,6 +766,9 @@ func (q *Queries) LockWant(ctx context.Context, id pgtype.UUID) (Want, error) {
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -732,7 +780,7 @@ SET status = 'failed',
     updated_at = now()
 WHERE id = $2
   AND status = 'searching'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type MarkWantFailedParams struct {
@@ -760,6 +808,9 @@ func (q *Queries) MarkWantFailed(ctx context.Context, arg MarkWantFailedParams) 
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -770,7 +821,7 @@ SET status = $1,
     updated_at = now()
 WHERE id = $2
   AND status NOT IN ('available', 'failed', 'canceled')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type MirrorWantStatusParams struct {
@@ -801,6 +852,9 @@ func (q *Queries) MirrorWantStatus(ctx context.Context, arg MirrorWantStatusPara
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -815,7 +869,7 @@ SET status = 'pending',
     updated_at = now()
 WHERE id = $2
   AND hold = 'proposed'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type RearmProposedWantParams struct {
@@ -846,6 +900,9 @@ func (q *Queries) RearmProposedWant(ctx context.Context, arg RearmProposedWantPa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -859,7 +916,7 @@ SET status = 'pending',
     updated_at = now()
 WHERE id = $1
   AND status IN ('failed', 'canceled')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // RearmWant resumes a terminal want when its movie is re-requested, flipping a
@@ -885,6 +942,9 @@ func (q *Queries) RearmWant(ctx context.Context, id pgtype.UUID) (Want, error) {
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -898,7 +958,7 @@ SET status = 'pending',
 WHERE status = 'searching'
   AND hold IS NULL
   AND updated_at < $2
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type ReclaimStaleSearchingWantsParams struct {
@@ -939,6 +999,9 @@ func (q *Queries) ReclaimStaleSearchingWants(ctx context.Context, arg ReclaimSta
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -959,7 +1022,7 @@ WHERE tracking_id = $1
   AND segment = $2
   AND status IN ('pending', 'searching')
   AND hold = 'needs_pick'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type ReleaseHeldWantsForSegmentParams struct {
@@ -995,6 +1058,9 @@ func (q *Queries) ReleaseHeldWantsForSegment(ctx context.Context, arg ReleaseHel
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1015,7 +1081,7 @@ SET status = 'pending',
     updated_at = now()
 WHERE id = $2
   AND status IN ('grabbed', 'downloading')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type ReleaseWantFromGrabParams struct {
@@ -1047,6 +1113,9 @@ func (q *Queries) ReleaseWantFromGrab(ctx context.Context, arg ReleaseWantFromGr
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -1060,7 +1129,7 @@ SET status = 'pending',
     updated_at = now()
 WHERE id = $3
   AND status = 'searching'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type RescheduleWantRecheckParams struct {
@@ -1094,6 +1163,9 @@ func (q *Queries) RescheduleWantRecheck(ctx context.Context, arg RescheduleWantR
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -1105,7 +1177,7 @@ SET status = 'failed',
     updated_at = now()
 WHERE id = $2
   AND status IN ('grabbed', 'downloading')
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type RetireWantFromGrabParams struct {
@@ -1134,6 +1206,9 @@ func (q *Queries) RetireWantFromGrab(ctx context.Context, arg RetireWantFromGrab
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -1148,7 +1223,7 @@ SET status = 'pending',
 WHERE tracking_id = $1
   AND status IN ('pending', 'failed', 'canceled')
   AND hold IS NULL
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 // RetryTrackingWants re-drives every still-acquirable want of one tracking in a
@@ -1184,6 +1259,9 @@ func (q *Queries) RetryTrackingWants(ctx context.Context, trackingID pgtype.UUID
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SearchCount,
+			&i.FirstSearchedAt,
+			&i.LastSearchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1204,7 +1282,7 @@ SET status = 'pending',
     updated_at = now()
 WHERE id = $3
   AND status = 'searching'
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type ScheduleWantRetryParams struct {
@@ -1234,6 +1312,9 @@ func (q *Queries) ScheduleWantRetry(ctx context.Context, arg ScheduleWantRetryPa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -1243,7 +1324,7 @@ UPDATE want
 SET hold = $1,
     updated_at = now()
 WHERE id = $2
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type SetWantHoldParams struct {
@@ -1271,6 +1352,9 @@ func (q *Queries) SetWantHold(ctx context.Context, arg SetWantHoldParams) (Want,
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }
@@ -1280,7 +1364,7 @@ UPDATE want
 SET status = $1,
     updated_at = now()
 WHERE id = $2
-RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at
+RETURNING id, tracking_id, media_item_id, episode_id, quality_profile_id, status, segment, hold, next_run_at, attempt_count, last_error, created_at, updated_at, search_count, first_searched_at, last_searched_at
 `
 
 type SetWantStatusParams struct {
@@ -1305,6 +1389,9 @@ func (q *Queries) SetWantStatus(ctx context.Context, arg SetWantStatusParams) (W
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SearchCount,
+		&i.FirstSearchedAt,
+		&i.LastSearchedAt,
 	)
 	return i, err
 }

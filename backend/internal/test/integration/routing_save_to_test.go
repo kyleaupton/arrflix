@@ -259,7 +259,7 @@ func TestRouting_SaveToDeletedFailsGrab(t *testing.T) {
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, service.NewActivityService(r)), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
 
-	_, outcome, err := svc.ProcessWant(ctx, claimed)
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), claimed)
 	if err == nil {
 		t.Fatalf("ProcessWant succeeded (outcome %v), want a grab failure", outcome)
 	}
@@ -356,7 +356,7 @@ func TestRouting_SaveToProposalApproveHandsPathToJob(t *testing.T) {
 
 	want := claimWant(t, ctx, r, seeded.want.ID)
 	acq, proposals := newProposeSvcs(r, []indexer.SearchResult{movieRelease("guid-bluray", "BluRay")})
-	if _, outcome, err := acq.ProcessWant(ctx, want); err != nil {
+	if _, outcome, err := acq.ProcessWant(asWorker(ctx), want); err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	} else if outcome != service.OutcomeProposed {
 		t.Fatalf("ProcessWant outcome = %v, want proposed", outcome)

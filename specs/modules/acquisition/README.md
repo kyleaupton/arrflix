@@ -4,17 +4,17 @@ status: v1
 
 # Acquisition — orchestrating the get-it-into-the-library flow
 
-> **Beyond what's built:** The autonomous front half (claim → search → gate/score/pick → route → grab or propose), season-pack linkage, and the back-half want mirror through `available` are built. Unbuilt design: §Decision logging (no audit rows are written), the DB-backed search cache, the import-time re-gate, §Media-server propagation, the `want.*` event bus in §Event bus / messaging (only `want_updated` SSE exists), a separate SearchScheduler worker, and the `annotation` values in §Want status beyond the `hold` column's `needs_pick` / `proposed`. V1's slice is defined in [V1.md](../../V1.md).
+> **Beyond what's built:** The autonomous front half (claim → search → gate/score/pick → route → grab or propose), season-pack linkage, and the back-half want mirror through `available` are built. Unbuilt design: the DB-backed search cache, the import-time re-gate, §Media-server propagation, the `want.*` event bus in §Event bus / messaging (only `want_updated` SSE exists), a separate SearchScheduler worker, and the `annotation` values in §Want status beyond the `hold` column's `needs_pick` / `proposed`. V1's slice is defined in [V1.md](../../V1.md).
 
 This doc defines the **acquisition pipeline**: the orchestration layer that takes a want from "we intend to acquire this" to "the file is in the library and verified." Surfacing that file in a downstream media server (Plex, Jellyfin) is a separate, non-blocking concern — see [Media-server propagation](#media-server-propagation-decoupled-from-available). It is the spine that ties together [tracking](../tracking/README.md), [quality profiles](../quality-profiles/README.md), [routing](../routing/README.md), [matching](../matching/README.md), and the existing download/import machinery.
 
-Acquisition is a **code module, not a settings surface.** It has no user-facing configuration of its own — every configurable knob the flow exposes lives in a sibling spec (quality profiles, routing rules, tracking defaults, indexers, downloaders, user permissions). What lives here is plumbing: the worker, search execution, the season-pack linkage, and (unbuilt) the decision log writer and event bus.
+Acquisition is a **code module, not a settings surface.** It has no user-facing configuration of its own — every configurable knob the flow exposes lives in a sibling spec (quality profiles, routing rules, tracking defaults, indexers, downloaders, user permissions). What lives here is plumbing: the worker, search execution, the season-pack linkage, the search history writer, and (unbuilt) the event bus.
 
 ## TL;DR
 
 - Acquisition is **orchestration**, not selection. Picking is owned by [quality profiles](../quality-profiles/README.md); post-pick decisions are owned by [routing](../routing/README.md). This doc owns the chain that connects them.
 - The pipeline: **want → search → quality (gate + score + pick) → routing (decide where) → download_job → import_task → file → verify → available**. A want reaches `available` when Arrflix verifies the file on disk — **not** when Plex sees it. Media-server sync (Plex/Jellyfin) happens _after_ `available` and never gates it.
-- The pipeline is designed to write audit rows following the system-wide [decision-artifact pattern](../../patterns/audit/README.md) (unbuilt — the pick is logged, not persisted). Retention is centralized there, not here.
+- Every automatic search is recorded as a search run with a verdict per release considered, following the system-wide [activity pattern](../../patterns/audit/README.md#search-history-automated-high-volume-with-evidence). Retention is centralized there, not here.
 - A single download_job can fulfill **many wants** (season packs). Linkage is M:N.
 - Interactive search shares routing, the want spine, and the download/import back half with the autonomous flow, but skips the quality profile entirely — the user's pick is the selection.
 - Workers: **AcquisitionWorker** (`jobs/acquisition`, polls runnable wants), with recurring-search timing resolved by **SchedulerService** + the pure `internal/cadence` curve rather than a separate SearchScheduler worker. Series structure sync runs inside the enrichment worker (`EnrichmentService.SyncSeriesStructure` — see [metadata](../metadata/README.md#series-structure-sync-the-foundation-gap)). The download and import workers carry the back half.
@@ -128,23 +128,19 @@ Routing's audit row is designed to sit alongside the quality-profile audit rows 
 
 ### Decision logging
 
-**Unbuilt** — no decision rows are written today. Acquisition produces one of the three audit-trail streams in Arrflix. The mechanism, retention, and read surfaces (Activity view) are defined in the [decision-artifact pattern](../../patterns/audit/README.md).
+Every automatic search of a want is recorded as a **search run** (`search_run`, keyed by the search's `search_id`), written by `SearchHistoryService`. The shape, collapsing of repeats, events and retention are defined in the [activity pattern](../../patterns/audit/README.md#search-history-automated-high-volume-with-evidence).
 
-Acquisition-specific contributions to that pattern:
+Acquisition-specific contributions:
 
-- One audit row per release considered, per `(want, search_run)`.
-- `decision`: `grabbed` | `runner_up` | `rejected` | `manual_override`.
-- `reason`: structured (gate name + threshold + actual) + human summary.
-- `score` (if scored).
-- Release identity (indexer, guid / infohash, title).
-- Search run metadata (when the search ran, what query, which indexers responded).
-- For `manual_override`: which user picked it.
+- **The run:** the query (`{text, type, seasonScoped}`), the outcome (`grabbed`, `proposed`, `grab_failed`, `nothing_acceptable`, `nothing_found`, `indexers_unavailable`), the detail of a `grab_failed`, counts, and the indexer outcomes sharing its id.
+- **One row per release considered** (`search_run_release`): identity (indexer, guid, title, size, protocol), single or pack, what the checks parsed (resolution, source, codec, release group, bin, season and episodes), the verdict (`picked`, `runner_up`, `rejected`, `excluded`), the stage that decided it (`relevance`, `exclusion`, `quality`), the gate and detail, and the score. `pick` returns these decisions alongside its outcome; they are not logged per release.
+- **Where it's written:** inside the grab's transaction on the grab path, in a transaction of its own otherwise, including when `ProcessWant` returns an error. A pick parked as a proposal is recorded as `proposed`. A search whose pick fails (its quality profile can't be loaded) records no run. The interactive candidate search records no runs, only its indexer outcomes.
+- **The want's counters:** `search_count`, `first_searched_at`, `last_searched_at`, the cumulative effort `REQ-SEARCH-006` asks for.
 
-**Read patterns:**
+**Read patterns** (`search-history-get`, `search-runs-get`, under `jobs.read`):
 
-- "For this want, why hasn't it grabbed yet?" → all decisions for the latest search run
-- "For this grabbed file, what else was considered?" → entries for the search_run that produced the grab
-- "For this profile, what's the rejection breakdown over the last week?" → aggregate by reason
+- "For this want, why hasn't it grabbed yet?" → the want's search history: summary, the latest run with every release grouped by verdict, and the runs whose result changed.
+- "For this grabbed file, what else was considered?" → the run that grabbed it.
 
 **Retention:** see the [audit spec](../../patterns/audit/README.md#retention). Not configured here.
 

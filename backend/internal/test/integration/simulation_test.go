@@ -117,7 +117,7 @@ func acquireWith(t *testing.T, ctx context.Context, r *repo.Repository, want mod
 	quality := service.NewQualityProfileService(r, act)
 	svc := service.NewAcquisitionService(r, logger.New(true), source, service.NewRoutingService(r, act), quality,
 		service.NewProposalService(r, quality, nil, nil, logger.New(true)))
-	_, outcome, err := svc.ProcessWant(ctx, claimWant(t, ctx, r, want.ID))
+	_, outcome, err := svc.ProcessWant(asWorker(ctx), claimWant(t, ctx, r, want.ID))
 	if err != nil {
 		t.Fatalf("ProcessWant: %v", err)
 	}
