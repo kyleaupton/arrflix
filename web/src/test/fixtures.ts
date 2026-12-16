@@ -3,6 +3,7 @@
 
 import { HttpResponse } from 'msw'
 import type {
+  ApiToken,
   DownloaderWithStatus,
   PathCheck,
   ProblemDetails,
@@ -30,6 +31,20 @@ export function request(overrides: Partial<Request> = {}): Request {
     spawnedTrackingId: '20000000-0000-0000-0000-000000000001',
     createdAt: '2026-11-01T12:00:00Z',
     updatedAt: '2026-11-01T12:00:00Z',
+    ...overrides,
+  }
+}
+
+export function apiToken(overrides: Partial<ApiToken> = {}): ApiToken {
+  return {
+    id: '50000000-0000-0000-0000-000000000001',
+    name: 'Claude',
+    preset: 'read_only',
+    status: 'active',
+    createdAt: '2026-11-01T12:00:00Z',
+    lastUsedAt: null,
+    expiresAt: null,
+    revokedAt: null,
     ...overrides,
   }
 }

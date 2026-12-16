@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
 import { settingsList, settingsPatch } from '@/client/sdk.gen'
+import { settingsListQueryKey } from '@/client/@tanstack/vue-query.gen'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import VersionCard from '@/components/settings/VersionCard.vue'
 import { problemMessage } from '@/lib/api'
 
@@ -108,6 +112,20 @@ async function saveTmdbKey() {
   }
 }
 
+const queryClient = useQueryClient()
+
+const apiTokensEnabled = computed(() => settings.value['auth.api_tokens_enabled'] !== false)
+
+async function setApiTokensEnabled(on: boolean) {
+  try {
+    await saveSetting('auth.api_tokens_enabled', on)
+    // The Access tokens page reads this setting through the settings query.
+    void queryClient.invalidateQueries({ queryKey: settingsListQueryKey() })
+  } catch (err) {
+    toast.error(problemMessage(err, 'Failed to save API access'))
+  }
+}
+
 // const maxPerUser = computed({
 //   get: () => Number(settings.value['requests.max_per_user'] ?? 0),
 //   set: (v: number) => saveSetting('requests.max_per_user', v),
@@ -159,6 +177,29 @@ async function saveTmdbKey() {
               invitations. When empty, invite emails fall back to the request origin and, failing
               that, aren't sent (the copyable link still works).
             </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>API access</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex flex-col gap-0.5">
+              <Label for="api-access" class="text-sm font-medium">API access</Label>
+              <span id="api-access-help" class="text-xs text-muted-foreground">
+                Let scripts and AI agents (MCP) act as you with an access token.
+              </span>
+            </div>
+            <Switch
+              id="api-access"
+              aria-describedby="api-access-help"
+              :model-value="apiTokensEnabled"
+              :disabled="isSaving"
+              @update:model-value="(v: boolean) => setApiTokensEnabled(v)"
+            />
           </div>
         </CardContent>
       </Card>

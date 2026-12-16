@@ -9,6 +9,7 @@ import {
   invitesListOptions,
   invitesListQueryKey,
   invitesDeleteMutation,
+  usersTokensRevokeAllMutation,
 } from '@/client/@tanstack/vue-query.gen'
 import type { Invite, User } from '@/client/types.gen'
 import DataTable from '@/components/tables/DataTable.vue'
@@ -19,7 +20,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import UserDialog from '@/components/modals/UserDialog.vue'
 import InviteDialog from '@/components/modals/InviteDialog.vue'
+import { toast } from 'vue-sonner'
 import { problemMessage } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth'
 
 // Data queries
 const { data: users, isLoading } = useQuery(usersListOptions())
@@ -29,6 +32,7 @@ const { data: invites, isLoading: invitesLoading } = useQuery(invitesListOptions
 const pendingInvites = computed(() => invites.value?.filter((invite) => !invite.claimedAt) ?? [])
 const queryClient = useQueryClient()
 const modal = useModal()
+const auth = useAuthStore()
 
 function invalidateUsers() {
   queryClient.invalidateQueries({ queryKey: usersListQueryKey() })
@@ -54,6 +58,16 @@ const deleteInviteMutation = useMutation({
   onSuccess: invalidateInvites,
   onError: (err) => {
     userError.value = problemMessage(err, 'Failed to revoke invite')
+  },
+})
+
+const revokeTokensMutation = useMutation({
+  ...usersTokensRevokeAllMutation(),
+  onSuccess: () => {
+    toast.success('Access tokens revoked')
+  },
+  onError: (err) => {
+    toast.error(problemMessage(err, 'Failed to revoke access tokens'))
   },
 })
 
@@ -91,7 +105,31 @@ const handleDeleteInvite = async (invite: Invite) => {
   deleteInviteMutation.mutate({ path: { id: invite.id } })
 }
 
-const userActions = createUserActions(handleEditUser, handleDeleteUser)
+const handleRevokeTokens = async (user: User) => {
+  const confirmed = await modal.confirm({
+    title: 'Revoke all tokens',
+    message: `Revoke all of ${user.username}'s access tokens?`,
+    confirmLabel: 'Revoke all',
+    severity: 'danger',
+  })
+  if (!confirmed) return
+  revokeTokensMutation.mutate({ path: { id: user.id } })
+}
+
+const userActions = computed(() => [
+  ...createUserActions(handleEditUser, handleDeleteUser),
+  ...(auth.can('api_tokens.manage.any')
+    ? [
+        {
+          key: 'revoke-tokens',
+          label: 'Revoke all tokens',
+          severity: 'danger' as const,
+          variant: 'text' as const,
+          command: handleRevokeTokens,
+        },
+      ]
+    : []),
+])
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString()
