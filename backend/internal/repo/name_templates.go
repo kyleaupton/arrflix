@@ -149,3 +149,29 @@ func (r *Repository) UpdateNameTemplate(ctx context.Context, params UpdateNameTe
 func (r *Repository) DeleteNameTemplate(ctx context.Context, id uuid.UUID) error {
 	return apperrors.FromPg(r.Q.DeleteNameTemplate(ctx, pgtypeFromUUID(id)), "delete name template %s", id)
 }
+
+// InsertNameTemplateWithIDParams is the input for InsertNameTemplateWithID: a
+// template's writeable fields under the id it had.
+type InsertNameTemplateWithIDParams struct {
+	ID uuid.UUID
+	CreateNameTemplateParams
+}
+
+// InsertNameTemplateWithID recreates a deleted template under its original
+// id. A row with that id already existing is a Conflict.
+func (r *Repository) InsertNameTemplateWithID(ctx context.Context, params InsertNameTemplateWithIDParams) (model.NameTemplate, error) {
+	row, err := r.Q.InsertNameTemplateWithID(ctx, dbgen.InsertNameTemplateWithIDParams{
+		ID:                   pgtypeFromUUID(params.ID),
+		Name:                 params.Name,
+		Type:                 params.Type,
+		Template:             params.Template,
+		SeriesShowTemplate:   params.SeriesShowTemplate,
+		SeriesSeasonTemplate: params.SeriesSeasonTemplate,
+		MovieDirTemplate:     params.MovieDirTemplate,
+		IsDefault:            params.IsDefault,
+	})
+	if err != nil {
+		return model.NameTemplate{}, apperrors.FromPg(err, "create name template %q", params.Name)
+	}
+	return toModelNameTemplate(row), nil
+}

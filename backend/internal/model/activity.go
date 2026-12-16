@@ -55,4 +55,25 @@ type ActivityEvent struct {
 	Data               json.RawMessage   `json:"data"`
 	Evidence           *EvidenceRef      `json:"evidence"`
 	Subjects           []ActivitySubject `json:"subjects"`
+	// BatchID groups the configuration events one write recorded; nil on
+	// other events and on events from before batches existed.
+	BatchID *uuid.UUID `json:"batchId"`
+	// UndoesBatchID is set on the events an undo recorded: the batch it
+	// reversed.
+	UndoesBatchID *uuid.UUID `json:"undoesBatchId"`
+}
+
+// UndoResult is what undoing a batch of configuration changes did.
+type UndoResult struct {
+	BatchID uuid.UUID    `json:"batchId" doc:"The undo's own batch: undo it to redo the changes"`
+	Undoes  uuid.UUID    `json:"undoes" doc:"The batch the undo reversed"`
+	Changes []UndoChange `json:"changes" doc:"Each change the undo recorded, in the order it made them"`
+}
+
+// UndoChange is one configuration change an undo recorded.
+type UndoChange struct {
+	Kind        string              `json:"kind" doc:"Event kind, e.g. routing_rule.created"`
+	SubjectType ActivitySubjectType `json:"subjectType"`
+	SubjectID   string              `json:"subjectId"`
+	Summary     string              `json:"summary"`
 }

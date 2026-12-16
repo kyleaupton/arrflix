@@ -12,16 +12,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getLatestUndoOfBatch = `-- name: GetLatestUndoOfBatch :one
+SELECT id, occurred_at, kind, actor_user_id, actor_label, via_credential, via_credential_id, via_credential_label, via_door, via_client, summary, data, evidence_type, evidence_id, batch_id, undoes_batch_id FROM activity_event
+WHERE undoes_batch_id = $1::uuid
+ORDER BY occurred_at DESC, id DESC
+LIMIT 1
+`
+
+// The newest event an undo of the batch recorded.
+func (q *Queries) GetLatestUndoOfBatch(ctx context.Context, batchID pgtype.UUID) (ActivityEvent, error) {
+	row := q.db.QueryRow(ctx, getLatestUndoOfBatch, batchID)
+	var i ActivityEvent
+	err := row.Scan(
+		&i.ID,
+		&i.OccurredAt,
+		&i.Kind,
+		&i.ActorUserID,
+		&i.ActorLabel,
+		&i.ViaCredential,
+		&i.ViaCredentialID,
+		&i.ViaCredentialLabel,
+		&i.ViaDoor,
+		&i.ViaClient,
+		&i.Summary,
+		&i.Data,
+		&i.EvidenceType,
+		&i.EvidenceID,
+		&i.BatchID,
+		&i.UndoesBatchID,
+	)
+	return i, err
+}
+
 const insertActivityEvent = `-- name: InsertActivityEvent :one
 INSERT INTO activity_event (
   kind, actor_user_id, actor_label,
   via_credential, via_credential_id, via_credential_label, via_door, via_client,
-  summary, data, evidence_type, evidence_id
+  summary, data, evidence_type, evidence_id, batch_id, undoes_batch_id
 ) VALUES (
   $1, $2, $3,
   $4, $5, $6,
   $7, $8,
-  $9, $10, $11, $12
+  $9, $10, $11, $12,
+  $13, $14
 )
 RETURNING id, occurred_at
 `
@@ -39,6 +72,8 @@ type InsertActivityEventParams struct {
 	Data               []byte      `json:"data"`
 	EvidenceType       *string     `json:"evidence_type"`
 	EvidenceID         *string     `json:"evidence_id"`
+	BatchID            pgtype.UUID `json:"batch_id"`
+	UndoesBatchID      pgtype.UUID `json:"undoes_batch_id"`
 }
 
 type InsertActivityEventRow struct {
@@ -62,6 +97,8 @@ func (q *Queries) InsertActivityEvent(ctx context.Context, arg InsertActivityEve
 		arg.Data,
 		arg.EvidenceType,
 		arg.EvidenceID,
+		arg.BatchID,
+		arg.UndoesBatchID,
 	)
 	var i InsertActivityEventRow
 	err := row.Scan(&i.ID, &i.OccurredAt)
@@ -139,20 +176,22 @@ func (q *Queries) ListActivityEventSubjects(ctx context.Context, eventIds []pgty
 }
 
 const listActivityEvents = `-- name: ListActivityEvents :many
-SELECT e.id, e.occurred_at, e.kind, e.actor_user_id, e.actor_label, e.via_credential, e.via_credential_id, e.via_credential_label, e.via_door, e.via_client, e.summary, e.data, e.evidence_type, e.evidence_id
+SELECT e.id, e.occurred_at, e.kind, e.actor_user_id, e.actor_label, e.via_credential, e.via_credential_id, e.via_credential_label, e.via_door, e.via_client, e.summary, e.data, e.evidence_type, e.evidence_id, e.batch_id, e.undoes_batch_id
 FROM activity_event e
 WHERE ($1::uuid IS NULL OR e.actor_user_id = $1::uuid)
-  AND ($2::text IS NULL OR starts_with(e.kind, $2::text))
-  AND ($3::timestamptz IS NULL OR e.occurred_at >= $3::timestamptz)
-  AND ($4::timestamptz IS NULL OR e.occurred_at < $4::timestamptz)
-  AND ($5::timestamptz IS NULL
-       OR (e.occurred_at, e.id) < ($5::timestamptz, $6::uuid))
+  AND ($2::uuid IS NULL OR e.batch_id = $2::uuid)
+  AND ($3::text IS NULL OR starts_with(e.kind, $3::text))
+  AND ($4::timestamptz IS NULL OR e.occurred_at >= $4::timestamptz)
+  AND ($5::timestamptz IS NULL OR e.occurred_at < $5::timestamptz)
+  AND ($6::timestamptz IS NULL
+       OR (e.occurred_at, e.id) < ($6::timestamptz, $7::uuid))
 ORDER BY e.occurred_at DESC, e.id DESC
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type ListActivityEventsParams struct {
 	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
+	BatchID        pgtype.UUID        `json:"batch_id"`
 	KindPrefix     *string            `json:"kind_prefix"`
 	OccurredFrom   pgtype.Timestamptz `json:"occurred_from"`
 	OccurredBefore pgtype.Timestamptz `json:"occurred_before"`
@@ -168,6 +207,7 @@ type ListActivityEventsParams struct {
 func (q *Queries) ListActivityEvents(ctx context.Context, arg ListActivityEventsParams) ([]ActivityEvent, error) {
 	rows, err := q.db.Query(ctx, listActivityEvents,
 		arg.ActorUserID,
+		arg.BatchID,
 		arg.KindPrefix,
 		arg.OccurredFrom,
 		arg.OccurredBefore,
@@ -197,6 +237,52 @@ func (q *Queries) ListActivityEvents(ctx context.Context, arg ListActivityEvents
 			&i.Data,
 			&i.EvidenceType,
 			&i.EvidenceID,
+			&i.BatchID,
+			&i.UndoesBatchID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActivityEventsByBatch = `-- name: ListActivityEventsByBatch :many
+SELECT id, occurred_at, kind, actor_user_id, actor_label, via_credential, via_credential_id, via_credential_label, via_door, via_client, summary, data, evidence_type, evidence_id, batch_id, undoes_batch_id FROM activity_event
+WHERE batch_id = $1::uuid
+ORDER BY occurred_at, id
+`
+
+// Every event of one batch, oldest first.
+func (q *Queries) ListActivityEventsByBatch(ctx context.Context, batchID pgtype.UUID) ([]ActivityEvent, error) {
+	rows, err := q.db.Query(ctx, listActivityEventsByBatch, batchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActivityEvent
+	for rows.Next() {
+		var i ActivityEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Kind,
+			&i.ActorUserID,
+			&i.ActorLabel,
+			&i.ViaCredential,
+			&i.ViaCredentialID,
+			&i.ViaCredentialLabel,
+			&i.ViaDoor,
+			&i.ViaClient,
+			&i.Summary,
+			&i.Data,
+			&i.EvidenceType,
+			&i.EvidenceID,
+			&i.BatchID,
+			&i.UndoesBatchID,
 		); err != nil {
 			return nil, err
 		}
@@ -209,25 +295,27 @@ func (q *Queries) ListActivityEvents(ctx context.Context, arg ListActivityEvents
 }
 
 const listActivityEventsBySubject = `-- name: ListActivityEventsBySubject :many
-SELECT e.id, e.occurred_at, e.kind, e.actor_user_id, e.actor_label, e.via_credential, e.via_credential_id, e.via_credential_label, e.via_door, e.via_client, e.summary, e.data, e.evidence_type, e.evidence_id
+SELECT e.id, e.occurred_at, e.kind, e.actor_user_id, e.actor_label, e.via_credential, e.via_credential_id, e.via_credential_label, e.via_door, e.via_client, e.summary, e.data, e.evidence_type, e.evidence_id, e.batch_id, e.undoes_batch_id
 FROM activity_event_subject s
 JOIN activity_event e ON e.id = s.event_id
 WHERE s.subject_type = $1::text
   AND s.subject_id = $2::text
   AND ($3::uuid IS NULL OR e.actor_user_id = $3::uuid)
-  AND ($4::text IS NULL OR starts_with(e.kind, $4::text))
-  AND ($5::timestamptz IS NULL OR s.occurred_at >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR s.occurred_at < $6::timestamptz)
-  AND ($7::timestamptz IS NULL
-       OR (s.occurred_at, s.event_id) < ($7::timestamptz, $8::uuid))
+  AND ($4::uuid IS NULL OR e.batch_id = $4::uuid)
+  AND ($5::text IS NULL OR starts_with(e.kind, $5::text))
+  AND ($6::timestamptz IS NULL OR s.occurred_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR s.occurred_at < $7::timestamptz)
+  AND ($8::timestamptz IS NULL
+       OR (s.occurred_at, s.event_id) < ($8::timestamptz, $9::uuid))
 ORDER BY s.occurred_at DESC, s.event_id DESC
-LIMIT $9::int
+LIMIT $10::int
 `
 
 type ListActivityEventsBySubjectParams struct {
 	SubjectType    string             `json:"subject_type"`
 	SubjectID      string             `json:"subject_id"`
 	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
+	BatchID        pgtype.UUID        `json:"batch_id"`
 	KindPrefix     *string            `json:"kind_prefix"`
 	OccurredFrom   pgtype.Timestamptz `json:"occurred_from"`
 	OccurredBefore pgtype.Timestamptz `json:"occurred_before"`
@@ -246,6 +334,7 @@ func (q *Queries) ListActivityEventsBySubject(ctx context.Context, arg ListActiv
 		arg.SubjectType,
 		arg.SubjectID,
 		arg.ActorUserID,
+		arg.BatchID,
 		arg.KindPrefix,
 		arg.OccurredFrom,
 		arg.OccurredBefore,
@@ -275,6 +364,8 @@ func (q *Queries) ListActivityEventsBySubject(ctx context.Context, arg ListActiv
 			&i.Data,
 			&i.EvidenceType,
 			&i.EvidenceID,
+			&i.BatchID,
+			&i.UndoesBatchID,
 		); err != nil {
 			return nil, err
 		}

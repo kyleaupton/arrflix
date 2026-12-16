@@ -6601,6 +6601,52 @@ components:
         - backfill
         - ongoing
       type: object
+    UndoChange:
+      additionalProperties: false
+      properties:
+        kind:
+          description: Event kind, e.g. routing_rule.created
+          type: string
+        subjectId:
+          type: string
+        subjectType:
+          type: string
+        summary:
+          type: string
+      required:
+        - kind
+        - subjectType
+        - subjectId
+        - summary
+      type: object
+    UndoResult:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UndoResult.json
+          format: uri
+          readOnly: true
+          type: string
+        batchId:
+          description: "The undo's own batch: undo it to redo the changes"
+          type: string
+        changes:
+          description: Each change the undo recorded, in the order it made them
+          items:
+            $ref: "#/components/schemas/UndoChange"
+          type:
+            - array
+            - "null"
+        undoes:
+          description: The batch the undo reversed
+          type: string
+      required:
+        - batchId
+        - undoes
+        - changes
+      type: object
     UpdateDetails:
       additionalProperties: false
       properties:
@@ -6920,6 +6966,59 @@ info:
   version: 0.0.1
 openapi: 3.1.0
 paths:
+  /api/v1/activity/batches/{batchId}/undo:
+    post:
+      description: "Reverses every change one write made to quality profiles, custom formats, tier bindings, routing rules and name templates, all or none. Refused with 409, writing nothing, when anything the batch changed has changed since, when the batch touched other configuration or was written by the system, or when what it restores is no longer valid. The undo is a batch of its own: undo it to redo."
+      operationId: activity-undo-batch
+      parameters:
+        - description: The batch of configuration changes to undo
+          in: path
+          name: batchId
+          required: true
+          schema:
+            description: The batch of configuration changes to undo
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UndoResult"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Undo a batch of rule changes
+      tags:
+        - activity
   /api/v1/auth/accept-invite:
     post:
       description: Validates an invite token, provisions the account with the invited role, and opens a session.

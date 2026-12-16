@@ -59,7 +59,7 @@ func (s *RoutingService) Get(ctx context.Context, id uuid.UUID) (model.RoutingRu
 // Create appends a rule to the end of the list. The rule table is locked for
 // the transaction, since the new position depends on every other rule.
 func (s *RoutingService) Create(ctx context.Context, in RoutingRuleInput) (model.RoutingRule, error) {
-	conditions, saveTo, err := s.validateInput(ctx, in, "RoutingService.Create")
+	conditions, saveTo, err := s.validateInput(ctx, s.repo, in, "RoutingService.Create")
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
@@ -84,13 +84,17 @@ func (s *RoutingService) Create(ctx context.Context, in RoutingRuleInput) (model
 		if out, err = r.GetRoutingRule(ctx, created.ID); err != nil {
 			return err
 		}
-		return recordRoutingRuleChange(ctx, s.activity, r, out.ID, nil, &out, nil)
+		index, err := ruleIndex(ctx, r, out.ID)
+		if err != nil {
+			return err
+		}
+		return recordRoutingRuleChange(ctx, s.activity, r, out.ID, nil, &out, nil, &index)
 	})
 	return out, err
 }
 
 func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRuleInput) (model.RoutingRule, error) {
-	conditions, saveTo, err := s.validateInput(ctx, in, "RoutingService.Update")
+	conditions, saveTo, err := s.validateInput(ctx, s.repo, in, "RoutingService.Update")
 	if err != nil {
 		return model.RoutingRule{}, err
 	}
@@ -116,7 +120,7 @@ func (s *RoutingService) Update(ctx context.Context, id uuid.UUID, in RoutingRul
 		if out, err = r.GetRoutingRule(ctx, id); err != nil {
 			return err
 		}
-		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, &out, nil)
+		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, &out, nil, nil)
 	})
 	return out, err
 }
@@ -135,10 +139,14 @@ func (s *RoutingService) Delete(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		index, err := ruleIndex(ctx, r, id)
+		if err != nil {
+			return err
+		}
 		if err := r.DeleteRoutingRule(ctx, id); err != nil {
 			return err
 		}
-		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, nil, nil)
+		return recordRoutingRuleChange(ctx, s.activity, r, id, &before, nil, nil, &index)
 	})
 }
 
@@ -218,11 +226,26 @@ func ruleRefs(rules []model.RoutingRule) []activity.RuleRef {
 	return out
 }
 
+// ruleIndex is the rule's 0-based place in the list as r sees it now.
+func ruleIndex(ctx context.Context, r *repo.Repository, id uuid.UUID) (int, error) {
+	rules, err := r.ListRoutingRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for i, rule := range rules {
+		if rule.ID == id {
+			return i, nil
+		}
+	}
+	return 0, apperrors.NotFoundf("routing rule %s not found", id).Op("RoutingService.ruleIndex")
+}
+
 // recordRoutingRuleChange records a rule's change through r; a nil before is a
 // create and a nil after a delete. The downloader, library and name template
-// the rule references before or after the change are related subjects.
-func recordRoutingRuleChange(ctx context.Context, act *ActivityService, r *repo.Repository, id uuid.UUID, before, after *model.RoutingRule, cause *activity.ConfigCause) error {
-	c := configChange{kind: configmanifest.KindRoutingRule, id: id.String(), cause: cause}
+// the rule references before or after the change are related subjects. index
+// is the rule's place in the list, given for a create or a delete.
+func recordRoutingRuleChange(ctx context.Context, act *ActivityService, r *repo.Repository, id uuid.UUID, before, after *model.RoutingRule, cause *activity.ConfigCause, index *int) error {
+	c := configChange{kind: configmanifest.KindRoutingRule, id: id.String(), cause: cause, index: index}
 	var related []model.ActivitySubject
 	seen := map[model.ActivitySubject]bool{}
 	addRefs := func(rule model.RoutingRule) {
@@ -267,7 +290,7 @@ func recordRuleCascade(ctx context.Context, act *ActivityService, r *repo.Reposi
 		if err != nil {
 			return err
 		}
-		if err := recordRoutingRuleChange(ctx, act, r, after.ID, &before[i], &after, &cause); err != nil {
+		if err := recordRoutingRuleChange(ctx, act, r, after.ID, &before[i], &after, &cause, nil); err != nil {
 			return err
 		}
 	}
@@ -297,8 +320,9 @@ func validateSaveTo(saveTo *string) (*string, string) {
 
 // validateInput runs every authoring-time check and returns the canonical
 // condition bytes and cleaned save-to path to store. All field problems are
-// collected so the editor can flag everything at once.
-func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput, op string) ([]byte, *string, error) {
+// collected so the editor can flag everything at once. References are looked
+// up through r.
+func (s *RoutingService) validateInput(ctx context.Context, r *repo.Repository, in RoutingRuleInput, op string) ([]byte, *string, error) {
 	var fields []apperrors.FieldError
 	if in.Name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
@@ -336,21 +360,21 @@ func (s *RoutingService) validateInput(ctx context.Context, in RoutingRuleInput,
 	// disappearance is handled by the schema's ON DELETE SET NULL plus the
 	// dispatch fallback.
 	if in.DownloaderID != nil {
-		if _, err := s.repo.GetDownloader(ctx, *in.DownloaderID); apperrors.IsNotFound(err) {
+		if _, err := r.GetDownloader(ctx, *in.DownloaderID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.downloaderId", "downloader not found"))
 		} else if err != nil {
 			return nil, nil, err
 		}
 	}
 	if in.LibraryID != nil {
-		if _, err := s.repo.GetLibrary(ctx, *in.LibraryID); apperrors.IsNotFound(err) {
+		if _, err := r.GetLibrary(ctx, *in.LibraryID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.libraryId", "library not found"))
 		} else if err != nil {
 			return nil, nil, err
 		}
 	}
 	if in.NameTemplateID != nil {
-		if _, err := s.repo.GetNameTemplate(ctx, *in.NameTemplateID); apperrors.IsNotFound(err) {
+		if _, err := r.GetNameTemplate(ctx, *in.NameTemplateID); apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field("body.nameTemplateId", "name template not found"))
 		} else if err != nil {
 			return nil, nil, err
@@ -607,4 +631,50 @@ func subjectFieldToDefinition(cf model.SubjectFieldInfo) model.FieldDefinition {
 	}
 
 	return fieldDef
+}
+
+// --- Undo --------------------------------------------------------------------
+
+// restoreRule writes target as rule id's state through r, recreating it under
+// id, last in the list, when cur is nil. It runs the checks a save runs
+// against r, so a template restored earlier in the same transaction resolves.
+// It records nothing: the undo records rule changes once the order is final,
+// so each create carries its true place.
+func (s *RoutingService) restoreRule(ctx context.Context, r *repo.Repository, id uuid.UUID, cur *model.RoutingRule, target model.RoutingRule) (model.RoutingRule, error) {
+	conditions, saveTo, err := s.validateInput(ctx, r, RoutingRuleInput{
+		Name:           target.Name,
+		Enabled:        target.Enabled,
+		Conditions:     target.Conditions,
+		DownloaderID:   target.DownloaderID,
+		LibraryID:      target.LibraryID,
+		NameTemplateID: target.NameTemplateID,
+		SaveTo:         target.SaveTo,
+		Continue:       target.Continue,
+	}, "RoutingService.restoreRule")
+	if err != nil {
+		return model.RoutingRule{}, notRestorable(err, "routing rule", target.Name)
+	}
+	params := repo.CreateRoutingRuleParams{
+		Name:           target.Name,
+		Enabled:        target.Enabled,
+		Conditions:     conditions,
+		DownloaderID:   target.DownloaderID,
+		LibraryID:      target.LibraryID,
+		NameTemplateID: target.NameTemplateID,
+		SaveTo:         saveTo,
+		Continue:       target.Continue,
+	}
+	if cur == nil {
+		_, err = r.InsertRoutingRuleWithID(ctx, repo.InsertRoutingRuleWithIDParams{ID: id, CreateRoutingRuleParams: params})
+	} else {
+		_, err = r.UpdateRoutingRule(ctx, repo.UpdateRoutingRuleParams{
+			ID: id, Name: params.Name, Enabled: params.Enabled, Conditions: params.Conditions,
+			DownloaderID: params.DownloaderID, LibraryID: params.LibraryID, NameTemplateID: params.NameTemplateID,
+			SaveTo: params.SaveTo, Continue: params.Continue,
+		})
+	}
+	if err != nil {
+		return model.RoutingRule{}, err
+	}
+	return r.GetRoutingRule(ctx, id)
 }

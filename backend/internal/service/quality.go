@@ -248,7 +248,7 @@ func profileDetail(ctx context.Context, r *repo.Repository, id uuid.UUID, lock b
 
 func (s *QualityProfileService) CreateProfile(ctx context.Context, in QualityProfileInput) (QualityProfileDetail, error) {
 	const op = "QualityProfileService.CreateProfile"
-	gates, err := s.validateProfileInput(ctx, in, op)
+	gates, err := s.validateProfileInput(ctx, s.repo, in, op)
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
@@ -280,7 +280,7 @@ func (s *QualityProfileService) CreateProfile(ctx context.Context, in QualityPro
 
 func (s *QualityProfileService) UpdateProfile(ctx context.Context, id uuid.UUID, in QualityProfileInput) (QualityProfileDetail, error) {
 	const op = "QualityProfileService.UpdateProfile"
-	gates, err := s.validateProfileInput(ctx, in, op)
+	gates, err := s.validateProfileInput(ctx, s.repo, in, op)
 	if err != nil {
 		return QualityProfileDetail{}, err
 	}
@@ -567,8 +567,8 @@ func (s *QualityProfileService) ListSizeDefaults(ctx context.Context, domain str
 
 // validateProfileInput runs every authoring-time check and returns the canonical
 // gates bytes to store. All field problems are collected so the editor can flag
-// everything at once.
-func (s *QualityProfileService) validateProfileInput(ctx context.Context, in QualityProfileInput, op string) (json.RawMessage, error) {
+// everything at once. Custom formats are looked up through r.
+func (s *QualityProfileService) validateProfileInput(ctx context.Context, r *repo.Repository, in QualityProfileInput, op string) (json.RawMessage, error) {
 	var fields []apperrors.FieldError
 	if in.Name == "" {
 		fields = append(fields, apperrors.Field("body.name", "required"))
@@ -601,7 +601,7 @@ func (s *QualityProfileService) validateProfileInput(ctx context.Context, in Qua
 
 	// Each assigned custom format must exist and match the profile's domain.
 	for i, f := range in.Formats {
-		cf, err := s.repo.GetCustomFormat(ctx, f.CustomFormatID)
+		cf, err := r.GetCustomFormat(ctx, f.CustomFormatID)
 		if apperrors.IsNotFound(err) {
 			fields = append(fields, apperrors.Field(fmt.Sprintf("body.formats[%d].customFormatId", i), "custom format not found"))
 			continue
@@ -882,4 +882,143 @@ func (s *QualityProfileService) StrictlyBetterQuality(ctx context.Context, profi
 		return false, err
 	}
 	return prof.StrictlyBetterQuality(current, candidate), nil
+}
+
+// --- Undo --------------------------------------------------------------------
+
+// restoreCustomFormat writes target as format id's state through r, the undo's
+// transaction, recreating it under id when cur is nil, and records the change.
+// It runs the checks a save runs.
+func (s *QualityProfileService) restoreCustomFormat(ctx context.Context, r *repo.Repository, id uuid.UUID, cur *model.CustomFormat, target model.CustomFormat) error {
+	const op = "QualityProfileService.restoreCustomFormat"
+	conditions, err := s.validateCustomFormatInput(CustomFormatInput{
+		Name: target.Name, Domain: target.Domain, Conditions: target.Conditions,
+	}, op)
+	if err != nil {
+		return notRestorable(err, "custom format", target.Name)
+	}
+	params := repo.CreateCustomFormatParams{Name: target.Name, Domain: target.Domain, Conditions: conditions}
+	if cur == nil {
+		_, err = r.InsertCustomFormatWithID(ctx, repo.InsertCustomFormatWithIDParams{ID: id, CreateCustomFormatParams: params})
+	} else {
+		_, err = r.UpdateCustomFormat(ctx, repo.UpdateCustomFormatParams{
+			ID: id, Name: params.Name, Domain: params.Domain, Conditions: params.Conditions,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	after, err := r.GetCustomFormat(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.recordCustomFormatChange(ctx, r, id, cur, &after)
+}
+
+// restoreProfile writes target, with its format scores, as profile id's state
+// through r, recreating it under id when cur is nil, and records the change.
+// It runs the checks a save runs against r, so formats restored earlier in the
+// same transaction resolve.
+func (s *QualityProfileService) restoreProfile(ctx context.Context, r *repo.Repository, id uuid.UUID, cur *QualityProfileDetail, target model.QualityProfile, formats []model.ProfileFormat) error {
+	const op = "QualityProfileService.restoreProfile"
+	in := QualityProfileInput{
+		Name: target.Name, Domain: target.Domain, Bins: target.Bins, Cutoff: target.Cutoff,
+		MinSeeders: target.MinSeeders, Indexers: target.Indexers, Gates: target.Gates,
+		SizeOverrides: target.SizeOverrides, Formats: formats,
+	}
+	gates, err := s.validateProfileInput(ctx, r, in, op)
+	if err != nil {
+		return notRestorable(err, "quality profile", target.Name)
+	}
+	params := repo.CreateQualityProfileParams{
+		Name: in.Name, Domain: in.Domain, Bins: in.Bins, Cutoff: in.Cutoff, MinSeeders: in.MinSeeders,
+		Indexers: in.Indexers, Gates: gates, SizeOverrides: in.SizeOverrides,
+	}
+	if cur == nil {
+		_, err = r.InsertQualityProfileWithID(ctx, repo.InsertQualityProfileWithIDParams{ID: id, CreateQualityProfileParams: params})
+	} else {
+		_, err = r.UpdateQualityProfile(ctx, repo.UpdateQualityProfileParams{
+			ID: id, Name: params.Name, Domain: params.Domain, Bins: params.Bins, Cutoff: params.Cutoff,
+			MinSeeders: params.MinSeeders, Indexers: params.Indexers, Gates: params.Gates, SizeOverrides: params.SizeOverrides,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	if err := r.SetProfileFormats(ctx, id, formats); err != nil {
+		return err
+	}
+	after, err := profileDetail(ctx, r, id, false)
+	if err != nil {
+		return err
+	}
+	return s.recordProfileChange(ctx, r, id, cur, &after, nil)
+}
+
+// restoreTierCells sets each given cell of the tier grid through r: a nil
+// profile unbinds the cell. Other cells are untouched. The grid's change is
+// recorded as one event. The caller holds the grid lock.
+func (s *QualityProfileService) restoreTierCells(ctx context.Context, r *repo.Repository, cells map[model.TierBinding]*uuid.UUID) error {
+	before, err := r.ListTierBindings(ctx)
+	if err != nil {
+		return err
+	}
+	related := map[uuid.UUID]bool{}
+	for _, b := range before {
+		for cell := range cells {
+			if b.Tier == cell.Tier && b.Domain == cell.Domain {
+				related[b.ProfileID] = true
+			}
+		}
+	}
+	keys := make([]model.TierBinding, 0, len(cells))
+	for cell := range cells {
+		keys = append(keys, cell)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].Tier != keys[j].Tier {
+			return keys[i].Tier < keys[j].Tier
+		}
+		return keys[i].Domain < keys[j].Domain
+	})
+	for _, cell := range keys {
+		profile := cells[cell]
+		if profile == nil {
+			if err := r.DeleteTierBinding(ctx, cell.Tier, cell.Domain); err != nil {
+				return err
+			}
+			continue
+		}
+		related[*profile] = true
+		if _, err := r.UpsertTierBinding(ctx, cell.Tier, cell.Domain, *profile); err != nil {
+			return err
+		}
+	}
+	after, err := r.ListTierBindings(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, 0, len(related))
+	for id := range related {
+		ids = append(ids, id)
+	}
+	return s.recordTierBindingsChange(ctx, r, before, after, ids)
+}
+
+// deleteProfileForUndo deletes a profile the undone batch created, and
+// records it. The caller has checked nothing outside the batch uses it.
+func (s *QualityProfileService) deleteProfileForUndo(ctx context.Context, r *repo.Repository, cur QualityProfileDetail) error {
+	if err := r.DeleteQualityProfile(ctx, cur.ID); err != nil {
+		return err
+	}
+	return s.recordProfileChange(ctx, r, cur.ID, &cur, nil, nil)
+}
+
+// deleteCustomFormatForUndo deletes a custom format the undone batch created,
+// and records it. The caller has checked no profile still scores it.
+func (s *QualityProfileService) deleteCustomFormatForUndo(ctx context.Context, r *repo.Repository, cur model.CustomFormat) error {
+	if err := r.DeleteCustomFormat(ctx, cur.ID); err != nil {
+		return err
+	}
+	return s.recordCustomFormatChange(ctx, r, cur.ID, &cur, nil)
 }

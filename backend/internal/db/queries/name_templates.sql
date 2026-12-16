@@ -25,6 +25,12 @@ insert into name_template (name, type, template, series_show_template, series_se
 values (sqlc.arg(name), sqlc.arg(type), sqlc.arg(template), sqlc.narg(series_show_template), sqlc.narg(series_season_template), sqlc.narg(movie_dir_template), sqlc.arg(is_default))
 returning *;
 
+-- InsertNameTemplateWithID recreates a template under the id it had, for undo.
+-- name: InsertNameTemplateWithID :one
+insert into name_template (id, name, type, template, series_show_template, series_season_template, movie_dir_template, "default")
+values (sqlc.arg(id), sqlc.arg(name), sqlc.arg(type), sqlc.arg(template), sqlc.narg(series_show_template), sqlc.narg(series_season_template), sqlc.narg(movie_dir_template), sqlc.arg(is_default))
+returning *;
+
 -- name: UpdateNameTemplate :one
 update name_template
 set name = sqlc.arg(name),

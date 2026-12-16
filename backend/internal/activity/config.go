@@ -30,6 +30,9 @@ type ConfigChange struct {
 	// e.g. a downloader losing its default flag because another one was made
 	// the default. The cause is also a related subject.
 	Cause *ConfigCause
+	// Index is a routing rule's 0-based place in the rule list: after a
+	// create, before a delete. Nil for every other change.
+	Index *int
 }
 
 // ConfigCause names the entity whose write caused a configuration change.
@@ -43,6 +46,7 @@ type ConfigChangeData struct {
 	Before map[string]any `json:"before"`
 	After  map[string]any `json:"after"`
 	Cause  *ConfigCause   `json:"cause,omitempty"`
+	Index  *int           `json:"index,omitempty"`
 }
 
 func (c ConfigChange) verb() string {
@@ -103,7 +107,7 @@ func (c ConfigChange) Subjects() []model.ActivitySubject {
 }
 
 func (c ConfigChange) Data() any {
-	return ConfigChangeData{Before: c.Before, After: c.After, Cause: c.Cause}
+	return ConfigChangeData{Before: c.Before, After: c.After, Cause: c.Cause, Index: c.Index}
 }
 
 func (c ConfigChange) Evidence() *model.EvidenceRef { return nil }

@@ -25,6 +25,8 @@ func toModelActivityEvent(row dbgen.ActivityEvent) model.ActivityEvent {
 		ViaClient:          row.ViaClient,
 		Summary:            row.Summary,
 		Data:               row.Data,
+		BatchID:            uuidPtrFromPgtype(row.BatchID),
+		UndoesBatchID:      uuidPtrFromPgtype(row.UndoesBatchID),
 	}
 	if row.EvidenceType != nil && row.EvidenceID != nil {
 		ev.Evidence = &model.EvidenceRef{Type: *row.EvidenceType, ID: *row.EvidenceID}
@@ -48,6 +50,8 @@ func (r *Repository) InsertActivityEvent(ctx context.Context, ev model.ActivityE
 		ViaClient:          ev.ViaClient,
 		Summary:            ev.Summary,
 		Data:               ev.Data,
+		BatchID:            pgtypeFromUUIDPtr(ev.BatchID),
+		UndoesBatchID:      pgtypeFromUUIDPtr(ev.UndoesBatchID),
 	}
 	if ev.Evidence != nil {
 		params.EvidenceType = &ev.Evidence.Type
@@ -86,6 +90,7 @@ type ListActivityEventsParams struct {
 	SubjectType    *model.ActivitySubjectType
 	SubjectID      *string
 	ActorUserID    *uuid.UUID
+	BatchID        *uuid.UUID
 	KindPrefix     *string
 	OccurredFrom   *time.Time
 	OccurredBefore *time.Time
@@ -99,6 +104,7 @@ type ListActivityEventsParams struct {
 func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivityEventsParams) ([]model.ActivityEvent, error) {
 	filter := dbgen.ListActivityEventsParams{
 		ActorUserID:    pgtypeFromUUIDPtr(params.ActorUserID),
+		BatchID:        pgtypeFromUUIDPtr(params.BatchID),
 		KindPrefix:     params.KindPrefix,
 		OccurredFrom:   pgTimestamptzFromTimePtr(params.OccurredFrom),
 		OccurredBefore: pgTimestamptzFromTimePtr(params.OccurredBefore),
@@ -115,6 +121,7 @@ func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivity
 			SubjectType:    string(*params.SubjectType),
 			SubjectID:      *params.SubjectID,
 			ActorUserID:    filter.ActorUserID,
+			BatchID:        filter.BatchID,
 			KindPrefix:     filter.KindPrefix,
 			OccurredFrom:   filter.OccurredFrom,
 			OccurredBefore: filter.OccurredBefore,
@@ -129,6 +136,12 @@ func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivity
 		return nil, apperrors.FromPg(err, "list activity events")
 	}
 
+	return r.withSubjects(ctx, rows)
+}
+
+// withSubjects translates rows and attaches each event's subjects (primary
+// first).
+func (r *Repository) withSubjects(ctx context.Context, rows []dbgen.ActivityEvent) ([]model.ActivityEvent, error) {
 	events := make([]model.ActivityEvent, len(rows))
 	ids := make([]pgtype.UUID, len(rows))
 	index := make(map[uuid.UUID]int, len(rows))
@@ -155,4 +168,28 @@ func (r *Repository) ListActivityEvents(ctx context.Context, params ListActivity
 		})
 	}
 	return events, nil
+}
+
+// ListActivityEventsByBatch returns every event of one batch, oldest first,
+// with its subjects.
+func (r *Repository) ListActivityEventsByBatch(ctx context.Context, batchID uuid.UUID) ([]model.ActivityEvent, error) {
+	rows, err := r.Q.ListActivityEventsByBatch(ctx, pgtypeFromUUID(batchID))
+	if err != nil {
+		return nil, apperrors.FromPg(err, "list activity events of batch %s", batchID)
+	}
+	return r.withSubjects(ctx, rows)
+}
+
+// GetLatestUndoOfBatch returns the newest event an undo of the batch recorded,
+// and whether there is one.
+func (r *Repository) GetLatestUndoOfBatch(ctx context.Context, batchID uuid.UUID) (model.ActivityEvent, bool, error) {
+	row, err := r.Q.GetLatestUndoOfBatch(ctx, pgtypeFromUUID(batchID))
+	if err != nil {
+		err = apperrors.FromPg(err, "undo of batch %s not found", batchID)
+		if apperrors.IsNotFound(err) {
+			return model.ActivityEvent{}, false, nil
+		}
+		return model.ActivityEvent{}, false, err
+	}
+	return toModelActivityEvent(row), true, nil
 }

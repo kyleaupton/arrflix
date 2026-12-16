@@ -576,3 +576,73 @@ func (r *Repository) ListSizeDefaultsByDomain(ctx context.Context, domain string
 	}
 	return out, nil
 }
+
+// InsertQualityProfileWithIDParams is the input for InsertQualityProfileWithID:
+// a profile's writeable fields under the id it had.
+type InsertQualityProfileWithIDParams struct {
+	ID uuid.UUID
+	CreateQualityProfileParams
+}
+
+// InsertQualityProfileWithID recreates a deleted profile under its original
+// id. A row with that id already existing is a Conflict.
+func (r *Repository) InsertQualityProfileWithID(ctx context.Context, params InsertQualityProfileWithIDParams) (model.QualityProfile, error) {
+	bins, cutoff, indexers, sizes, err := encodeProfileColumns(params.Bins, params.Cutoff, params.Indexers, params.Gates, params.SizeOverrides)
+	if err != nil {
+		return model.QualityProfile{}, apperrors.Internalf("encode quality profile %q: %v", params.Name, err).NotRetryable()
+	}
+	row, err := r.Q.InsertQualityProfileWithID(ctx, dbgen.InsertQualityProfileWithIDParams{
+		ID:            pgtypeFromUUID(params.ID),
+		Name:          params.Name,
+		Domain:        params.Domain,
+		Bins:          bins,
+		Cutoff:        cutoff,
+		MinSeeders:    int32(params.MinSeeders),
+		Indexers:      indexers,
+		Gates:         jsonArrayOrEmpty(params.Gates),
+		SizeOverrides: sizes,
+	})
+	if err != nil {
+		return model.QualityProfile{}, apperrors.FromPg(err, "create quality profile %q", params.Name)
+	}
+	return toModelQualityProfile(row)
+}
+
+// QualityProfileUsedByTracking reports whether a tracking or a want selects
+// the profile.
+func (r *Repository) QualityProfileUsedByTracking(ctx context.Context, id uuid.UUID) (bool, error) {
+	used, err := r.Q.QualityProfileUsedByTracking(ctx, pgtypeFromUUID(id))
+	if err != nil {
+		return false, apperrors.FromPg(err, "check trackings of quality profile %s", id)
+	}
+	return used, nil
+}
+
+// InsertCustomFormatWithIDParams is the input for InsertCustomFormatWithID: a
+// custom format's writeable fields under the id it had.
+type InsertCustomFormatWithIDParams struct {
+	ID uuid.UUID
+	CreateCustomFormatParams
+}
+
+// InsertCustomFormatWithID recreates a deleted custom format under its
+// original id. A row with that id already existing is a Conflict.
+func (r *Repository) InsertCustomFormatWithID(ctx context.Context, params InsertCustomFormatWithIDParams) (model.CustomFormat, error) {
+	row, err := r.Q.InsertCustomFormatWithID(ctx, dbgen.InsertCustomFormatWithIDParams{
+		ID:         pgtypeFromUUID(params.ID),
+		Name:       params.Name,
+		Domain:     params.Domain,
+		Conditions: params.Conditions,
+	})
+	if err != nil {
+		return model.CustomFormat{}, apperrors.FromPg(err, "create custom format %q", params.Name)
+	}
+	return toModelCustomFormat(row), nil
+}
+
+// DeleteTierBinding unbinds one cell of the tier grid. Unbinding a cell that
+// has no binding succeeds.
+func (r *Repository) DeleteTierBinding(ctx context.Context, tier, domain string) error {
+	return apperrors.FromPg(r.Q.DeleteTierBinding(ctx, dbgen.DeleteTierBindingParams{Tier: tier, Domain: domain}),
+		"unbind tier %s/%s", tier, domain)
+}

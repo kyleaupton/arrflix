@@ -156,6 +156,51 @@ func (q *Queries) GetNameTemplateForUpdate(ctx context.Context, id pgtype.UUID) 
 	return i, err
 }
 
+const insertNameTemplateWithID = `-- name: InsertNameTemplateWithID :one
+insert into name_template (id, name, type, template, series_show_template, series_season_template, movie_dir_template, "default")
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+returning id, name, type, template, movie_dir_template, series_show_template, series_season_template, "default", created_at, updated_at
+`
+
+type InsertNameTemplateWithIDParams struct {
+	ID                   pgtype.UUID `json:"id"`
+	Name                 string      `json:"name"`
+	Type                 string      `json:"type"`
+	Template             string      `json:"template"`
+	SeriesShowTemplate   *string     `json:"series_show_template"`
+	SeriesSeasonTemplate *string     `json:"series_season_template"`
+	MovieDirTemplate     *string     `json:"movie_dir_template"`
+	IsDefault            bool        `json:"is_default"`
+}
+
+// InsertNameTemplateWithID recreates a template under the id it had, for undo.
+func (q *Queries) InsertNameTemplateWithID(ctx context.Context, arg InsertNameTemplateWithIDParams) (NameTemplate, error) {
+	row := q.db.QueryRow(ctx, insertNameTemplateWithID,
+		arg.ID,
+		arg.Name,
+		arg.Type,
+		arg.Template,
+		arg.SeriesShowTemplate,
+		arg.SeriesSeasonTemplate,
+		arg.MovieDirTemplate,
+		arg.IsDefault,
+	)
+	var i NameTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Template,
+		&i.MovieDirTemplate,
+		&i.SeriesShowTemplate,
+		&i.SeriesSeasonTemplate,
+		&i.Default,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listNameTemplates = `-- name: ListNameTemplates :many
 select id, name, type, template, movie_dir_template, series_show_template, series_season_template, "default", created_at, updated_at from name_template
 order by name asc
