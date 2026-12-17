@@ -2,21 +2,144 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/kyleaupton/arrflix/internal/activity"
 	apperrors "github.com/kyleaupton/arrflix/internal/errors"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/principal"
 	"github.com/kyleaupton/arrflix/internal/repo"
 )
 
-// WantService is the user-driven write surface over a want's lifecycle. Today
-// that's cancel; pause/resume and manual-grab unification land here later.
+// SearchNowInterval is the least time between two forced searches of one want
+// (REQ-SEARCH-008). Scheduled searches don't count towards it.
+const SearchNowInterval = 5 * time.Minute
+
+// WantService is the user-driven write surface over a want's lifecycle: cancel,
+// and asking for a search now.
 type WantService struct {
-	repo *repo.Repository
+	repo     *repo.Repository
+	activity *ActivityService
 }
 
-func NewWantService(r *repo.Repository) *WantService {
-	return &WantService{repo: r}
+func NewWantService(r *repo.Repository, a *ActivityService) *WantService {
+	return &WantService{repo: r, activity: a}
+}
+
+// SearchNow brings a waiting want's next search forward to now, so the
+// acquisition worker claims and searches it on its next poll; it never searches
+// itself. Only a pending want with no hold can be searched now; any other state
+// is a Conflict naming it, checked before the rate limit. At most one forced
+// search per want is allowed every SearchNowInterval, counted from the want's
+// last request, which is stored on the want so the limit survives a restart.
+// Each accepted request records a search.requested event in the same
+// transaction; a refused one records nothing.
+//
+// The want is row-locked for the decision. The worker's claim skips a locked
+// want, and a request arriving while the claim holds the lock sees the want
+// as searching once the claim commits, so a want being searched is never
+// changed. Attempt count and last error are left to the search.
+func (s *WantService) SearchNow(ctx context.Context, id uuid.UUID) (model.Want, error) {
+	const op = "WantService.SearchNow"
+	var out model.Want
+	err := s.repo.InTx(ctx, func(r *repo.Repository) error {
+		want, err := r.LockWant(ctx, id) // 404 flows through
+		if err != nil {
+			return err
+		}
+		if err := searchNowRefusal(want); err != nil {
+			return err.Op(op)
+		}
+		if err := searchNowLimit(want, time.Now()); err != nil {
+			return err.Op(op)
+		}
+
+		updated, ok, err := r.RequestWantSearch(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			// The row lock makes this unreachable: the guard re-checks what
+			// searchNowRefusal just accepted.
+			return apperrors.Internalf("want %s changed under its lock", id).Op(op).NotRetryable()
+		}
+
+		var username string
+		if p, ok := principal.From(ctx); ok && p.UserID != nil {
+			user, err := r.GetUserByID(ctx, *p.UserID)
+			if err != nil {
+				return err
+			}
+			username = user.Username
+		}
+		if err := s.activity.Record(ctx, r, activity.SearchRequested{
+			WantID:      updated.ID,
+			MediaItemID: updated.MediaItemID,
+			Username:    username,
+		}); err != nil {
+			return err
+		}
+		out = updated
+		return nil
+	})
+	if err != nil {
+		return model.Want{}, err
+	}
+	return out, nil
+}
+
+// searchNowRefusal is the Conflict a want's state gives a search-now request,
+// or nil when the want is waiting to search: pending, with no hold.
+func searchNowRefusal(w model.Want) *apperrors.Error {
+	if w.Hold != nil {
+		switch *w.Hold {
+		case model.WantHoldNeedsPick:
+			return apperrors.Conflictf("want %s is waiting for a manual pick", w.ID)
+		case model.WantHoldProposed:
+			return apperrors.Conflictf("want %s is waiting for approval of a proposed release", w.ID)
+		default:
+			return apperrors.Conflictf("want %s is held (%s)", w.ID, *w.Hold)
+		}
+	}
+	switch model.WantStatus(w.Status) {
+	case model.WantPending:
+		return nil
+	case model.WantSearching:
+		return apperrors.Conflictf("want %s is already searching", w.ID)
+	case model.WantGrabbed:
+		return apperrors.Conflictf("want %s already has a release sent to the downloader", w.ID)
+	case model.WantDownloading:
+		return apperrors.Conflictf("want %s is downloading", w.ID)
+	case model.WantImported:
+		return apperrors.Conflictf("want %s is importing", w.ID)
+	case model.WantAvailable:
+		return apperrors.Conflictf("want %s is already available", w.ID)
+	case model.WantFailed:
+		return apperrors.Conflictf("want %s has failed", w.ID)
+	case model.WantCanceled:
+		return apperrors.Conflictf("want %s is cancelled", w.ID)
+	default:
+		return apperrors.Conflictf("want %s is %s, not waiting to search", w.ID, w.Status)
+	}
+}
+
+// searchNowLimit is the Conflict a search-now request gets when the want's
+// previous request was less than SearchNowInterval before now, naming when the
+// next is allowed; nil otherwise.
+func searchNowLimit(w model.Want, now time.Time) *apperrors.Error {
+	if w.SearchRequestedAt == nil {
+		return nil
+	}
+	next := w.SearchRequestedAt.Add(SearchNowInterval)
+	if !now.Before(next) {
+		return nil
+	}
+	// Rounded up to the second, so a client retrying at the stated time is
+	// never refused.
+	allowed := next.Add(time.Second - 1).Truncate(time.Second)
+	return apperrors.Conflictf("want %s was searched on request less than %d minutes ago; the next search can be requested at %s",
+		w.ID, int(SearchNowInterval/time.Minute), allowed.UTC().Format(time.RFC3339))
 }
 
 // CancelWant is the operator's stop: it flips the want's tracking to 'canceled'

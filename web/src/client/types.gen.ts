@@ -3254,6 +3254,7 @@ export type Want = {
     mediaItemId: string;
     nextRunAt: string;
     qualityProfileId: string;
+    searchRequestedAt?: string;
     segment: string;
     status: string;
     trackingId: string;
@@ -4830,6 +4831,7 @@ export type WantWritable = {
     mediaItemId: string;
     nextRunAt: string;
     qualityProfileId: string;
+    searchRequestedAt?: string;
     segment: string;
     status: string;
     trackingId: string;
@@ -11433,6 +11435,48 @@ export type SearchHistoryGetResponses = {
 };
 
 export type SearchHistoryGetResponse = SearchHistoryGetResponses[keyof SearchHistoryGetResponses];
+
+export type WantsSearchNowData = {
+    body?: never;
+    path: {
+        /**
+         * Want ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/wants/{id}/search-now';
+};
+
+export type WantsSearchNowErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type WantsSearchNowError = WantsSearchNowErrors[keyof WantsSearchNowErrors];
+
+export type WantsSearchNowResponses = {
+    /**
+     * OK
+     */
+    200: Want;
+};
+
+export type WantsSearchNowResponse = WantsSearchNowResponses[keyof WantsSearchNowResponses];
 
 export type HealthCheckData = {
     body?: never;

@@ -12,7 +12,7 @@ import (
 //
 // Grouped by requirement. A few assignments are judgment calls worth stating:
 //   - The acquisition-operator surface (proposals-*, tracking-proposals,
-//     download-candidates-*, tracking-{set-autonomy,retry}, wants-cancel) maps
+//     download-candidates-*, tracking-{set-autonomy,retry}, wants-{cancel,search-now}) maps
 //     to jobs.manage: admin holds it and requester doesn't, so access is
 //     correct without a dedicated acquisition.manage key (a possible later
 //     addition).
@@ -154,6 +154,7 @@ var operationPerms = map[string]requirement{
 	"tracking-set-autonomy":               perm(authz.JobsManage),
 	"tracking-retry":                      perm(authz.JobsManage),
 	"wants-cancel":                        perm(authz.JobsManage),
+	"wants-search-now":                    perm(authz.JobsManage),
 
 	// ----- admin.settings.read -----
 	"settings-list":      perm(authz.AdminSettingsRead),

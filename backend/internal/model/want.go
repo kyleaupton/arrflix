@@ -86,7 +86,8 @@ func (s WantStatus) IsTerminal() bool {
 // work-dispatch queue. MediaItemID and QualityProfileID are denormalized/
 // snapshotted at creation for claim convenience. EpisodeID is set for series
 // wants (one want per in-scope episode) and NULL for movies. NextRunAt is the
-// scheduler's home. Mirrors dbgen.Want.
+// scheduler's home. SearchRequestedAt is when an operator last asked for the
+// want to be searched now; nil when nobody has. Mirrors dbgen.Want.
 type Want struct {
 	ID               uuid.UUID  `json:"id"`
 	TrackingID       uuid.UUID  `json:"trackingId"`
@@ -99,6 +100,9 @@ type Want struct {
 	NextRunAt        time.Time  `json:"nextRunAt"`
 	AttemptCount     int32      `json:"attemptCount"`
 	LastError        *string    `json:"lastError"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	UpdatedAt        time.Time  `json:"updatedAt"`
+	// SearchRequestedAt is when an operator last asked for this want to be
+	// searched now. Forced searches are rate-limited from it.
+	SearchRequestedAt *time.Time `json:"searchRequestedAt,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	UpdatedAt         time.Time  `json:"updatedAt"`
 }

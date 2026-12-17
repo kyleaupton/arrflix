@@ -113,7 +113,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	scheduler := NewSchedulerService(r, l)
 	enrichment := NewEnrichmentService(r, l, tmdb, reconcile)
 	downloadJobs := NewDownloadJobsService(r, l, cfg.downloaders)
-	wants := NewWantService(r)
+	wants := NewWantService(r, activity)
 	titleStatus := NewTitleStatusService(r, authz)
 	// Proposals is constructed before Acquisition, which depends on it for the
 	// propose branch. broker is in scope from New's params.

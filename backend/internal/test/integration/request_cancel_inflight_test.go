@@ -329,7 +329,7 @@ func TestReqCancel002_SharedPackOutlivesOneCancelledEpisode(t *testing.T) {
 	job := grabPackForSeason(t, ctx, r, seeded, 1, []indexer.SearchResult{
 		packResult("guid-s03-shared", "Game of Thrones S03 COMPLETE 1080p BluRay x264", 3),
 	})
-	wants := service.NewWantService(r)
+	wants := service.NewWantService(r, service.NewActivityService(r))
 
 	if _, err := wants.CancelWant(ctx, seeded.wants[1].ID); err != nil {
 		t.Fatalf("cancel episode 1: %v", err)

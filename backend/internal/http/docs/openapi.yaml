@@ -7225,6 +7225,9 @@ components:
           type: string
         qualityProfileId:
           type: string
+        searchRequestedAt:
+          format: date-time
+          type: string
         segment:
           type: string
         status:
@@ -14663,6 +14666,53 @@ paths:
       summary: Get a want's search history
       tags:
         - search-history
+  /api/v1/wants/{id}/search-now:
+    post:
+      description: Makes a want waiting to search due now, so the acquisition worker searches it on its next poll; the search is recorded in the want's search history like any other. Returns the updated want without waiting for the search. Conflicts when the want isn't pending or is held for a manual pick or approval, and when the want was searched on request less than 5 minutes ago, naming when the next request is allowed. Records a search.requested activity event.
+      operationId: wants-search-now
+      parameters:
+        - description: Want ID
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Want ID
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Want"
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          description: Internal Server Error
+      summary: Search a want now
+      tags:
+        - tracking
   /health:
     get:
       description: Liveness probe; returns 200 with body "ok". Bypasses auth and setup-mode.
