@@ -242,6 +242,13 @@ web-next-test: _ensure-up
 web-next-phone: _ensure-up
     {{web-next-exec}} env VITE_BUILD="$(date '+%b %-d, %H:%M:%S')" npx vite build --mode phone --outDir node_modules/.phone --emptyOutDir
 
+# Drive the installed app in an iPhone Simulator on a Mac, over SSH. Usage is at
+# the top of web-next/scripts/iphone/iphone.mjs.
+[group('frontend')]
+[positional-arguments]
+iphone *args: _ensure-up
+    @node web-next/scripts/iphone/iphone.mjs "$@"
+
 # Regenerate web-next's TypeScript API client from the OpenAPI spec.
 [group('frontend')]
 web-next-genclient: _ensure-up
