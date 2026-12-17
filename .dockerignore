@@ -10,6 +10,7 @@ web/node_modules
 
 # Build outputs
 web/dist
+web-next/dist
 backend/tmp
 
 # Git

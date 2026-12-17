@@ -98,7 +98,7 @@ A factory issue is the input to a run, not a plan. It states the problem, who it
    - **No → Discuss.** There's a design choice, new UI or copy, or an undecided question.
 
    When in doubt, choose Discuss: an unneeded conversation costs minutes, and a PR that built the wrong thing costs a review and a redo.
-2. **Discuss.** Where product meets engineering, and the cheapest place to catch a wrong decision. The maintainer works it out with an agent in a session. When a factory run will build it, the outcome is posted as a comment on the issue that opens with a `## Spec` heading; the latest such comment is the spec a run reads. Then the issue moves to Ready.
+2. **Discuss.** Where product meets engineering, and the cheapest place to catch a wrong decision. The maintainer works it out with an agent in a session. When a factory run will build it, the outcome is posted as a comment on the issue that opens with a `## Spec` heading; the latest such comment is the spec a run reads. Then the issue moves to Ready. If the work needs a screen that this issue won't build, create that issue now, in V1's **New UI** milestone.
 3. **Merge.** The bot can open PRs but never merge them.
 
 **The spec comment records decisions and their reasons, not the conversation that reached them.** The working-out stays private.

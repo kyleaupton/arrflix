@@ -1,0 +1,19 @@
+#!/command/with-contenv bash
+set -euo pipefail
+
+# Dev only: the production image ships the app in web/. The package.json check
+# keeps the service quiet on a checkout that predates web-next/.
+if [[ "${APP_ENV:-prod}" == "dev" && -f /app/web-next/package.json ]]; then
+  cd /app/web-next
+  echo "[web-next] installing dependencies..."
+  npm install
+  # Vite writes these type files into the checkout as root. Creating them as the
+  # checkout's owner first keeps them writable for builds run as that user.
+  touch auto-imports.d.ts components.d.ts
+  chown --reference=package.json auto-imports.d.ts components.d.ts
+  echo "[web-next] dev mode: vite dev"
+  exec npm run dev -- --host 0.0.0.0 --port 5174 --strictPort
+else
+  echo "[web-next] nothing to run"
+  exec sleep infinity
+fi

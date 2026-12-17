@@ -24,8 +24,9 @@ This file is **always loaded**. It is the orientation for design-time work — a
 | `backend/internal/http/authzgate/` | Fail-closed permission gate: every huma operation ID maps to a permission requirement |
 | `backend/internal/errors/` | `apperrors` — typed error kinds, the wire-error model |
 | `backend/internal/db/` | Migrations, SQLC queries, generated code (`sqlc/` — do not edit) |
-| `web/src/views/`, `components/`, `stores/` | Frontend routes, UI, Pinia stores |
-| `web/src/client/` | Auto-generated API client — do not edit |
+| `web-next/` | The new web app (Nuxt UI). All new UI goes here |
+| `web/` | The old web app. Frozen, and deleted once `web-next/` replaces it |
+| `web-next/src/client/`, `web/src/client/` | Auto-generated API clients — do not edit |
 | `specs/V1.md` | Scope of the current release: what's in, what's deferred |
 | `specs/README.md` | Spec index and what each spec `status` (`as-built`, `v1`, `deferred`) means |
 | `specs/patterns/errors/README.md` | Full rationale for the error model |
@@ -70,6 +71,12 @@ Errors are typed via `internal/errors` (`apperrors`). The kind determines the wi
 
 Repo converts pg errors (`FromPg`); services/workers pass them through or construct the above; handlers just return them. Never introduce sentinel errors. `specs/patterns/errors/README.md` is the source of truth.
 
+### Two web apps, one frozen
+
+The UI is being rebuilt in `web-next/`. The old app in `web/` is what the production image ships until the new one replaces it, and it is **frozen**: change it only to fix something that stops a person using it, or to keep it building after an API change.
+
+New behavior that needs a screen ships its API now and its screen in `web-next/`. If the screen isn't part of the work in hand, it must not be lost: say so, and get a Linear issue for it in V1's **New UI** milestone. A factory run lists it under `followups`. `just web-next-api-coverage` lists the API operations the new app doesn't call yet.
+
 ### Frontend conventions
 
 - Vue 3 + TS. **All API access goes through the generated SDK** (`@/client/sdk.gen` / `@/client/@tanstack/vue-query.gen`) — never a hardcoded URL.
@@ -78,7 +85,7 @@ Repo converts pg errors (`FromPg`); services/workers pass them through or constr
 
 ### Data & codegen flow
 
-A backend API change ripples through generated code in a fixed order: **`sqlc generate` → `go run ./cmd/genspec` (OpenAPI) → `npm run openapi-ts` (TS client)**. `just gen` runs all three in order. Generated dirs (`internal/db/sqlc/`, `web/src/client/`) are never hand-edited. Migrations apply automatically on API startup.
+A backend API change ripples through generated code in a fixed order: **`sqlc generate` → `go run ./cmd/genspec` (OpenAPI) → `npm run openapi-ts` (TS client)**. `just gen` runs all three in order. Generated dirs (`internal/db/sqlc/`, `web/src/client/`, `web-next/src/client/`) are never hand-edited. Migrations apply automatically on API startup.
 
 ## Layer rules
 
@@ -90,8 +97,8 @@ Detailed, enforceable rules for each layer live alongside this file and auto-loa
 | `backend-service.md` | `backend/internal/service/**`, `backend/internal/jobs/**` |
 | `backend-handlers.md` | `backend/internal/http/handlers/**` |
 | `backend-integration-tests.md` | `backend/internal/test/integration/**` |
-| `frontend-api.md` | `web/src/**` |
-| `frontend-ui.md` | `web/src/**` |
+| `frontend-api.md` | `web/src/**`, `web-next/src/**` |
+| `frontend-ui.md` | `web/src/**`, `web-next/src/**` |
 | `version-system.md` | version/update code |
 
 If you are designing without those files loaded, the invariants above are the contract to design against.

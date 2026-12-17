@@ -36,26 +36,38 @@ cmd_up() {
   docker image inspect "$image" >/dev/null 2>&1 || cmd_build
 
   # The anonymous volume keeps the container's node_modules out of the checkout,
-  # as docker-compose.yml does for the dev stack.
+  # as docker-compose.yml does for the dev stack. A checkout from before
+  # web-next/ existed must not gain an empty one.
+  local apps=(web)
+  if [ -f "$dir/web-next/package.json" ]; then
+    apps+=(web-next)
+  fi
+  local app volumes=()
+  for app in "${apps[@]}"; do volumes+=(-v "/app/$app/node_modules"); done
+
   local env_args=(-e APP_ENV=dev)
   if [ -n "${TMDB_API_KEY:-}" ]; then env_args+=(-e TMDB_API_KEY); fi
   docker run -d --name "$ctr" \
     "${env_args[@]}" \
     -v "$dir:/app" \
-    -v /app/web/node_modules \
+    "${volumes[@]}" \
     "$image" >/dev/null
 
   echo "sandbox: waiting for postgres in $ctr"
   wait_for "$ctr" 120 pg_isready -h 127.0.0.1 -q || die "postgres in $ctr never became ready (docker logs $ctr)"
 
-  # The web service installs node_modules as root, and tools such as vue-tsc
+  # The web services install node_modules as root, and tools such as vue-tsc
   # write caches inside it, so hand it to the uid that `exec` runs as.
-  # The web service runs npm install, then starts Vite on 5173. The port
+  # Each service runs npm install, then starts Vite on its own port. The port
   # opening is the signal that the install is over: node_modules/.bin/vite
   # appears partway through, while npm is still adding and pruning packages.
-  echo "sandbox: waiting for npm install in $ctr"
-  wait_for "$ctr" 600 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5173' || die "npm install in $ctr never finished (docker logs $ctr)"
-  docker exec "$ctr" chown -R "$(id -u):$(id -g)" /app/web/node_modules
+  local port
+  for app in "${apps[@]}"; do
+    case "$app" in web) port=5173 ;; web-next) port=5174 ;; esac
+    echo "sandbox: waiting for npm install of $app in $ctr"
+    wait_for "$ctr" 600 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" || die "npm install of $app in $ctr never finished (docker logs $ctr)"
+    docker exec "$ctr" chown -R "$(id -u):$(id -g)" "/app/$app/node_modules"
+  done
 
   # As root: the reseed ends by restarting the backend under s6.
   echo "sandbox: seeding the database in $ctr"

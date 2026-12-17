@@ -63,10 +63,11 @@ def tests():
             req = f"REQ-{m.group(2).upper()}-{m.group(3)}"
             found.setdefault(req, []).append((m.group(1), path.relative_to(root)))
     web = re.compile(r"""\b(?:test|it|describe)\(\s*['"`]((REQ-[A-Z]+-\d{3})\b[^'"`]*)""")
-    for path in sorted((root / "web/src").rglob("*.test.ts")):
-        for m in web.finditer(path.read_text()):
-            title = re.sub(r"^REQ-[A-Z]+-\d{3}:?\s*", "", m.group(1))
-            found.setdefault(m.group(2), []).append((f"web: {title}", path.relative_to(root)))
+    for app in ("web", "web-next"):
+        for path in sorted((root / app / "src").rglob("*.test.ts")):
+            for m in web.finditer(path.read_text()):
+                title = re.sub(r"^REQ-[A-Z]+-\d{3}:?\s*", "", m.group(1))
+                found.setdefault(m.group(2), []).append((f"{app}: {title}", path.relative_to(root)))
     return found
 
 

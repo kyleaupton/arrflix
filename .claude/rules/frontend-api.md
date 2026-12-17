@@ -1,6 +1,7 @@
 ---
 paths:
   - "web/src/**"
+  - "web-next/src/**"
 ---
 
 # Frontend API client conventions

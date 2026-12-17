@@ -1,18 +1,19 @@
 ---
 paths:
   - "web/src/**"
+  - "web-next/src/**"
 ---
 
 # Looking at the UI you build
 
-Two MCP servers give you a real browser on the running app, at `http://localhost:8484`:
+Two MCP servers give you a real browser on the running app. `web-next/` is at `http://localhost:8486` and the old app, `web/`, is at `http://localhost:8484`. One browser can open both:
 
 | Server | Browser | Size |
 | --- | --- | --- |
 | `browser-desktop` | Chromium | 1440×900 |
 | `browser-mobile` | WebKit, emulating an iPhone 15 | 393×659, touch |
 
-Both start signed in as the seeded admin. The mobile entry matters: Arrflix is used as an iOS PWA, and WebKit is the engine that shows Safari's layout behavior.
+Both start signed in as the seeded admin, in either app. The mobile entry matters: Arrflix is used as an iOS PWA, and WebKit is the engine that shows Safari's layout behavior.
 
 **Before calling a visible UI change done, open each screen you changed in both browsers and look at it.** Navigate to the screen, take a screenshot, and check what you meant to change is there and nothing near it broke. Use `browser_snapshot` (the accessibility tree) to check labels, roles and what's present; use `browser_take_screenshot` to check how it looks. Fix what you find before finishing.
 

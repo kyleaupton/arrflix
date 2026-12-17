@@ -37,7 +37,7 @@ Judge these four things, in this order:
 3. **Acceptance.** Go through each acceptance criterion in the issue and decide whether the changes meet it. Cite the evidence: a test, a file, or a behavior you checked.
 4. **Defects the change introduces.** Read the new and changed code for bugs it brings in: an error path that writes bad data, a case the change handles wrongly, a race it opens. Only code this change adds or alters counts; an existing bug the change merely passes near is a note. State each defect as a concrete failure, *this input or state produces this wrong result*, and say what would fix it. If you can't name the state that triggers it, it's a note, not a defect.
 
-You may run tests (for example `cd backend && go test -tags=integration -run TestReq… ./internal/test/integration/`, or `cd web && npx vitest run -t REQ-…`). When a criterion is about what a screen shows, look at it: the `browser-desktop` and `browser-mobile` tools open the running app at `http://localhost:8484`, signed in as the seeded admin (the requester is `user@example.com` / `password`). **Don't modify any file.** You're judging the tree, not changing it.
+You may run tests (for example `cd backend && go test -tags=integration -run TestReq… ./internal/test/integration/`, or `cd web-next && npx vitest run -t REQ-…`). When a criterion is about what a screen shows, look at it: the `browser-desktop` and `browser-mobile` tools open the running app (`web-next/` at `http://localhost:8486`, the old `web/` at `http://localhost:8484`), signed in as the seeded admin (the requester is `user@example.com` / `password`). **Don't modify any file.** You're judging the tree, not changing it.
 
 Code style, formatting and lint are out of scope: `just preflight-all` gates those already.
 

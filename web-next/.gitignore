@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+*.log
+*.local
+*.tsbuildinfo
+.DS_Store
+
+# Written by the Nuxt UI Vite plugin
+auto-imports.d.ts
+components.d.ts

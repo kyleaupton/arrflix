@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'web-next/**'
       - 'backend/internal/http/docs/**'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
       - 'web/**'
+      - 'web-next/**'
       - 'backend/internal/http/docs/**'
       - '.github/workflows/frontend.yml'
 
@@ -17,14 +19,17 @@ concurrency:
   group: frontend-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    working-directory: web
-
 jobs:
   lint:
-    name: Lint
+    name: Lint (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy: &apps
+      fail-fast: false
+      matrix:
+        app: [web, web-next]
+    defaults: &in-app
+      run:
+        working-directory: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +38,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
 
       - name: Install
         run: npm ci
@@ -45,8 +50,10 @@ jobs:
         run: npx prettier --check src/
 
   test:
-    name: Test
+    name: Test (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy: *apps
+    defaults: *in-app
     steps:
       - uses: actions/checkout@v4
 
@@ -55,7 +62,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
 
       - name: Install
         run: npm ci
@@ -64,8 +71,10 @@ jobs:
         run: npm run test
 
   build:
-    name: Build
+    name: Build (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy: *apps
+    defaults: *in-app
     steps:
       - uses: actions/checkout@v4
 
@@ -74,7 +83,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
 
       - name: Install
         run: npm ci
@@ -83,8 +92,10 @@ jobs:
         run: npm run build
 
   client-drift:
-    name: API client drift
+    name: API client drift (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy: *apps
+    defaults: *in-app
     steps:
       - uses: actions/checkout@v4
 
@@ -93,7 +104,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
 
       - name: Install
         run: npm ci
@@ -104,6 +115,6 @@ jobs:
       - name: Check for drift
         run: |
           if ! git diff --exit-code -- src/client/; then
-            echo "::error::Generated API client is out of date. Run 'npm run openapi-ts' from web/ and commit src/client/."
+            echo "::error::Generated API client is out of date. Run 'npm run openapi-ts' from ${{ matrix.app }}/ and commit src/client/."
             exit 1
           fi

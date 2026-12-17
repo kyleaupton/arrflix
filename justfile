@@ -25,9 +25,11 @@ container := "arrflix-dev"
 in-container := env("ARRFLIX_IN_CONTAINER", "")
 backend-dir := justfile_directory() / "backend"
 web-dir := justfile_directory() / "web"
+web-next-dir := justfile_directory() / "web-next"
 
 backend-exec := if in-container == "1" { "cd '" + backend-dir + "' &&" } else { "docker compose exec -T -w /app/backend " + container }
 web-exec := if in-container == "1" { "cd '" + web-dir + "' &&" } else { "docker compose exec -T -w /app/web " + container }
+web-next-exec := if in-container == "1" { "cd '" + web-next-dir + "' &&" } else { "docker compose exec -T -w /app/web-next " + container }
 
 # The container runs as root, so files it writes into the bind mount land
 # root-owned on the host and break git ops. Recipes that WRITE (formatters,
@@ -40,6 +42,7 @@ host-gid := `id -g`
 exec-rw := "docker compose exec -T -u " + host-uid + ":" + host-gid + " -e HOME=/tmp/arrflix-dev-home-" + host-uid
 backend-exec-rw := if in-container == "1" { backend-exec } else { exec-rw + " -w /app/backend " + container }
 web-exec-rw := if in-container == "1" { web-exec } else { exec-rw + " -w /app/web " + container }
+web-next-exec-rw := if in-container == "1" { web-next-exec } else { exec-rw + " -w /app/web-next " + container }
 
 # In-container connection string (matches config.go's default). Postgres listens
 # on localhost inside the dev container with trust auth.
@@ -210,6 +213,37 @@ web-build: _ensure-up
 web-genclient: _ensure-up
     {{web-exec-rw}} npm run openapi-ts
 
+# Format web-next code with prettier (writes).
+[group('frontend')]
+web-next-fmt: _ensure-up
+    {{web-next-exec-rw}} npm run format
+
+# Lint web-next code with eslint (autofix).
+[group('frontend')]
+web-next-lint: _ensure-up
+    {{web-next-exec-rw}} npm run lint
+
+# Type-check web-next. Builds first, because the build writes the types of
+# auto-imported components.
+[group('frontend')]
+web-next-type-check: _ensure-up
+    {{web-next-exec}} npm run type-check
+
+# Run the web-next component tests (Vitest, jsdom, MSW).
+[group('frontend')]
+web-next-test: _ensure-up
+    {{web-next-exec}} npm run test
+
+# Regenerate web-next's TypeScript API client from the OpenAPI spec.
+[group('frontend')]
+web-next-genclient: _ensure-up
+    {{web-next-exec-rw}} npm run openapi-ts
+
+# List the API operations web-next doesn't call yet (what's left before cutover).
+[group('frontend')]
+web-next-api-coverage: _ensure-up
+    @{{web-next-exec}} npm run -s api-coverage
+
 # Compile MJML email sources (backend/internal/notifications/emailsrc/) into the
 # Go-embedded template tree. Node/MJML live in the web toolchain; the compiled
 # .html.tmpl output is generated — edit the .mjml source, never the output.
@@ -227,15 +261,15 @@ email-preview: gen-email
 
 # --- aggregates --------------------------------------------------------------
 
-# Format both backend and frontend.
+# Format the backend and both frontends.
 [group('aggregate')]
-fmt: backend-fmt web-fmt
+fmt: backend-fmt web-fmt web-next-fmt
 
-# Regenerate everything (sqlc, openapi spec, email templates, ts client). Order
-# matters for the API chain — the TS client reads the spec produced by genspec.
+# Regenerate everything (sqlc, openapi spec, email templates, ts clients). Order
+# matters for the API chain — the TS clients read the spec produced by genspec.
 # gen-email is independent (compiles MJML → embedded HTML) and runs alongside.
 [group('aggregate')]
-gen: backend-sqlc backend-genspec gen-email web-genclient
+gen: backend-sqlc backend-genspec gen-email web-genclient web-next-genclient
 
 # Autofix everything: format, lint --fix, regenerate. Best-effort; lint
 # errors that can't be autofixed are left for `check` to surface.
@@ -244,14 +278,17 @@ fix: _ensure-up
     @echo "→ formatting"
     {{backend-exec-rw}} gofmt -w .
     {{web-exec-rw}} npm run format
+    {{web-next-exec-rw}} npm run format
     @echo "→ lint --fix"
     -{{backend-exec-rw}} golangci-lint run --fix
     -{{web-exec-rw}} npm run lint
+    -{{web-next-exec-rw}} npm run lint
     @echo "→ regenerating"
     {{backend-exec-rw}} sqlc generate
     {{backend-exec-rw}} go run ./cmd/genspec
     {{web-exec-rw}} npm run gen-email
     {{web-exec-rw}} npm run openapi-ts
+    {{web-next-exec-rw}} npm run openapi-ts
     @echo "Done. Run 'just check' to verify."
 
 # Read-only mirror of CI: lint + type-check + unit tests. Fails fast on the
@@ -270,6 +307,14 @@ check: _ensure-up
     {{web-exec}} npm run type-check
     @echo "→ frontend tests"
     {{web-exec}} npm run test
+    @echo "→ web-next lint"
+    {{web-next-exec}} npx eslint .
+    @echo "→ web-next prettier check"
+    {{web-next-exec}} npx prettier --check src/ scripts/
+    @echo "→ web-next type-check"
+    {{web-next-exec}} npm run type-check
+    @echo "→ web-next tests"
+    {{web-next-exec}} npm run test
     @echo "→ backend unit tests"
     {{backend-exec}} go test -race ./...
     @echo "All checks passed."
