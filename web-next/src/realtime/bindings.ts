@@ -138,6 +138,21 @@ export function installRealtime(qc: QueryClient) {
   })
   on('proposal_updated', refreshProposals)
 
+  // The counts beside the navigation's links read these lists too, so they follow
+  // without anything mounted asking for them.
+  const refreshRequests = coalesce(() =>
+    qc.invalidateQueries({ queryKey: [{ _id: 'requestsList' }] }),
+  )
+  on('request_queue_updated', refreshRequests)
+
+  // A scan adds files as it goes, and a first import can run for hours.
+  const refreshUnmatched = coalesce(() =>
+    qc.invalidateQueries({ queryKey: [{ _id: 'unmatchedFilesList' }] }),
+  )
+  on('unmatched_files_updated', refreshUnmatched)
+  on('scan_progress', refreshUnmatched)
+  on('scan_completed', refreshUnmatched)
+
   // Recovery (reconnect-after-drop or replay-buffer gap): the cache may have
   // missed deltas, so refetch every active query.
   onResync(() => {

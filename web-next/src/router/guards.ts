@@ -9,9 +9,18 @@ declare module 'vue-router' {
     public?: boolean
     /** The first-run setup page. */
     setup?: boolean
-    /** The permission key a user needs to open the page. Applies to child routes too. */
-    requires?: string
+    /** The permission a user needs to open the page, or a list to hold any one of. Applies to child routes too. */
+    requires?: string | string[]
+    /** Starts with artwork that runs to the top edge, behind any bar there. Keep text below --page-top. */
+    artwork?: boolean
+    /** The link to mark as current, for a page whose address isn't below it. */
+    place?: string
   }
+}
+
+/** Whether the signed-in user holds a page's `requires`. */
+export function holdsAny(requires: string | string[] | undefined): boolean {
+  return requires === undefined || [requires].flat().some(useAuthStore().can)
 }
 
 // The initial navigation starts before the session is known.
@@ -47,7 +56,7 @@ export function installGuards(router: Router): void {
     // This is a UX guard, not a security boundary: the API is fail-closed, so it
     // only avoids opening a page whose requests would all answer 403.
     for (const { meta } of to.matched) {
-      if (meta.requires && !auth.can(meta.requires)) return { path: '/' }
+      if (!holdsAny(meta.requires)) return { path: '/' }
     }
     return true
   })

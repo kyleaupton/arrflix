@@ -38,6 +38,23 @@
   --ui-radius: 0.3125rem;
 }
 
+/* The phone's bottom tabs, with the home indicator below them. 0 where there are
+   none, so anything that has to clear them can always add it. */
+:root {
+  --tab-bar: 0px;
+}
+@media (width < 48rem) {
+  :root:has([aria-label='Tabs']) {
+    --tab-bar: calc(3.5rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--tab-bar);
+  }
+}
+@media (width >= 48rem) {
+  :root:has(#top-bar) {
+    scroll-padding-top: 5rem;
+  }
+}
+
 @layer base {
   body {
     @apply type-body;

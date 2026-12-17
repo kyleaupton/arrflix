@@ -16,6 +16,11 @@ async function signIn(password = 'password') {
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
+async function signOut() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Account' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
+}
+
 test('a user signs in, stays signed in after a reload, and signs out', async () => {
   serveSession()
   serveEventStream()
@@ -27,7 +32,7 @@ test('a user signs in, stays signed in after a reload, and signs out', async () 
   await bootApp()
   expect(await screen.findByText('member')).toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await signOut()
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
 
   await bootApp()
@@ -112,7 +117,7 @@ test('the event stream is open only while signed in', async () => {
   await screen.findByText('connected')
   expect(stream.requests[0].headers.get('Authorization')).toBe('Bearer token-1')
 
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await signOut()
   await waitFor(() => expect(stream.requests[0].signal.aborted).toBe(true))
 })
 
@@ -136,7 +141,7 @@ test("signing out clears the user's cached data and forgets their page", async (
   await screen.findByText('member')
   queryClient.setQueryData(['requests'], ['theirs'])
 
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await signOut()
 
   await screen.findByRole('button', { name: 'Sign in' })
   expect(router.currentRoute.value.fullPath).toBe('/login')

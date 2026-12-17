@@ -15,6 +15,7 @@ const EVENTS: Record<EventName, true> = {
   ping: true,
   proposal_updated: true,
   ready: true,
+  request_queue_updated: true,
   resume_gap: true,
   scan_completed: true,
   scan_failed: true,
@@ -22,6 +23,7 @@ const EVENTS: Record<EventName, true> = {
   scan_started: true,
   title_progress: true,
   title_status: true,
+  unmatched_files_updated: true,
   want_updated: true,
 }
 
@@ -37,8 +39,8 @@ for (const name of Object.keys(EVENTS)) {
 </script>
 
 <template>
-  <main class="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
-    <h1 class="text-xl font-semibold">Arrflix</h1>
+  <div class="mx-auto max-w-5xl px-5 py-10 @2xl:px-10">
+    <h1 class="type-title mb-4">Home</h1>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
       <dt class="text-muted">Signed in as</dt>
       <dd>{{ auth.user?.name ?? auth.user?.email }}</dd>
@@ -47,6 +49,5 @@ for (const name of Object.keys(EVENTS)) {
       <dt class="text-muted">Latest event</dt>
       <dd>{{ latest ? `${latest.name} at ${latest.at}` : 'None yet' }}</dd>
     </dl>
-    <UButton icon="i-lucide-log-out" label="Sign out" color="neutral" @click="auth.logout()" />
-  </main>
+  </div>
 </template>

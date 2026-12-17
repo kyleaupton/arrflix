@@ -5309,6 +5309,14 @@ components:
         - tmdbId
         - type
       type: object
+    RequestQueueUpdatedPayload:
+      additionalProperties: false
+      properties:
+        requestId:
+          type: string
+      required:
+        - requestId
+      type: object
     RequestsDenyInputBody:
       additionalProperties: false
       properties:
@@ -6977,6 +6985,14 @@ components:
         - batchId
         - undoes
         - changes
+      type: object
+    UnmatchedFilesUpdatedPayload:
+      additionalProperties: false
+      properties:
+        fileId:
+          type: string
+      required:
+        - fileId
       type: object
     UpdateDetails:
       additionalProperties: false
@@ -9160,6 +9176,24 @@ paths:
                       type: object
                     - properties:
                         data:
+                          $ref: "#/components/schemas/RequestQueueUpdatedPayload"
+                        event:
+                          const: request_queue_updated
+                          description: The event name.
+                          type: string
+                        id:
+                          description: The event ID (sortable; used for Last-Event-ID resume).
+                          type: string
+                        retry:
+                          description: The retry time in milliseconds.
+                          type: integer
+                      required:
+                        - data
+                        - event
+                      title: Event request_queue_updated
+                      type: object
+                    - properties:
+                        data:
                           $ref: "#/components/schemas/ResumeGapPayload"
                         event:
                           const: resume_gap
@@ -9283,6 +9317,24 @@ paths:
                         - data
                         - event
                       title: Event title_status
+                      type: object
+                    - properties:
+                        data:
+                          $ref: "#/components/schemas/UnmatchedFilesUpdatedPayload"
+                        event:
+                          const: unmatched_files_updated
+                          description: The event name.
+                          type: string
+                        id:
+                          description: The event ID (sortable; used for Last-Event-ID resume).
+                          type: string
+                        retry:
+                          description: The retry time in milliseconds.
+                          type: integer
+                      required:
+                        - data
+                        - event
+                      title: Event unmatched_files_updated
                       type: object
                     - properties:
                         data:

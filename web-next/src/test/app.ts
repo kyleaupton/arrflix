@@ -13,6 +13,10 @@ import {
   handleAuthMe,
   handleAuthRefresh,
   handleBootstrapGet,
+  handleDownloadJobsList,
+  handleNotificationsUnreadCount,
+  handleRequestsList,
+  handleUnmatchedFilesList,
 } from '@/client/msw.gen'
 import type { MeResponse } from '@/client/types.gen'
 import { installAuthInterceptor } from '@/lib/authInterceptor'
@@ -20,7 +24,7 @@ import { startSession } from '@/lib/startSession'
 import { reset } from '@/realtime/connection'
 import { routes } from '@/router'
 import { installGuards } from '@/router/guards'
-import { bootstrap, me, problem } from './fixtures'
+import { bootstrap, me, problem, unmatchedFiles } from './fixtures'
 import { server } from './server'
 
 /**
@@ -96,6 +100,11 @@ export function serveSession(options: { signedIn?: boolean; me?: Partial<MeRespo
       session.signedIn = false
       return new HttpResponse(null, { status: 204 })
     }),
+    // The frame's counts, with nothing waiting.
+    handleRequestsList({ body: [] }),
+    handleDownloadJobsList({ body: [] }),
+    handleUnmatchedFilesList({ body: unmatchedFiles(0) }),
+    handleNotificationsUnreadCount({ body: { count: 0 } }),
     handleBootstrapGet(() => HttpResponse.json(bootstrap())),
     handleAuthMe(({ request }) =>
       session.accepts(request) ? HttpResponse.json(me(options.me)) : problem(401, 'Unauthorized'),

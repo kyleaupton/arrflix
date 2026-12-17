@@ -48,6 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
   const canManageJobs = computed(() => can('jobs.manage')) // operator actions
   const canViewJobs = computed(() => can('jobs.read')) // downloads view
+  const canViewUnmatched = computed(() => can('hygiene.read'))
   const canManageUsers = computed(() => can('admin.users.manage'))
   const canManageSettings = computed(() => can('admin.settings.read'))
 
@@ -219,6 +220,7 @@ export const useAuthStore = defineStore('auth', () => {
     canAutoApprove,
     canManageJobs,
     canViewJobs,
+    canViewUnmatched,
     canManageUsers,
     canManageSettings,
     canViewOwnRequests,

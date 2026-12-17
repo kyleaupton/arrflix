@@ -28,6 +28,8 @@ var Registry = []EventSchema{
 	{Name: NameWantUpdated, PayloadSample: model.Want{}},
 	{Name: NameProposalUpdated, PayloadSample: ProposalUpdatedPayload{}},
 	{Name: NameImportTaskUpdated, PayloadSample: ImportTaskUpdatedPayload{}},
+	{Name: NameRequestQueueUpdated, PayloadSample: RequestQueueUpdatedPayload{}},
+	{Name: NameUnmatchedFilesUpdated, PayloadSample: UnmatchedFilesUpdatedPayload{}},
 	{Name: NameScanStarted, PayloadSample: ScanStartedPayload{}},
 	{Name: NameScanProgress, PayloadSample: ScanProgressPayload{}},
 	{Name: NameScanCompleted, PayloadSample: ScanCompletedPayload{}},

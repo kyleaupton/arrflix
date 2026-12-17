@@ -90,9 +90,10 @@ export const theme: NuxtUIOptions['ui'] = {
     compoundVariants: [
       {
         position: ['bottom-left', 'bottom-center', 'bottom-right'],
-        // Clears a phone's rounded screen corners as well as its home indicator.
+        // Clears a phone's rounded screen corners, its home indicator and the app's tabs.
         class: {
-          viewport: 'max-sm:bottom-[max(2rem,calc(env(safe-area-inset-bottom)+0.75rem))]',
+          viewport:
+            'max-md:bottom-[max(2rem,calc(env(safe-area-inset-bottom)+0.75rem),calc(var(--tab-bar)+0.75rem))]',
         },
       },
     ],

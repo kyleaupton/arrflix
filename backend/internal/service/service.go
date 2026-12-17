@@ -135,7 +135,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 	// write surface (re-match / un-match / detach / match-by-ID). It
 	// writes through the same repo as MatcherService so the supersede
 	// chain stays consistent across auto-match and manual flows.
-	matchDecisionsSvc := NewMatchDecisionsService(r, l, tmdb, enrichment, metadataProvider, settings)
+	matchDecisionsSvc := NewMatchDecisionsService(r, l, tmdb, enrichment, metadataProvider, settings, broker)
 
 	return &Services{
 		Activity:           activity,
@@ -165,7 +165,7 @@ func New(ctx context.Context, r *repo.Repository, l *logger.Logger, c *config.Co
 		Proposals:          proposals,
 		QualityProfiles:    quality,
 		Reconcile:          reconcile,
-		Requests:           NewRequestService(r, l, tmdb, quality, enrichment, reconcile, authz, titleStatus, notifications),
+		Requests:           NewRequestService(r, l, tmdb, quality, enrichment, reconcile, authz, titleStatus, notifications, broker),
 		Routing:            routingSvc,
 		Undo:               NewUndoService(r, activity, quality, routingSvc, nameTemplates),
 		Scanner:            NewScannerService(r, l, tmdb, broker, matcherSvc, enrichment),

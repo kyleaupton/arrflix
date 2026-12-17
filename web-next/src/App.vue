@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
+import AppFrame from '@/components/frame/AppFrame.vue'
 import { useSessionKeepalive } from '@/composables/useSessionKeepalive'
 import { connect, reset } from '@/realtime/connection'
 import { useAppStore } from '@/stores/app'
@@ -11,6 +12,7 @@ import Unreachable from '@/views/Unreachable.vue'
 const app = useAppStore()
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const queryClient = useQueryClient()
 
 useSessionKeepalive()
@@ -39,6 +41,11 @@ watch(
 <template>
   <UApp :toaster="{ progress: false }">
     <Unreachable v-if="app.unreachable" />
+    <!-- Nothing matches until the first navigation settles, which is also when it
+         is known whether the page needs a frame. -->
+    <AppFrame v-else-if="route.matched.length && !route.meta.public">
+      <RouterView />
+    </AppFrame>
     <RouterView v-else />
   </UApp>
 </template>
