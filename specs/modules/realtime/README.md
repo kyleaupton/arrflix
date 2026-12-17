@@ -130,7 +130,7 @@ Capability keys match literally, which suits the flat keyspace. Resource-scoped 
 
 <a id="topic-eligibility"></a>**Topic eligibility is checked at subscribe time**, against the same connect-time eligibility set. Subscribing to `scan.progress:library_42` requires the user to hold `library.read:42`; the control-plane endpoint validates this once and admits the topic. On a permission change, the user's active sessions re-validate their subscription set (drop now-ineligible topics) — driven off the same signal that recomputes eligibility. The broker does not re-check eligibility on every emit; it trusts the admitted topic set. **Unbuilt:** the `canSubscribe` seam admits any topic for any authenticated user, and nothing re-validates on permission change.
 
-Current recipients: `download_job_updated` and `import_task_updated` target `jobs.read`; `proposal_updated` targets `jobs.manage`; `scan_*`, `title_status` and `title_progress` target `library.read`. `want_updated` is broadcast — scoping it correctly needs the tracking's requesters resolved at emit, which is the per-viewer computation [title status](../title-status/README.md) does properly, so narrowing it here would be thrown away. `ready`, `ping` and `resume_gap` are written straight to one stream by the handler.
+Current recipients: `download_job_updated` and `import_task_updated` target `jobs.read`; `proposal_updated` targets `jobs.manage`; `request_queue_updated` targets `requests.view.any`; `unmatched_files_updated` targets `hygiene.read`; `scan_*`, `title_status` and `title_progress` target `library.read`. `want_updated` is broadcast — scoping it correctly needs the tracking's requesters resolved at emit, which is the per-viewer computation [title status](../title-status/README.md) does properly, so narrowing it here would be thrown away. `ready`, `ping` and `resume_gap` are written straight to one stream by the handler.
 
 <a id="per-viewer-payloads"></a>
 
@@ -190,7 +190,7 @@ Each constructor returns a `realtime.Event` carrying:
 
 `Emit` stamps a UUIDv7 ID and publishes onto the broker. `realtime.Registry` lists every event name with a zero-value payload sample; the stream writer enumerates it to build the OpenAPI `oneOf`. Runtime emit never consults the registry, so the two consumers can't drift.
 
-The built events: `ready`, `ping`, `resume_gap`, `title_status`, `title_progress`, `download_job_updated`, `want_updated`, `proposal_updated`, `import_task_updated`, `scan_started`, `scan_progress`, `scan_completed`, `scan_failed`.
+The built events: `ready`, `ping`, `resume_gap`, `title_status`, `title_progress`, `download_job_updated`, `want_updated`, `proposal_updated`, `import_task_updated`, `request_queue_updated`, `unmatched_files_updated`, `scan_started`, `scan_progress`, `scan_completed`, `scan_failed`.
 
 **Adding a new event type** is a structural change: add a constructor, add a payload type and a `Registry` entry, and the OpenAPI spec regenerates with the new event in the discriminated union. No string-keyed lookups, no silent-drop on typos.
 
@@ -312,7 +312,7 @@ T+1  ↓  (frontend invalidates titleStatusGet for that title)
 T+2  ↑  GET /api/v1/titles/movie/42/status           → fresh, per-viewer data
 ```
 
-`import_task_updated` and `proposal_updated` are kicks too; their invalidations are coalesced client-side over 300ms.
+`import_task_updated`, `proposal_updated`, `request_queue_updated` and `unmatched_files_updated` are kicks too; their invalidations are coalesced client-side over 300ms.
 
 **Use when:**
 
@@ -405,7 +405,7 @@ await unsubscribe('scan.progress:library_42')    // DELETE /events/subscriptions
 | **[Title status](../title-status/README.md)**                                   | Producer (via `internal/titlenotify`) of `title_status` (a kick on transition; each client refetches its per-viewer projection) and `title_progress` (viewer-independent, per tick). The worked example of concept-named events. |
 | **[Hygiene](../hygiene/README.md)**                                             | Future producer of audit-started / audit-completed and possibly per-finding deltas. Pattern depends on UI needs.                                                          |
 | **[Connectivity-health pattern](../../patterns/connectivity-health/README.md)** | Future producer of `<resource>.health` events on transitions. Pattern A — payload carries new status.                                                                      |
-| **[Matching](../matching/README.md)**                                           | Future producer of `match.dropped_in` events for live unmatched-files UI. Pattern A or B per feature owner.                                                                |
+| **[Matching](../matching/README.md)**                                           | Producer of `unmatched_files_updated` (pattern B) when a person matches, unmatches or detaches a file. Files a scan adds are covered by the scan events.                                                                |
 | **[Audit pattern](../../patterns/audit/README.md)**                             | Audit pattern's activity view would consume `audit.row_created` events for live-updating the feed. Pattern B — refetch the activity view.                                  |
 | **[Work-dispatch pattern](../../patterns/work-dispatch/README.md)**             | Sibling, not a producer. Handles server→server worker wake-ups (at-least-once) over Postgres `LISTEN/NOTIFY`; realtime handles server→browser (lossy-OK). A worker woken by work-dispatch may *then* emit a browser event via `realtime.Emit`. The two never share a bus. |
 

@@ -29,11 +29,13 @@ Your job is to build what the issue below asks for, prove it with tests, and sto
 
 **Scope is the issue, exactly.** Change what it asks for and nothing else. If you notice another problem along the way (a bug, a stale comment, a refactor worth doing), don't fix it: list it under `followups` in your result. A reviewer will reject a correct fix that also changes unrelated code.
 
+**The old web app is frozen.** `web/` changes only to fix something that stops a person using it, or to keep it building after an API change. New UI goes in `web-next/`. If your work adds behavior that needs a screen the issue doesn't ask you to build, list that screen under `followups`: what it should let the user do, and which API operations it uses.
+
 **Never edit** `factory/`, `.claude/`, `.github/` or `docker/`. They define how the factory and CI run, and they change only through their own reviewed issues.
 
 **Tests prove the work.**
 
-- For each REQ ID the issue names, write a test named for it. In Go: `TestReq<Area><NNN>_<BehaviorInPascalCase>`, with a doc comment that opens `// REQ-<AREA>-<NNN> — ` and restates the requirement. In `web/`: a component test whose title starts with the ID, `test('REQ-<AREA>-<NNN>: <behavior>', …)`, written per the frontend testing conventions in `.claude/rules/workflow.md`. A requirement that spans both sides gets both: a Go test for what the API says, and a web test for what the UI does with it.
+- For each REQ ID the issue names, write a test named for it. In Go: `TestReq<Area><NNN>_<BehaviorInPascalCase>`, with a doc comment that opens `// REQ-<AREA>-<NNN> — ` and restates the requirement. In `web-next/`: a component test whose title starts with the ID, `test('REQ-<AREA>-<NNN>: <behavior>', …)`, written per the frontend testing conventions in `.claude/rules/workflow.md`. A requirement that spans both sides gets both: a Go test for what the API says, and a web test for what the UI does with it.
 - A test must fail if its requirement is broken, not merely exercise the code path. For a bug fix, write the test first and watch it fail against the unfixed code.
 - The stories in `specs/stories/` note whether each requirement is *Currently true* or *Not currently true*. If your change makes such a note wrong, correct it in the same change. `specs/V1.md` holds scope only, so never record status there.
 - Logic that crosses the database goes in an integration test (`backend/internal/test/integration/`, build tag `integration`). Read `.claude/rules/backend-integration-tests.md` before writing one.

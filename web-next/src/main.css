@@ -1,0 +1,124 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+@import '@fontsource-variable/inter';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  /* bg-nav: navigation, a step darker than the content beside it. */
+  --color-nav: #08090a;
+  --color-focus: #9cc2ff;
+}
+
+/* Nuxt UI's tokens, which back its components and utilities like bg-default and
+   text-muted. Colour is kept for status: actions are white or grey. */
+.dark {
+  --ui-bg: #0f1113;
+  --ui-bg-muted: #15181a;
+  --ui-bg-elevated: #1d2023;
+  --ui-bg-accented: #2c3034;
+  --ui-bg-inverted: #eff1f2;
+
+  --ui-text-highlighted: #ffffff;
+  --ui-text: #eff1f2;
+  --ui-text-toned: #c5cacf;
+  --ui-text-muted: #a0a6ad;
+  --ui-text-dimmed: #8e959c;
+  --ui-text-inverted: #111315;
+
+  --ui-border: rgb(255 255 255 / 0.08);
+  --ui-border-muted: rgb(255 255 255 / 0.05);
+  --ui-border-accented: rgb(255 255 255 / 0.14);
+
+  --ui-primary: #eff1f2;
+  --ui-success: #86dcbc;
+  --ui-info: #86b6ff;
+  --ui-warning: #f5b46e;
+  --ui-error: #ff9191;
+
+  --ui-radius: 0.3125rem;
+}
+
+/* The phone's bottom tabs, with the home indicator below them. 0 where there are
+   none, so anything that has to clear them can always add it. */
+:root {
+  --tab-bar: 0px;
+  --screen: 100dvh;
+}
+/* In an installed iOS app whose page runs behind the status bar, fixed elements end
+   where the page does when it is shorter than the screen, and dvh shrinks with it:
+   the tabs float above the bottom edge. lvh is always the whole screen, and a page
+   exactly that tall has nothing to scroll. */
+@media (display-mode: standalone) {
+  :root {
+    --screen: 100lvh;
+  }
+  body {
+    min-height: var(--screen);
+  }
+}
+@media (width < 48rem) {
+  :root:has([aria-label='Tabs']) {
+    --tab-bar: calc(3.5rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--tab-bar);
+  }
+}
+@media (width >= 48rem) {
+  :root:has(#top-bar) {
+    scroll-padding-top: calc(5rem + env(safe-area-inset-top));
+  }
+}
+
+@layer base {
+  body {
+    @apply type-body;
+  }
+}
+
+/* Text styles. A screen picks one of these rather than a size. */
+@utility type-title {
+  @apply text-highlighted;
+  font-size: 1.625rem;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.022em;
+}
+@utility type-section {
+  @apply text-highlighted;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.011em;
+}
+@utility type-body {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+}
+@utility type-secondary {
+  @apply text-muted;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+/* Release and file names have no spaces to wrap at. */
+@utility type-file {
+  @apply text-muted;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* One focus ring for everything. Unlayered, so it wins over each component's own.
+   Menus and dialogs move focus themselves and mark the current item. */
+:focus-visible:not([tabindex='-1'], [role='dialog'], [role^='menu'], [role='option']) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+:is(input, textarea, [role='combobox']):focus-visible {
+  outline-offset: -1px;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

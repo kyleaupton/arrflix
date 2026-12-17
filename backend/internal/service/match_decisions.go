@@ -13,7 +13,9 @@ import (
 	"github.com/kyleaupton/arrflix/internal/matcher"
 	"github.com/kyleaupton/arrflix/internal/metadata"
 	"github.com/kyleaupton/arrflix/internal/model"
+	"github.com/kyleaupton/arrflix/internal/realtime"
 	"github.com/kyleaupton/arrflix/internal/repo"
+	"github.com/kyleaupton/arrflix/internal/sse"
 )
 
 // MatchDecisionsService owns the user-driven decision flows: re-match,
@@ -40,6 +42,7 @@ type MatchDecisionsService struct {
 	enrichment *EnrichmentService
 	provider   metadata.MetadataProvider
 	settings   *SettingsService
+	broker     *sse.Broker
 	// backgroundCtx is used for fire-and-forget side effects (enrichment
 	// kick after manual match). Mirrors ScannerService.ctx.
 	backgroundCtx context.Context
@@ -57,6 +60,7 @@ func NewMatchDecisionsService(
 	enrichment *EnrichmentService,
 	provider metadata.MetadataProvider,
 	settings *SettingsService,
+	broker *sse.Broker,
 ) *MatchDecisionsService {
 	return &MatchDecisionsService{
 		repo:          r,
@@ -65,6 +69,7 @@ func NewMatchDecisionsService(
 		enrichment:    enrichment,
 		provider:      provider,
 		settings:      settings,
+		broker:        broker,
 		backgroundCtx: context.Background(),
 	}
 }
@@ -73,6 +78,21 @@ func NewMatchDecisionsService(
 // context for fire-and-forget goroutines. Mirrors ScannerService.SetContext.
 func (s *MatchDecisionsService) SetBackgroundContext(ctx context.Context) {
 	s.backgroundCtx = ctx
+}
+
+// recordDecision writes a person's decision about a file and supersedes the
+// prior one. The current decision alone puts a file on the unmatched list or
+// takes it off, so this is where the change is announced.
+func (s *MatchDecisionsService) recordDecision(ctx context.Context, rec matcher.MatchOutcomeRecord, userID uuid.UUID) error {
+	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.SupersedeMatchDecision(ctx, rec.FileID, decisionID); err != nil {
+		return err
+	}
+	realtime.Emit(ctx, s.broker, realtime.UnmatchedFilesUpdated(rec.FileID))
+	return nil
 }
 
 // ----- Match (re-match + match-by-ID) -----
@@ -220,11 +240,7 @@ func (s *MatchDecisionsService) commitManualMatch(
 ) (model.MatchDecision, error) {
 	// Write match_decision + supersede prior. This is the audit anchor —
 	// even if the side-effect below fails, the decision row stands.
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
-	if err != nil {
-		return model.MatchDecision{}, err
-	}
-	if err := s.repo.SupersedeMatchDecision(ctx, fileID, decisionID); err != nil {
+	if err := s.recordDecision(ctx, rec, userID); err != nil {
 		return model.MatchDecision{}, err
 	}
 
@@ -299,11 +315,7 @@ func (s *MatchDecisionsService) Unmatch(ctx context.Context, fileID uuid.UUID, u
 		Evidence:           json.RawMessage(`{}`),
 	}
 
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
-	if err != nil {
-		return model.MatchDecision{}, err
-	}
-	if err := s.repo.SupersedeMatchDecision(ctx, fileID, decisionID); err != nil {
+	if err := s.recordDecision(ctx, rec, userID); err != nil {
 		return model.MatchDecision{}, err
 	}
 
@@ -355,11 +367,7 @@ func (s *MatchDecisionsService) Detach(ctx context.Context, fileID uuid.UUID, us
 		Evidence:           json.RawMessage(`{}`),
 	}
 
-	decisionID, err := insertMatchOutcome(ctx, s.repo, rec, &userID)
-	if err != nil {
-		return DetachResult{}, err
-	}
-	if err := s.repo.SupersedeMatchDecision(ctx, fileID, decisionID); err != nil {
+	if err := s.recordDecision(ctx, rec, userID); err != nil {
 		return DetachResult{}, err
 	}
 

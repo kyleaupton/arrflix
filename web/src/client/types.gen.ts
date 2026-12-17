@@ -2339,6 +2339,10 @@ export type RequestCreateBody = {
     type: 'movie' | 'series';
 };
 
+export type RequestQueueUpdatedPayload = {
+    requestId: string;
+};
+
 export type RequestsDenyInputBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -3126,6 +3130,10 @@ export type UndoResult = {
      * The batch the undo reversed
      */
     undoes: string;
+};
+
+export type UnmatchedFilesUpdatedPayload = {
+    fileId: string;
 };
 
 export type UpdateDetails = {
@@ -6531,6 +6539,20 @@ export type EventsStreamResponses = {
          */
         retry?: number;
     } | {
+        data: RequestQueueUpdatedPayload;
+        /**
+         * The event name.
+         */
+        event: 'request_queue_updated';
+        /**
+         * The event ID (sortable; used for Last-Event-ID resume).
+         */
+        id?: string;
+        /**
+         * The retry time in milliseconds.
+         */
+        retry?: number;
+    } | {
         data: ResumeGapPayload;
         /**
          * The event name.
@@ -6620,6 +6642,20 @@ export type EventsStreamResponses = {
          * The event name.
          */
         event: 'title_status';
+        /**
+         * The event ID (sortable; used for Last-Event-ID resume).
+         */
+        id?: string;
+        /**
+         * The retry time in milliseconds.
+         */
+        retry?: number;
+    } | {
+        data: UnmatchedFilesUpdatedPayload;
+        /**
+         * The event name.
+         */
+        event: 'unmatched_files_updated';
         /**
          * The event ID (sortable; used for Last-Event-ID resume).
          */

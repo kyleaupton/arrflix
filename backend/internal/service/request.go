@@ -14,8 +14,10 @@ import (
 	"github.com/kyleaupton/arrflix/internal/notifications"
 	"github.com/kyleaupton/arrflix/internal/parsing"
 	"github.com/kyleaupton/arrflix/internal/qualityprofile"
+	"github.com/kyleaupton/arrflix/internal/realtime"
 	"github.com/kyleaupton/arrflix/internal/repo"
 	"github.com/kyleaupton/arrflix/internal/scope"
+	"github.com/kyleaupton/arrflix/internal/sse"
 )
 
 // RequestService owns request reads and the spawn orchestration that turns a
@@ -35,10 +37,11 @@ type RequestService struct {
 	authz      *AuthzService
 	titles     *TitleStatusService
 	notify     *NotificationService
+	broker     *sse.Broker
 }
 
-func NewRequestService(r *repo.Repository, l *logger.Logger, tmdb *TmdbService, quality *QualityProfileService, enrichment *EnrichmentService, reconcile *ReconcileService, authz *AuthzService, titles *TitleStatusService, notify *NotificationService) *RequestService {
-	return &RequestService{repo: r, log: l, tmdb: tmdb, quality: quality, enrichment: enrichment, reconcile: reconcile, authz: authz, titles: titles, notify: notify}
+func NewRequestService(r *repo.Repository, l *logger.Logger, tmdb *TmdbService, quality *QualityProfileService, enrichment *EnrichmentService, reconcile *ReconcileService, authz *AuthzService, titles *TitleStatusService, notify *NotificationService, broker *sse.Broker) *RequestService {
+	return &RequestService{repo: r, log: l, tmdb: tmdb, quality: quality, enrichment: enrichment, reconcile: reconcile, authz: authz, titles: titles, notify: notify, broker: broker}
 }
 
 // CreateRequestInput is the writeable shape for a new request. Type is the
@@ -147,6 +150,7 @@ func (s *RequestService) Create(ctx context.Context, in CreateRequestInput) (mod
 		if err != nil {
 			return model.Request{}, err
 		}
+		realtime.Emit(ctx, s.broker, realtime.RequestQueueUpdated(pending.ID))
 		s.notifyDecision(ctx, pending, s.notify.NotifyRequestPending)
 		return pending, nil
 	}
@@ -658,11 +662,12 @@ func (s *RequestService) Deny(ctx context.Context, approverID, requestID uuid.UU
 	return denied, nil
 }
 
-// resolvePending clears the request's request.pending notification from every
-// reviewer once the request has left pending. Like notifyDecision it runs after
-// the change commits and is best-effort: a failure is logged and never fails the
-// decision.
+// resolvePending tells reviewers the request has left pending: their queue
+// refetches and its request.pending notification clears. Like notifyDecision it
+// runs after the change commits and is best-effort: a failure is logged and
+// never fails the decision.
 func (s *RequestService) resolvePending(ctx context.Context, requestID uuid.UUID) {
+	realtime.Emit(ctx, s.broker, realtime.RequestQueueUpdated(requestID))
 	if err := s.notify.ResolveRequestPending(ctx, requestID); err != nil {
 		s.log.Warn().Err(err).Str("request_id", requestID.String()).Msg("request.pending notification not resolved")
 	}

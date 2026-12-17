@@ -50,6 +50,7 @@ type App struct {
 	Server    *internalhttp.Server
 	URL       string
 	Token     string
+	Broker    *sse.Broker
 	JWTSecret string
 }
 
@@ -166,6 +167,7 @@ func New(t *testing.T, pool *pgxpool.Pool, opts ...Option) *App {
 		Repo:      r,
 		Services:  services,
 		Server:    srv,
+		Broker:    broker,
 		URL:       httpSrv.URL,
 		Token:     token,
 		JWTSecret: jwtSecret,
