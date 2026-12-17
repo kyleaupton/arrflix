@@ -312,7 +312,7 @@ func (p *runInProgress) recordIn(ctx context.Context, r *repo.Repository, claime
 func (p *runInProgress) finish(ctx context.Context, outcome model.SearchRunOutcome, cause error) error {
 	p.rec.Outcome = outcome
 	if cause != nil && outcome == model.SearchOutcomeGrabFailed {
-		p.rec.OutcomeDetail = indexer.TruncateOutcomeError(cause.Error())
+		p.rec.OutcomeDetail = cause.Error()
 	}
 	p.rec.FinishedAt = time.Now()
 	if err := p.svc.history.RecordInTx(ctx, p.rec, p.decisions, p.siblings); err != nil {

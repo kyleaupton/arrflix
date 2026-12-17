@@ -4,7 +4,7 @@ status: v1
 
 # MCP — the agent door
 
-> **Built**, in `backend/internal/mcpserver`, except a want's search history, which waits for it to be recorded. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
+> **Built**, in `backend/internal/mcpserver`. V1's requirements are `REQ-MCP-*` in [V1.md](../../V1.md#agent-access--mcp).
 
 Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so a person's agent can do what they would do in the UI, on their behalf, with the same permissions and a record of who did it. This doc holds the rules every MCP tool follows, and the list of V1's tools. Each tool's exact shape is specified with the work that adds it.
 
@@ -75,13 +75,14 @@ Arrflix serves a [Model Context Protocol](https://modelcontextprotocol.io) endpo
 | `simulate_routing` | Which rules match a release, and where it would go | `admin.rules.read` |
 | `search_library` | Finds titles in the library | `library.read` |
 | `get_title` | A title's status, wants and downloads | `library.read` and `jobs.read` |
+| `get_search_history` | What a want's searches found and why each release was rejected: the summary, the latest search (or a named earlier one) with how each indexer answered and a page of its releases, counts by verdict and by rejecting check over the whole search, and the searches whose result changed | `jobs.read` |
 | `list_configuration_changes` | What changed, who changed it and through what, with the batch each change belongs to | `activity.read` |
 | `create_`, `update_`, `delete_` for `quality_profile`, `custom_format`, `routing_rule`, `name_template` | Change one rule entity | `admin.rules.write` |
 | `update_tier_binding` | Binds a profile to a tier | `admin.rules.write` |
 | `reorder_routing_rules` | Sets the order rules are evaluated in | `admin.rules.write` |
 | `undo_changes` | Reverses a batch | `admin.rules.write` |
 
-That is 21. A want's search history (`REQ-SEARCH-004`) joins them once it is recorded. There is no audit tool: the agent finds contradictions by reading the configuration and confirms them by simulating.
+That is 22. There is no audit tool: the agent finds contradictions by reading the configuration and confirms them by simulating.
 
 ## Simulating
 
