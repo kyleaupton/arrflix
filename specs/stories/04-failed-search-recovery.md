@@ -117,7 +117,7 @@ Requirements carry stable ids per [the stories contract](./README.md#conventions
 ### Searching backs off, sensibly
 
 - **REQ-SEARCH-007** — Search frequency must reflect how likely a new release is, growing sparser as a title ages, and must be bounded so a long wait never becomes an indefinite silence. *Broadly true* — the cadence is time-since-release rather than attempt-count, which is a better model than this story originally specified.
-- **REQ-SEARCH-008** — A user must be able to ask the system to look again now, subject to a rate limit. **Partly built:** retry exists at the tracking level for operators only, not for a single want or for the requester, and is not rate-limited.
+- **REQ-SEARCH-008** — A user must be able to ask the system to look again now, subject to a rate limit. **Currently true for operators, through the API:** an operator can ask for one want to be searched now (`wants-search-now`, `jobs.manage`), at most once every 5 minutes per want; the worker searches it on its next poll and the run appears in search history, and the request is recorded as a `search.requested` event naming who asked. Requesters can't ask yet, there is no button, and the tracking-level retry is a separate operator action that is not rate-limited.
 - **REQ-SEARCH-009** — A release that already failed to download must not be picked again for the same want. *Currently true* — this exists and the original story never mentioned it.
 
 ### The wait is communicated, once

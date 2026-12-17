@@ -12,6 +12,11 @@ import (
 // counted on the want and recorded as a search run, not as another event.
 const KindSearchCompleted = "search.completed"
 
+// KindSearchRequested records an operator asking for a want to be searched
+// now. It is recorded for every accepted request, whatever the search it causes
+// then finds; the search itself is recorded as a search run.
+const KindSearchRequested = "search.requested"
+
 // Search subject types.
 const (
 	SubjectWant      model.ActivitySubjectType = "want"
@@ -108,7 +113,41 @@ func (e SearchCompleted) Data() any {
 	}{e.Outcome, e.ResultCount, e.RejectedCount, e.ExcludedCount, e.RunnerUpCount, e.Indexers}
 }
 
+// SearchRequested records an operator asking for a want to be searched now.
+// The want is the primary subject and its media item is related. Username is
+// who asked, as their username when the request was made; the actor columns
+// carry the same person by id.
+type SearchRequested struct {
+	WantID      uuid.UUID
+	MediaItemID uuid.UUID
+	Username    string
+}
+
+func (SearchRequested) Kind() string                 { return KindSearchRequested }
+func (SearchRequested) Retention() Retention         { return RetentionForever }
+func (SearchRequested) Evidence() *model.EvidenceRef { return nil }
+
+func (e SearchRequested) Summary() string {
+	if e.Username == "" {
+		return "A search was requested"
+	}
+	return fmt.Sprintf("%s asked for a search", e.Username)
+}
+
+func (e SearchRequested) Subjects() []model.ActivitySubject {
+	return []model.ActivitySubject{
+		Primary(SubjectWant, ID(e.WantID)),
+		Related(SubjectMediaItem, ID(e.MediaItemID)),
+	}
+}
+
+func (SearchRequested) Data() any { return nil }
+
 func init() {
+	Registered = append(Registered, SearchRequested{
+		WantID:      uuid.MustParse("00000000-0000-0000-0000-000000000001"),
+		MediaItemID: uuid.MustParse("00000000-0000-0000-0000-000000000002"),
+	})
 	Registered = append(Registered, SearchCompleted{
 		WantID:      uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 		MediaItemID: uuid.MustParse("00000000-0000-0000-0000-000000000002"),

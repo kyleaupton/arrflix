@@ -272,6 +272,21 @@ WHERE id = sqlc.arg(id)
   AND status = 'pending'
 RETURNING *;
 
+-- RequestWantSearch brings a waiting want's next search forward to now and
+-- stamps when that was asked for. The guard is the claim's own (pending, no
+-- hold), so a want the worker has claimed, or that has moved on, matches 0 rows
+-- (pgx.ErrNoRows). attempt_count and last_error are left for the search itself
+-- to update.
+-- name: RequestWantSearch :one
+UPDATE want
+SET next_run_at = now(),
+    search_requested_at = now(),
+    updated_at = now()
+WHERE id = sqlc.arg(id)
+  AND status = 'pending'
+  AND hold IS NULL
+RETURNING *;
+
 -- RearmWant resumes a terminal want when its movie is re-requested, flipping a
 -- 'failed'/'canceled' want back to 'pending' with the backoff reset so the
 -- AcquisitionWorker re-claims it. The single-atom invariant means a re-request

@@ -13,8 +13,8 @@ import (
 
 // ----- Handler -----
 
-// Wants is the user-driven write surface over a want's lifecycle. Today that's
-// cancel; the read surface (a want's state) lives on the Tracking handler.
+// Wants is the user-driven write surface over a want's lifecycle: cancel and
+// search-now. The read surface (a want's state) lives on the Tracking handler.
 type Wants struct{ svc *service.Services }
 
 func NewWants(s *service.Services) *Wants { return &Wants{svc: s} }
@@ -42,6 +42,24 @@ func (h *Wants) Cancel(ctx context.Context, input *WantsCancelInput) (*WantsCanc
 	return &WantsCancelOutput{Body: want}, nil
 }
 
+// ----- SearchNow -----
+
+type WantsSearchNowInput struct {
+	ID uuid.UUID `path:"id" format:"uuid" doc:"Want ID"`
+}
+
+type WantsSearchNowOutput struct {
+	Body model.Want
+}
+
+func (h *Wants) SearchNow(ctx context.Context, input *WantsSearchNowInput) (*WantsSearchNowOutput, error) {
+	want, err := h.svc.Wants.SearchNow(ctx, input.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &WantsSearchNowOutput{Body: want}, nil
+}
+
 // ----- Register -----
 
 func (h *Wants) RegisterHumachi(api huma.API) {
@@ -54,4 +72,15 @@ func (h *Wants) RegisterHumachi(api huma.API) {
 		Tags:        []string{"tracking"},
 		Errors:      errs(errsRead, errsWrite),
 	}, h.Cancel)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "wants-search-now",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/wants/{id}/search-now",
+		Summary:     "Search a want now",
+		Description: "Makes a want waiting to search due now, so the acquisition worker searches it on its next poll; the search is recorded in the want's search history like any other. Returns the updated want without waiting for the search. Conflicts when the want isn't pending or is held for a manual pick or approval, and when the want was searched on request less than 5 minutes ago, naming when the next request is allowed. Records a search.requested activity event.",
+		Tags:        []string{"tracking"},
+		// 409 is the want's state or the rate limit; there is no body to validate.
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, h.SearchNow)
 }

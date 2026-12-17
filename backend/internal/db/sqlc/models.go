@@ -918,22 +918,23 @@ type VapidConfig struct {
 }
 
 type Want struct {
-	ID               pgtype.UUID        `json:"id"`
-	TrackingID       pgtype.UUID        `json:"tracking_id"`
-	MediaItemID      pgtype.UUID        `json:"media_item_id"`
-	EpisodeID        pgtype.UUID        `json:"episode_id"`
-	QualityProfileID pgtype.UUID        `json:"quality_profile_id"`
-	Status           string             `json:"status"`
-	Segment          string             `json:"segment"`
-	Hold             *string            `json:"hold"`
-	NextRunAt        time.Time          `json:"next_run_at"`
-	AttemptCount     int32              `json:"attempt_count"`
-	LastError        *string            `json:"last_error"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	SearchCount      int32              `json:"search_count"`
-	FirstSearchedAt  pgtype.Timestamptz `json:"first_searched_at"`
-	LastSearchedAt   pgtype.Timestamptz `json:"last_searched_at"`
+	ID                pgtype.UUID        `json:"id"`
+	TrackingID        pgtype.UUID        `json:"tracking_id"`
+	MediaItemID       pgtype.UUID        `json:"media_item_id"`
+	EpisodeID         pgtype.UUID        `json:"episode_id"`
+	QualityProfileID  pgtype.UUID        `json:"quality_profile_id"`
+	Status            string             `json:"status"`
+	Segment           string             `json:"segment"`
+	Hold              *string            `json:"hold"`
+	NextRunAt         time.Time          `json:"next_run_at"`
+	AttemptCount      int32              `json:"attempt_count"`
+	LastError         *string            `json:"last_error"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+	SearchCount       int32              `json:"search_count"`
+	FirstSearchedAt   pgtype.Timestamptz `json:"first_searched_at"`
+	LastSearchedAt    pgtype.Timestamptz `json:"last_searched_at"`
+	SearchRequestedAt pgtype.Timestamptz `json:"search_requested_at"`
 }
 
 type WantReleaseExclusion struct {

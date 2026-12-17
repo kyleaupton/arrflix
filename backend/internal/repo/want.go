@@ -34,19 +34,20 @@ type CreateWantParams struct {
 // domain-shaped model.Want.
 func toModelWant(row dbgen.Want) model.Want {
 	return model.Want{
-		ID:               uuidFromPgtype(row.ID),
-		TrackingID:       uuidFromPgtype(row.TrackingID),
-		MediaItemID:      uuidFromPgtype(row.MediaItemID),
-		EpisodeID:        uuidPtrFromPgtype(row.EpisodeID),
-		QualityProfileID: uuidFromPgtype(row.QualityProfileID),
-		Status:           row.Status,
-		Segment:          row.Segment,
-		Hold:             row.Hold,
-		NextRunAt:        row.NextRunAt,
-		AttemptCount:     row.AttemptCount,
-		LastError:        row.LastError,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
+		ID:                uuidFromPgtype(row.ID),
+		TrackingID:        uuidFromPgtype(row.TrackingID),
+		MediaItemID:       uuidFromPgtype(row.MediaItemID),
+		EpisodeID:         uuidPtrFromPgtype(row.EpisodeID),
+		QualityProfileID:  uuidFromPgtype(row.QualityProfileID),
+		Status:            row.Status,
+		Segment:           row.Segment,
+		Hold:              row.Hold,
+		NextRunAt:         row.NextRunAt,
+		AttemptCount:      row.AttemptCount,
+		LastError:         row.LastError,
+		SearchRequestedAt: timePtrFromPgTimestamptz(row.SearchRequestedAt),
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}
 }
 
@@ -169,6 +170,20 @@ func (r *Repository) LockWant(ctx context.Context, id uuid.UUID) (model.Want, er
 		return model.Want{}, apperrors.FromPg(err, "want %s not found", id)
 	}
 	return toModelWant(row), nil
+}
+
+// RequestWantSearch makes a pending, unheld want due now and stamps the
+// request time. found is false when the want isn't waiting to search (claimed,
+// held, or moved on), and nothing changed.
+func (r *Repository) RequestWantSearch(ctx context.Context, id uuid.UUID) (model.Want, bool, error) {
+	row, err := r.Q.RequestWantSearch(ctx, pgtypeFromUUID(id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Want{}, false, nil
+	}
+	if err != nil {
+		return model.Want{}, false, apperrors.FromPg(err, "request search for want %s", id)
+	}
+	return toModelWant(row), true, nil
 }
 
 func (r *Repository) SetWantStatus(ctx context.Context, id uuid.UUID, status string) (model.Want, error) {
