@@ -10,6 +10,15 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/Setup.vue'),
     meta: { public: true, setup: true },
   },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/pieces',
+          component: () => import('@/views/dev/Pieces.vue'),
+          meta: { public: true },
+        },
+      ]
+    : []),
 ]
 
 export const router = createRouter({ history: createWebHistory(), routes })

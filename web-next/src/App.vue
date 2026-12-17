@@ -37,7 +37,7 @@ watch(
 </script>
 
 <template>
-  <UApp>
+  <UApp :toaster="{ progress: false }">
     <Unreachable v-if="app.unreachable" />
     <RouterView v-else />
   </UApp>
