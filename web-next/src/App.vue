@@ -1,5 +1,44 @@
+<script setup lang="ts">
+import { watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
+import { useSessionKeepalive } from '@/composables/useSessionKeepalive'
+import { connect, reset } from '@/realtime/connection'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import Unreachable from '@/views/Unreachable.vue'
+
+const app = useAppStore()
+const auth = useAuthStore()
+const router = useRouter()
+const queryClient = useQueryClient()
+
+useSessionKeepalive()
+
+// The session's two edges, whatever caused them. This is the app's only event
+// stream: the cache bindings (realtime/bindings.ts) and useRealtimeListener both
+// read from it, so nothing else opens one.
+watch(
+  () => app.isReady && auth.isAuthenticated,
+  async (signedIn, wasSignedIn) => {
+    if (signedIn) return connect()
+    reset()
+    if (!wasSignedIn) return
+    const { meta, fullPath } = router.currentRoute.value
+    if (!meta.public) {
+      await router.replace({ path: '/login', query: auth.expired ? { redirect: fullPath } : {} })
+    }
+    // Cached answers belong to whoever was signed in. Cleared once their page is
+    // gone, so it doesn't refetch on the way out.
+    queryClient.clear()
+  },
+  { immediate: true },
+)
+</script>
+
 <template>
   <UApp>
-    <RouterView />
+    <Unreachable v-if="app.unreachable" />
+    <RouterView v-else />
   </UApp>
 </template>

@@ -13,15 +13,22 @@ client.setConfig({ baseUrl: window.location.origin })
 // the fetch, which TanStack Query swallows into an error state the test may
 // never look at, so record the request and fail the test after it runs.
 const unhandled: string[] = []
-beforeAll(() =>
+beforeAll(() => {
   server.listen({
     onUnhandledFrame: ({ frame }) => {
       if (frame.protocol !== 'http') return
       const { method, url } = (frame.data as { request: Request }).request
       unhandled.push(`${method} ${url}`)
     },
-  }),
-)
+  })
+  // Browsers reject a fetch called as another object's method ("Illegal
+  // invocation"); Node's allows it, which would hide the bug here.
+  const nodeFetch = globalThis.fetch
+  globalThis.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
+    return nodeFetch(...args)
+  }
+})
 afterEach(() => {
   cleanup()
   server.resetHandlers()
