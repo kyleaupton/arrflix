@@ -93,7 +93,7 @@ export const theme: NuxtUIOptions['ui'] = {
         // Clears a phone's rounded screen corners, its home indicator and the app's tabs.
         class: {
           viewport:
-            'max-md:bottom-[max(2rem,calc(env(safe-area-inset-bottom)+0.75rem),calc(var(--tab-bar)+0.75rem))]',
+            'bottom-[max(1rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] max-md:bottom-[max(2rem,calc(env(safe-area-inset-bottom)+0.75rem),calc(var(--tab-bar)+0.75rem))]',
         },
       },
     ],
@@ -145,13 +145,24 @@ export const theme: NuxtUIOptions['ui'] = {
     slots: {
       overlay,
       content: 'bg-elevated ring-accented',
-      container: 'gap-5 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+      container:
+        'scroll-py-5 gap-5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]',
       title: 'type-section',
       description: 'type-secondary',
       footer: 'gap-2',
     },
     compoundVariants: [
-      { direction: 'bottom', inset: false, class: { content: 'rounded-t-2xl' } },
+      {
+        direction: 'bottom',
+        inset: false,
+        // Above the keyboard when there is one, and always below the status bar
+        // (composables/useVisibleArea.ts). The part after it fills in around the
+        // keyboard, which is see-through.
+        class: {
+          content:
+            'bottom-(--keyboard,0px) max-h-[calc(var(--visible-height,var(--screen))-env(safe-area-inset-top)-0.5rem)] rounded-t-2xl after:absolute after:inset-x-0 after:top-full after:h-screen after:bg-inherit',
+        },
+      },
       { direction: ['top', 'bottom'], class: { handle: '!w-9 !h-1 !bg-white/25' } },
     ],
   },

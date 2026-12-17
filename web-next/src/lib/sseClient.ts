@@ -49,6 +49,8 @@ export interface SseStreamOptions {
    * server's 15s ping. Default 40000ms.
    */
   idleTimeoutMs?: number
+  /** How long a silence `wake` accepts. Must exceed the server's 15s ping. Default 20000ms. */
+  wakeSilenceMs?: number
   /** First retry delay, doubled each failed attempt. Default 500ms. */
   baseRetryMs?: number
   /** Backoff ceiling. Default 5000ms. */
@@ -60,6 +62,12 @@ export interface SseStreamOptions {
 export interface SseStream {
   /** Aborts the connection and stops the reconnect loop. Idempotent. */
   close: () => void
+  /**
+   * Call when the app returns to the front. Skips a pending retry delay, and
+   * drops a connection that missed a ping: it was probably lost while the phone
+   * was asleep, when timers don't run.
+   */
+  wake: () => void
 }
 
 export function openSseStream(opts: SseStreamOptions): SseStream {
@@ -70,6 +78,7 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
     onStatus,
     onUnauthorized,
     idleTimeoutMs = 40_000,
+    wakeSilenceMs = 20_000,
     baseRetryMs = 500,
     maxRetryMs = 5000,
     fetchFn = globalThis.fetch.bind(globalThis),
@@ -83,6 +92,10 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
   // Only `id:` lines move it; heartbeats / ready carry no id.
   let lastEventId: string | undefined
 
+  let lastHeardAt = 0
+  let dropAttempt: (() => void) | undefined
+  let endSleep: (() => void) | undefined
+
   const emitStatus = (s: SseStatus) => {
     if (stopped || signal.aborted) return
     onStatus(s)
@@ -95,15 +108,15 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
   // Sleep that resolves early on abort so a pending backoff never delays teardown.
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
-      const onAbort = () => {
+      const end = () => {
         clearTimeout(timer)
+        signal.removeEventListener('abort', end)
+        endSleep = undefined
         resolve()
       }
-      const timer = setTimeout(() => {
-        signal.removeEventListener('abort', onAbort)
-        resolve()
-      }, ms)
-      signal.addEventListener('abort', onAbort, { once: true })
+      const timer = setTimeout(end, ms)
+      signal.addEventListener('abort', end, { once: true })
+      endSleep = end
     })
 
   // Parse one SSE chunk (the text between blank-line separators) into a frame.
@@ -146,7 +159,9 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
     const abort = () => attempt.abort()
     signal.addEventListener('abort', abort)
     let idle: ReturnType<typeof setTimeout> | undefined
+    dropAttempt = abort
     const heard = () => {
+      lastHeardAt = Date.now()
       clearTimeout(idle)
       idle = setTimeout(abort, idleTimeoutMs)
     }
@@ -161,6 +176,7 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
       await pump(response, onOpen, heard)
     } finally {
       clearTimeout(idle)
+      dropAttempt = undefined
       signal.removeEventListener('abort', abort)
     }
   }
@@ -230,6 +246,10 @@ export function openSseStream(opts: SseStreamOptions): SseStream {
     close: () => {
       stopped = true
       controller.abort()
+    },
+    wake: () => {
+      endSleep?.()
+      if (Date.now() - lastHeardAt > wakeSilenceMs) dropAttempt?.()
     },
   }
 }

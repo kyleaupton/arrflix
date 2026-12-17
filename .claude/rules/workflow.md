@@ -65,6 +65,7 @@ Create a `.env` with at minimum `MEDIA_LIBRARIES=/path/to/your/media`. After `ju
 
 - Main app: http://localhost:8484
 - New app (`web-next/`): http://localhost:8486
+- New app, built for a phone: http://localhost:8487, after `just web-next-phone`. Service workers and push need HTTPS, so a real phone reaches this port through an HTTPS tunnel. Change the seeded passwords before exposing it, and set `ARRFLIX_BROWSER_PASSWORD` for the browser MCP servers.
 - Prowlarr (bundled indexer): listens on 9696 inside the container and is not published to the host by default (uncomment its line in `docker-compose.yml` to debug it)
 
 ### Running a second dev stack (e.g. per git worktree)
@@ -76,6 +77,7 @@ COMPOSE_PROJECT_NAME=arrflix-feat-x   # only needed if the directory name clashe
 ARRFLIX_DEV_CONTAINER=arrflix-dev-feat-x  # default arrflix-dev
 ARRFLIX_DEV_PORT=8494                     # default 8484
 ARRFLIX_DEV_NEXT_PORT=8496                # default 8486
+ARRFLIX_DEV_PHONE_PORT=8497               # default 8487
 ARRFLIX_DEV_IMAGE=arrflix:dev-feat-x      # default arrflix:dev; set when the worktree changes Dockerfile.dev
 ```
 

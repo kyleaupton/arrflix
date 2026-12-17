@@ -11,7 +11,8 @@ declare module 'vue-router' {
     setup?: boolean
     /** The permission a user needs to open the page, or a list to hold any one of. Applies to child routes too. */
     requires?: string | string[]
-    /** Starts with artwork that runs to the top edge, behind any bar there. Keep text below --page-top. */
+    /** Starts with artwork that runs to the top edge, behind any bar there. Keep text below --page-top. The page is inset
+     *  from a phone's notch, so widen the artwork by --page-left and --page-right. */
     artwork?: boolean
     /** The link to mark as current, for a page whose address isn't below it. */
     place?: string

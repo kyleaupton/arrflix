@@ -28,6 +28,7 @@ const EVENTS: Record<EventName, true> = {
 }
 
 const auth = useAuthStore()
+const devPages = import.meta.env.DEV || import.meta.env.MODE === 'phone'
 const { status } = useRealtimeStatus()
 
 const latest = ref<{ name: string; at: string } | null>(null)
@@ -49,5 +50,8 @@ for (const name of Object.keys(EVENTS)) {
       <dt class="text-muted">Latest event</dt>
       <dd>{{ latest ? `${latest.name} at ${latest.at}` : 'None yet' }}</dd>
     </dl>
+    <RouterLink v-if="devPages" to="/dev/phone" class="mt-6 inline-block underline"
+      >Phone checks</RouterLink
+    >
   </div>
 </template>

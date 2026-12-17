@@ -158,3 +158,12 @@ test('a sign-in whose user details fail to load is not a sign-in', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Internal Server Error')
   expect(useAuthStore().isAuthenticated).toBe(false)
 })
+
+test('an address with no page says so and offers a way home', async () => {
+  serveSession({ signedIn: true })
+  serveEventStream()
+  await bootApp('/movie/693134/gone')
+
+  await userEvent.click(await screen.findByRole('link', { name: 'Go to Home' }))
+  expect(await screen.findByText('member')).toBeInTheDocument()
+})

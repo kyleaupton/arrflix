@@ -3,6 +3,10 @@ import { installGuards } from './guards'
 import { installPanelScroll, scrollBehavior } from './scroll'
 import Home from '@/views/Home.vue'
 
+// Declared here rather than imported, which would keep these pages in a
+// production build.
+const devPages = import.meta.env.DEV || import.meta.env.MODE === 'phone'
+
 // Pages that aren't built yet. Navigation shows only links that lead somewhere,
 // so a production build hides these. Building a page replaces its entry here.
 const placeholder = (path: string, title: string, requires?: string): RouteRecordRaw => ({
@@ -11,7 +15,7 @@ const placeholder = (path: string, title: string, requires?: string): RouteRecor
   props: { title },
   meta: { requires },
 })
-const placeholders: RouteRecordRaw[] = import.meta.env.DEV
+const placeholders: RouteRecordRaw[] = devPages
   ? [
       placeholder('/library', 'Library', 'library.read'),
       placeholder('/search', 'Search', 'library.read'),
@@ -23,7 +27,7 @@ const placeholders: RouteRecordRaw[] = import.meta.env.DEV
   : []
 
 // Each page needs the permission its own reads need.
-const settingsPages: RouteRecordRaw[] = import.meta.env.DEV
+const settingsPages: RouteRecordRaw[] = devPages
   ? [
       placeholder('/settings/general', 'General', 'admin.settings.read'),
       placeholder('/settings/users', 'Users', 'admin.users.manage'),
@@ -37,7 +41,7 @@ const settingsPages: RouteRecordRaw[] = import.meta.env.DEV
       placeholder('/settings/libraries', 'Libraries', 'library.write'),
     ]
   : []
-const preferencesPages: RouteRecordRaw[] = import.meta.env.DEV
+const preferencesPages: RouteRecordRaw[] = devPages
   ? [
       placeholder('/preferences/notifications', 'Notifications'),
       placeholder('/preferences/devices', 'Devices'),
@@ -71,12 +75,16 @@ export const routes: RouteRecordRaw[] = [
   ...placeholders,
   ...section('/settings', settingsPages),
   ...section('/preferences', preferencesPages),
-  ...(import.meta.env.DEV
+  ...(devPages
     ? [
         {
           path: '/dev/pieces',
           component: () => import('@/views/dev/Pieces.vue'),
           meta: { public: true },
+        },
+        {
+          path: '/dev/phone',
+          component: () => import('@/views/dev/Phone.vue'),
         },
         {
           path: '/dev/artwork',
@@ -85,6 +93,7 @@ export const routes: RouteRecordRaw[] = [
         },
       ]
     : []),
+  { path: '/:path(.*)*', component: () => import('@/views/NotFound.vue') },
 ]
 
 export const router = createRouter({ history: createWebHistory(), routes, scrollBehavior })

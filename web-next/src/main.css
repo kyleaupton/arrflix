@@ -42,6 +42,19 @@
    none, so anything that has to clear them can always add it. */
 :root {
   --tab-bar: 0px;
+  --screen: 100dvh;
+}
+/* In an installed iOS app whose page runs behind the status bar, fixed elements end
+   where the page does when it is shorter than the screen, and dvh shrinks with it:
+   the tabs float above the bottom edge. lvh is always the whole screen, and a page
+   exactly that tall has nothing to scroll. */
+@media (display-mode: standalone) {
+  :root {
+    --screen: 100lvh;
+  }
+  body {
+    min-height: var(--screen);
+  }
 }
 @media (width < 48rem) {
   :root:has([aria-label='Tabs']) {
@@ -51,7 +64,7 @@
 }
 @media (width >= 48rem) {
   :root:has(#top-bar) {
-    scroll-padding-top: 5rem;
+    scroll-padding-top: calc(5rem + env(safe-area-inset-top));
   }
 }
 
@@ -102,4 +115,10 @@
 }
 :is(input, textarea, [role='combobox']):focus-visible {
   outline-offset: -1px;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }

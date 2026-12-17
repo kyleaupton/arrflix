@@ -28,5 +28,5 @@ app.use(ui)
 installRealtime(queryClient)
 installAuthInterceptor()
 
-await startSession()
 app.mount('#app')
+void startSession()

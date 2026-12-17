@@ -21,7 +21,10 @@ export async function startSession(): Promise<void> {
       app.unreachable = true
       return
     }
-    const { data } = await bootstrapGet<true>({ throwOnError: true })
+    const { data } = await bootstrapGet<true>({
+      throwOnError: true,
+      signal: AbortSignal.timeout(15_000),
+    })
     app.setFromBootstrap(data)
     if (result === 'refreshed') await auth.fetchMe()
   } catch (err) {

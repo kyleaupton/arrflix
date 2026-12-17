@@ -21,6 +21,7 @@ services:
     ports:
       - "${ARRFLIX_DEV_PORT:-8484}:8484" # Application (required)
       - "${ARRFLIX_DEV_NEXT_PORT:-8486}:8486" # web-next
+      - "${ARRFLIX_DEV_PHONE_PORT:-8487}:8487" # web-next, built (just web-next-phone)
       # - "9696:9696" # Prowlarr (for debugging)
       # - "5432:5432" # Postgres (for debugging)
     volumes:

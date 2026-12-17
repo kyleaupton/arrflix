@@ -21,7 +21,7 @@ The browser runs inside the dev container, so file paths in its replies (the `[S
 
 - **Other perspective.** To see the requester view, log out and sign in as `user@example.com` / `password`. The admin is `admin@example.com` / `password`. Seeded users come from `just db-reseed`.
 - **Fresh code.** The service worker is blocked, so a reload shows the current Vite output. Vite hot-reloads on save, so reload after editing.
-- **Not covered.** Safe-area insets, the iOS swipe-back gesture, push notifications and the PWA update prompt don't reproduce here. Say so rather than claiming you checked them.
+- **Not covered.** Safe-area insets, the iOS swipe-back gesture, push notifications and the PWA update prompt don't reproduce here. They need a real phone on the built app: run `just web-next-phone` and open `/dev/phone` through the HTTPS tunnel to port 8487. Say so rather than claiming you checked them.
 - **Not a test tool.** Don't write Playwright tests or add browser checks to CI. Requirements are pinned by component tests (see `workflow.md`).
 
 If the browser starts signed out, its log says why: usually the dev stack isn't up (`just up`) or the database isn't seeded (`just db-reseed`).

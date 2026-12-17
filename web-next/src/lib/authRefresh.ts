@@ -26,13 +26,21 @@ const REFRESH_LOCK = 'arrflix-auth-refresh'
  */
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable'
 
+// Everything that needs a token waits for this one request, and a phone coming
+// back from sleep can leave a request hanging for a minute. Well inside the 60s in
+// which the server still accepts the old secret, so trying again is safe.
+const REFRESH_TIMEOUT_MS = 15_000
+
 let inFlight: Promise<RefreshResult> | null = null
 
 async function runRefresh(): Promise<RefreshResult> {
   const auth = useAuthStore()
   const wasSignedIn = auth.isAuthenticated
   try {
-    const res = await authRefresh<true>({ throwOnError: true })
+    const res = await authRefresh<true>({
+      throwOnError: true,
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+    })
     // Signing out while this was in flight wins: the token must not revive it.
     if (wasSignedIn && !auth.isAuthenticated) return 'rejected'
     auth.setToken(res.data.token)

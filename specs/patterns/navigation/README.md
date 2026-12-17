@@ -205,12 +205,33 @@ Notifications are the canonical example of the split, and the easiest to get wro
 
 Build both seams from the start; retrofitting the per-user side later is painful.
 
+## The installed app
+
+There is no native app. On a phone people install the web app to the home screen, which has no address
+bar, no reload button and no tabs to fall back on.
+
+- **It opens from the phone's cache.** With no network it still opens, and says it can't reach the
+  server. API responses are never cached.
+- **A new version waits to be accepted.** The app offers it and reloads only then. Another open window
+  moves over when it next changes page.
+- **A tapped notification opens its page** in the window that is already open, without reloading it.
+- **Nothing sits under the notch, the status bar or the home bar**, in either orientation. The frame
+  insets every page. Artwork runs to the edges and its text stays inside them.
+- **A sheet stays clear of the keyboard**, with the field in use in view. The page behind it doesn't move.
+- **Every address leads somewhere.** One with no page says so and links Home.
+
 ## Implementation notes (non-binding)
 
 - `components/frame/AppFrame.vue` holds both frames and the phone's tabs. The page stays in one `main`
   element across all of them, so resizing or rotating never remounts it.
 - `lib/navigation.ts` lists the links, `composables/useNavigation.ts` decides which show and which is
   current, and `composables/useWaitingCounts.ts` reads the counts.
+- `sw.ts` is the service worker and `composables/useServiceWorker.ts` the app's side of it.
+  `lib/notificationTarget.ts` maps a notification to its page.
+- `composables/useVisibleArea.ts` publishes the space the keyboard leaves, as `--visible-height` and
+  `--keyboard`. `--screen` is the height of the whole screen.
+- The frame sets `--page-top`, `--page-right`, `--page-bottom` and `--page-left`, the space a page leaves
+  free around it.
 - The router restores the window's scroll position. `router/scroll.ts` does the same for the operator's
   panel.
 

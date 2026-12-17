@@ -21,7 +21,7 @@ const clear = computed(() => props.overArtwork && y.value < 24)
 <template>
   <header
     id="top-bar"
-    class="fixed inset-x-0 top-0 z-30 transition-colors motion-reduce:transition-none"
+    class="fixed inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)] transition-colors motion-reduce:transition-none"
     :class="
       clear
         ? ''
@@ -33,7 +33,9 @@ const clear = computed(() => props.overArtwork && y.value < 24)
       class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/80 via-black/65 via-60% to-transparent transition-opacity motion-reduce:transition-none"
       :class="clear ? 'opacity-100' : 'opacity-0'"
     />
-    <div class="relative mx-auto flex h-16 max-w-7xl items-center gap-1 px-6 lg:px-8">
+    <div
+      class="relative mx-auto flex h-16 max-w-7xl items-center gap-1 pr-[max(1.5rem,env(safe-area-inset-right))] pl-[max(1.5rem,env(safe-area-inset-left))] lg:px-8"
+    >
       <span class="type-section mr-4 truncate lg:mr-6">{{ app.config.siteTitle }}</span>
       <nav aria-label="Main" class="flex gap-1">
         <RouterLink

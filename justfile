@@ -234,6 +234,12 @@ web-next-type-check: _ensure-up
 web-next-test: _ensure-up
     {{web-next-exec}} npm run test
 
+# Build web-next for a phone and serve it on port 8487. Includes the pages only
+# a dev build has. Every run is a new version, so an installed app offers it.
+[group('frontend')]
+web-next-phone: _ensure-up
+    {{web-next-exec}} env VITE_BUILD="$(date '+%b %-d, %H:%M:%S')" npx vite build --mode phone --outDir node_modules/.phone --emptyOutDir
+
 # Regenerate web-next's TypeScript API client from the OpenAPI spec.
 [group('frontend')]
 web-next-genclient: _ensure-up

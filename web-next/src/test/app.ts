@@ -36,6 +36,7 @@ import { server } from './server'
 export async function bootApp(at = '/', extraRoutes: RouteRecordRaw[] = []) {
   cleanup()
   reset()
+  useToast().clear()
   client.interceptors.response.clear()
   client.setConfig({ headers: { Authorization: null } })
 
@@ -51,11 +52,11 @@ export async function bootApp(at = '/', extraRoutes: RouteRecordRaw[] = []) {
     client.interceptors.response.clear()
   })
 
-  await startSession()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(App, {
     global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }], ui] },
   })
+  await startSession()
   return { router, queryClient }
 }
 

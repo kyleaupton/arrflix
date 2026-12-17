@@ -123,13 +123,6 @@ export function disconnect() {
   status.value = 'disconnected'
 }
 
-// reconnect force-drops and re-establishes, keeping the session identity so the
-// reconnect resumes. An escape hatch for a wedged connection.
-export function reconnect() {
-  disconnect()
-  connect()
-}
-
 // reset tears down and forgets the session identity. Used on logout so the next
 // login starts a clean session and never presents the previous user's id.
 export function reset() {
@@ -160,12 +153,9 @@ export async function unsubscribe(topic: string): Promise<void> {
   })
 }
 
-// When a backgrounded tab regains focus, retry a failing stream at once. A
-// disconnected one stays closed: that means signed out. Data refresh is
-// handled by TanStack Query's refetchOnWindowFocus, so this only touches the
-// transport — it never pokes the cache.
+// Back at the front, a failing or silently lost stream reconnects at once. With
+// no stream the user is signed out, and it stays that way.
 function handleVisibilityChange() {
-  if (document.visibilityState !== 'visible') return
-  if (status.value === 'error') reconnect()
+  if (document.visibilityState === 'visible') stream?.wake()
 }
 document.addEventListener('visibilitychange', handleVisibilityChange)

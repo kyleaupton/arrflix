@@ -19,7 +19,7 @@ async function signIn() {
 </script>
 
 <template>
-  <main class="flex min-h-dvh items-center justify-center p-6">
+  <main class="flex min-h-(--screen) items-center justify-center p-6">
     <UForm :state="state" class="w-full max-w-sm space-y-4" @submit="signIn">
       <h1 class="text-xl font-semibold">Sign in to Arrflix</h1>
       <div v-if="auth.errorMessage" role="alert">

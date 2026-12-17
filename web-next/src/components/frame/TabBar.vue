@@ -46,7 +46,7 @@ const tab =
 
 <template>
   <div
-    class="fixed inset-x-0 bottom-0 z-30 flex h-(--tab-bar) border-t border-default bg-nav pb-[env(safe-area-inset-bottom)]"
+    class="fixed inset-x-0 bottom-0 z-30 flex h-(--tab-bar) border-t border-default bg-nav pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
   >
     <nav aria-label="Tabs" class="flex flex-1">
       <RouterLink

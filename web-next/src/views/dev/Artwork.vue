@@ -7,10 +7,12 @@ const episodes = Array.from({ length: 30 }, (_, i) => `Episode ${i + 1}`)
 <template>
   <div>
     <div
-      class="flex h-100 flex-col justify-end bg-linear-to-br from-white via-sky-100 to-amber-100"
+      class="-mr-(--page-right) -ml-(--page-left) flex h-100 flex-col justify-end bg-linear-to-br from-white via-sky-100 to-amber-100"
     >
-      <div class="bg-linear-to-b from-transparent to-(--ui-bg) px-5 pt-24 pb-4 @2xl:px-10">
-        <h1 class="type-title">Artwork behind the frame</h1>
+      <div
+        class="bg-linear-to-b from-transparent to-(--ui-bg) pt-24 pr-(--page-right) pb-4 pl-(--page-left)"
+      >
+        <h1 class="type-title px-5 @2xl:px-10">Artwork behind the frame</h1>
       </div>
     </div>
     <ul class="px-5 py-6 @2xl:px-10">
