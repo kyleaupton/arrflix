@@ -42,7 +42,7 @@ Migrations run automatically on API startup via `db.ApplyMigrations()`. Add new 
 just db-reseed   # drop+recreate the arrflix schema, re-migrate, load the dev seed
 ```
 
-`db-reseed` wipes the `arrflix` DB (Prowlarr's DBs are untouched), re-applies migrations via `cmd/migrate`, then loads `backend/internal/db/seed/seed_dev.sql` (dev user, libraries, name templates, downloader). The seeded downloader password comes from `DOWNLOADER_PASSWORD` in `.env` (kept out of git), defaulting to `admin`; the TMDB key is seeded from `TMDB_API_KEY` when set. It finishes by restarting the backend, which re-seeds the default quality profiles (`QualityProfileService.SeedDefaults` runs on startup, not from SQL).
+`db-reseed` wipes the `arrflix` DB (Prowlarr's DBs are untouched), re-applies migrations via `cmd/migrate`, then loads `backend/internal/db/seed/seed_dev.sql` (dev user, libraries, name templates, downloader). The seeded downloader password comes from `DOWNLOADER_PASSWORD` in `.env` (kept out of git); when that isn't set, the downloader is a disabled placeholder that is never contacted. The TMDB key is seeded from `TMDB_API_KEY` when set. It finishes by restarting the backend, which re-seeds the default quality profiles (`QualityProfileService.SeedDefaults` runs on startup, not from SQL).
 
 ## Testing
 

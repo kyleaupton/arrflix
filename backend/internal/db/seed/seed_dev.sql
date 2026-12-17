@@ -36,15 +36,17 @@ values ('Main Series Library', 'series', '/data/tv', true, true);
 -- name templates are seeded by the API on startup (NameTemplatesService.SeedDefaults)
 
 -- seed downloaders
--- downloader_password is injected by `just db-reseed` from .env (kept out of
--- git); falls back to 'admin' when this file is run directly.
+-- downloader_password is injected by `just db-reseed` from DOWNLOADER_PASSWORD
+-- in .env (kept out of git). Without it the downloader is a disabled placeholder
+-- at an unresolvable address: repeated logins with a wrong password get this
+-- host's address banned by the real qBittorrent.
 \if :{?downloader_password}
-\else
-  \set downloader_password 'admin'
-\endif
-
 insert into downloader (name, type, protocol, url, username, password, enabled, "default")
 values ('Main Downloader', 'qbittorrent', 'torrent', 'http://172.16.10.22:8480', 'admin', :'downloader_password', true, true);
+\else
+insert into downloader (name, type, protocol, url, enabled, "default")
+values ('Main Downloader', 'qbittorrent', 'torrent', 'http://qbittorrent.invalid:8080', false, true);
+\endif
 
 -- seed tmdb api key
 -- tmdb_api_key is injected by `just db-reseed` from TMDB_API_KEY in .env (kept

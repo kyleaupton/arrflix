@@ -153,10 +153,10 @@ backend-sqlc: _ensure-up
     {{backend-exec-rw}} sqlc generate
 
 # Wipe the app DB, re-apply migrations, and load the dev seed. The seeded
-# downloader password comes from DOWNLOADER_PASSWORD in .env (kept out of git),
-# defaulting to 'admin'. The TMDB api key is seeded from TMDB_API_KEY when set
-# (omitted otherwise). Only touches the arrflix DB — Prowlarr's DBs are left
-# alone.
+# downloader password comes from DOWNLOADER_PASSWORD in .env (kept out of git);
+# when unset, the downloader is a disabled placeholder. The TMDB api key is
+# seeded from TMDB_API_KEY when set (omitted otherwise). Only touches the
+# arrflix DB — Prowlarr's DBs are left alone.
 #
 # Finishes by restarting the backend: the default quality profiles and tier
 # bindings are seeded in Go on startup (QualityProfileService.SeedDefaults),
@@ -166,8 +166,10 @@ backend-sqlc: _ensure-up
 db-reseed: _ensure-up
     #!/usr/bin/env bash
     set -euo pipefail
-    pw="${DOWNLOADER_PASSWORD:-admin}"
-    seed_vars=(-v downloader_password="$pw")
+    seed_vars=()
+    if [ -n "${DOWNLOADER_PASSWORD:-}" ]; then
+      seed_vars+=(-v downloader_password="$DOWNLOADER_PASSWORD")
+    fi
     if [ -n "${TMDB_API_KEY:-}" ]; then
       seed_vars+=(-v tmdb_api_key="$TMDB_API_KEY")
     fi
